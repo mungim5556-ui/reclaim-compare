@@ -6,7 +6,9 @@ import { breakEven, simulate, tornado, triangular, variables, mulberry32 } from 
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../assets/data/${f}`, import.meta.url)));
 const paper = load("paper2023_case.json"), rates = load("rates.json");
-const p = paramValues(rates), q = quantitiesFromArea(2400, "공동주택", rates), vars = variables(rates);
+// 기존 전면 분별 산식의 세부 검증은 설비·금속 분리 추가 품(조합 비교용 가정)을 0으로 두고 확인한다.
+// 조합 엔진은 test/plan-options.test.js에서 기본 단가로 따로 검증한다.
+const p = { ...paramValues(rates), sel_service_pd_per_t: 0, sel_metal_pd_per_t: 0 }, q = quantitiesFromArea(2400, "공동주택", rates), vars = variables(rates);
 
 test("창틀 순중량을 한 번만 정산하고 PVC 무상·유상처리·매각을 구분한다", () => {
   const frames = { ...q, t: { aluminum: 0.1, resin: 0.2 }, alFrameTons: 0.1, pvcFrameTons: 0.2,

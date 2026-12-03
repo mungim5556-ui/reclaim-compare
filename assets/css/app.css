@@ -40,6 +40,9 @@ svg text { fill: var(--text); font-family: var(--font-sans); }
 .c-note { font-size: 11.5px; fill: var(--text-muted); }
 .c-axis { stroke: var(--text-muted); stroke-width: 1; }
 .c-zero { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.c-grid { stroke: var(--gray-200); stroke-width: 1; }
+.plan-on { color: var(--color-success); font-weight: 600; }
+.plan-off { color: var(--text-muted); }
 svg rect[data-tip]:hover { filter: brightness(1.12); }
 .tip { position: fixed; z-index: 20; pointer-events: none; background: var(--gray-900); color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 6px; max-width: 320px; box-shadow: var(--shadow-md); }
 .drop { border: 2px dashed var(--border); border-radius: var(--radius-lg); padding: 28px; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }

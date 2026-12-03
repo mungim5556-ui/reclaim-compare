@@ -1,7 +1,7 @@
 // 보고서 인쇄 · PDF: Revit의 RC-01, RC-02, RC-03 시트와 같은 구성을 A1 종이로 만든다.
 // DOM을 쓰지 않는 순수 함수만 둔다 (HTML 문자열을 만든다).
 
-import { formatCostDifference } from "./charts.js?v=cost-units-20261123";
+import { formatCostDifference } from "./charts.js?v=plan-combo-20261203";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const won = (n) => `${Math.round(Number(n) || 0).toLocaleString("ko-KR")}원`;

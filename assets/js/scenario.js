@@ -25,6 +25,24 @@ export const separation = (p) => ({
   wood: p.rec_sel, resin: p.rec_sel_resin ?? p.rec_sel,
   glass: p.rec_sel_glass ?? 0, board: p.rec_sel_board ?? 0,
 });
+// 부재별 처리 방식 조합. 압쇄 기준선에서 각 부재 그룹을 따로 분리할지 정한다.
+// 창호는 두 처리 방식 모두 선철거·매각하는 공통 공정이라 선택 항목에 넣지 않는다.
+// 폐콘크리트 성상 개선(분별 성상 가정)은 내장 마감재의 가연물·이물질을 먼저 걷어 낸 결과로 본다.
+export const PLAN_GROUPS = [
+  { key: "finish", label: "내장 마감재", on: "선철거·성상별 분리 반출", off: "구조체와 함께 압쇄·혼합 반출",
+    detail: "보드·타일·목재·합성수지 분리. 가연물이 빠져 폐콘크리트 성상이 개선됨" },
+  { key: "services", label: "설비 배관·전선", on: "매립 구간까지 분리 회수", off: "노출 구간만 회수",
+    detail: "동관·피복 전선 회수율 상승, 회수 인력 추가" },
+  { key: "metal", label: "철근·강재·비철", on: "현장 선별 회수", off: "압쇄 잔재에서 일괄 회수",
+    detail: "고철·알루미늄 회수율 상승, 선별 인력 추가" },
+];
+export const FULL_PLAN = Object.freeze(Object.fromEntries(PLAN_GROUPS.map(({ key }) => [key, true])));
+export const NO_PLAN = Object.freeze(Object.fromEntries(PLAN_GROUPS.map(({ key }) => [key, false])));
+export const planOf = (q, mode) => mode === "selective" ? { ...FULL_PLAN, ...(q.plan ?? {}) } : NO_PLAN;
+export const planLabel = (plan) => {
+  const on = PLAN_GROUPS.filter(({ key }) => plan[key]).map(({ label }) => label);
+  return on.length ? on.join(" + ") + " 분리" : "일괄 압쇄";
+};
 // 분별 추가 품 계산 방식 (6.3의 3)
 export const LABOR_METHODS = { paper: "논문 표 3·4의 차이 품 (현장 적용 가정)", quantity: "자재별 작업량과 일반해체 공수 차감" };
 
@@ -205,8 +223,39 @@ function scheduledEquipmentSegments(q, p, mode, input) {
     days: estimatedDays > 0 ? actualDays * segment.days / estimatedDays : index === 0 ? actualDays : 0 }));
 }
 
+// 설비(동관·전선) 설치 중량(t): 서비스 회수 추정 → 사무소 추정 → 모델 구리 순
+export function serviceInstalledTons(q, p) {
+  const services = serviceSalvage(q, p);
+  if (services) return ((services.cable.kg ?? 0) + (services.copperPipe.kg ?? 0)) / 1000;
+  const office = officeSalvage(q, p);
+  if (office) return (office.pipeKg + office.cableKg) / 1000;
+  return Number(q.t?.copper) || 0;
+}
+
+// 조합에서 켠 그룹의 추가 공수. 내장 마감재는 기존 분별 추가 품, 설비·금속은 중량당 추가 품(가정)을 쓴다.
+export function planExtra(q, p, plan) {
+  const rows = [], issues = [];
+  let persons = 0;
+  if (plan.finish) {
+    const finish = selExtra(q, p);
+    rows.push(...finish.rows);
+    issues.push(...finish.issues);
+    persons += finish.persons;
+  }
+  if (plan.services) {
+    const qty = serviceInstalledTons(q, p) * (p.sel_service_pd_per_t ?? 0);
+    if (qty > 0) { rows.push({ item: "분리 추가: 설비 배관·전선 회수", qty, wage: "laborer" }); persons += qty; }
+  }
+  if (plan.metal) {
+    const qty = streamTons(q, p).t.metal * (p.sel_metal_pd_per_t ?? 0);
+    if (qty > 0) { rows.push({ item: "분리 추가: 철근·강재·비철 선별", qty, wage: "laborer" }); persons += qty; }
+  }
+  return { rows, issues, persons };
+}
+
 export function costScenario(q, p, mode) {
-  const sel = mode === "selective";
+  const plan = planOf(q, mode);
+  const anyGroup = Object.values(plan).some(Boolean);
   // IFC 모델에는 철근이 없으므로 콘크리트 부피에서 추정하고, 그만큼 폐콘크리트 톤수에서 뺀다
   const { t, rebar } = streamTons(q, p);
   const metal = t.metal;
@@ -217,7 +266,7 @@ export function costScenario(q, p, mode) {
     return amount;
   };
 
-  const extra = sel ? selExtra(q, p) : null;
+  const extra = anyGroup ? planExtra(q, p, plan) : null;
   const issues = [];
   const unpricedDisposal = q.panelWeightMissing ? [{ item: "폐샌드위치패널 중량 미확인", tons: null }] : [];
   if (q.panelWeightMissing) issues.push("폐샌드위치패널이 감지되었습니다. 별도 처리비에 반영할 중량을 입력하세요.");
@@ -273,9 +322,9 @@ export function costScenario(q, p, mode) {
     if (q.craneDays == null) issues.push(`크레인 사용 일수가 없어 탑재 구간 공정 ${craneDays.toFixed(1)}일을 적용했습니다.`);
   }
 
-  if (sel && q.selectiveEquipmentQuote != null) {
+  if (anyGroup && q.selectiveEquipmentQuote != null) {
     equipment += add("장비비", "분별 선철거·선별 추가 장비 (견적)", 1, "식", q.selectiveEquipmentQuote);
-  } else if (sel) {
+  } else if (anyGroup) {
     const hours = q.selectiveEquipmentHours ?? sched.selective * selectiveEquipmentHoursPerDay(p);
     if (hours > 0) {
       const basis = q.selectiveEquipmentHours == null ? "추정" : "가동시간 입력";
@@ -300,34 +349,36 @@ export function costScenario(q, p, mode) {
 
   if (q.steelWork || q.structure === "steel") {
     const steel = steelDismantling(q);
-    if (!steel.excluded) equipment += add("장비비", "철골 절단·인양 도급비 (인력 포함)", 1, "식", sel ? steel.selective : steel.crush);
+    if (!steel.excluded) equipment += add("장비비", "철골 절단·인양 도급비 (인력 포함)", 1, "식", plan.metal ? steel.selective : steel.crush);
   }
+  const fin = plan.finish;
   const rates = separation(p);
-  const split = Object.fromEntries(Object.entries(rates).map(([key, rate]) => [key, sel ? t[key] * rate : 0]));
-  split.board = t.board * (sel ? (q.boardSel ?? (p.rec_sel_board ?? 0) * 100) : (q.boardCrush ?? 0)) / 100;
-  split.tile = t.tile * ((sel ? q.tileSel : q.tileCrush) ?? 0) / 100;
+  const split = Object.fromEntries(Object.entries(rates).map(([key, rate]) => [key, fin ? t[key] * rate : 0]));
+  split.board = t.board * (fin ? (q.boardSel ?? (p.rec_sel_board ?? 0) * 100) : (q.boardCrush ?? 0)) / 100;
+  split.tile = t.tile * ((fin ? q.tileSel : q.tileCrush) ?? 0) / 100;
   const pvcFrame = q.pvcFrameTons ?? 0;
   const alFrame = q.alFrameTons ?? 0;
   const windowGlass = q.windowMode ? q.windowGlassTons ?? 0 : 0;
-  if (q.windowMode) split.glass = sel ? Math.max(0, t.glass - windowGlass) * rates.glass : 0;
-  const alRecovered = q.windowMode ? alFrame : alFrame * ((sel ? q.alSel : q.alCrush) ?? 0) / 100;
-  const pvcRecovered = pvcFrame * pvcFrameRecovery(q, sel);
-  split.resin = (sel ? Math.max(0, t.resin - pvcFrame) * rates.resin : 0) + pvcRecovered;
-  if (q.finishTakeoff) Object.assign(split, finishSeparations(q, t, p, sel));
-  const finishRoutes = finishMaterialRoutes(q, t, sel, split);
+  if (q.windowMode) split.glass = fin ? Math.max(0, t.glass - windowGlass) * rates.glass : 0;
+  const alRecovered = q.windowMode ? alFrame : alFrame * ((fin ? q.alSel : q.alCrush) ?? 0) / 100;
+  const pvcRecovered = pvcFrame * pvcFrameRecovery(q, fin);
+  split.resin = (fin ? Math.max(0, t.resin - pvcFrame) * rates.resin : 0) + pvcRecovered;
+  if (q.finishTakeoff) Object.assign(split, finishSeparations(q, t, p, fin));
+  const finishRoutes = finishMaterialRoutes(q, t, fin, split);
   const mix = mixedWaste({
     ...t, glass: t.glass - windowGlass,
     board: t.board - (finishRoutes?.board.concreteCarryover ?? 0),
     tile: t.tile - (finishRoutes?.tile.concreteCarryover ?? 0),
   }, split, p, q);
-  const specified = t.concrete * (sel ? q.cleanSel ?? 0 : q.cleanCrush ?? 0) / 100;
+  const specified = t.concrete * (fin ? q.cleanSel ?? 0 : q.cleanCrush ?? 0) / 100;
   const quoted = q.cleanPrice == null ? 0 : specified;
   if (specified && !quoted) issues.push("콘크리트 별도 반입 견적이 없어 공법별 성상 비율을 적용했습니다.");
   let disposal = add("처리비", "혼합건설폐기물", mix.tons, "t", mix.fee);
   const finishCarryover = (finishRoutes?.board.concreteCarryover ?? 0) + (finishRoutes?.tile.concreteCarryover ?? 0);
   if (finishCarryover) disposal += add("처리비", "폐콘크리트 동반 반입 · 마감재", finishCarryover, "t", p.fee_concrete);
   if (windowGlass) disposal += add("처리비", "혼합 반출 창호 유리", windowGlass, "t", p.fee_mixed_unverified);
-  for (const grade of concreteGrades(p, sel, q.concreteCase, q)) {
+  const grades = concreteGrades(p, fin, q.concreteCase, q);
+  for (const grade of grades) {
     disposal += add("처리비", grade.name, (t.concrete - quoted) * grade.share, "t", grade.fee);
   }
   if (t.masonry > 0) disposal += add("처리비", "폐벽돌·조적 (건설폐재류)", t.masonry, "t", p.fee_concrete);
@@ -338,16 +389,17 @@ export function costScenario(q, p, mode) {
   }
   if (mix.needsQuote) issues.push("혼합잔재에 프로젝트 기본 처리단가를 적용했습니다.");
 
-  const nf = sel ? p.rec_nonferrous_sel : p.rec_nonferrous_crush;
-  const copperRate = (sel ? p.rec_copper_sel : p.rec_copper_crush) ?? nf;
+  const nf = plan.metal ? p.rec_nonferrous_sel : p.rec_nonferrous_crush;
+  const copperRate = (plan.services ? p.rec_copper_sel : p.rec_copper_crush) ?? (plan.services ? p.rec_nonferrous_sel : p.rec_nonferrous_crush);
   const services = serviceSalvage(q, p);
   const pipe = services?.copperPipe;
   const cable = services?.cable;
-  const soldPipe = pipe?.methods[mode];
-  const soldCable = cable?.methods[mode];
+  const serviceMode = plan.services ? "selective" : "crush";
+  const soldPipe = pipe?.methods[serviceMode];
+  const soldCable = cable?.methods[serviceMode];
   const copperSold = q.fixedComparison ? services ? (soldPipe.soldKg ?? 0) / 1000 : q.copperPipeSold ?? 0 : t.copper * copperRate;
   const quantityBasis = { ifc: "IFC 설치량·회수율 적용", input: "현장 설치량·회수율 적용", area: "연면적 추정" };
-  const scrapRecovery = sel ? p.rec_scrap_sel : p.rec_scrap_crush;
+  const scrapRecovery = plan.metal ? p.rec_scrap_sel : p.rec_scrap_crush;
   const structuralSteel = Math.min(Math.max(0, metal - rebar), q.structuralSteelTons ?? 0);
   const commonRecovery = p.rec_structural_steel ?? p.rec_scrap_sel;
   const sold = { metal: (metal - structuralSteel) * scrapRecovery + structuralSteel * commonRecovery, copper: copperSold, aluminum: Math.max(0, t.aluminum - alFrame) * nf + alRecovered };
@@ -361,26 +413,28 @@ export function costScenario(q, p, mode) {
     if (q.pvcPrice > 0) revenue -= add("매각수익", "PVC 창틀", pvcRecovered * 1000, "kg", q.pvcPrice, -1);
     else disposal += add("처리비", q.pvcPrice === 0 ? "PVC 창틀 무상 인수" : "PVC 창틀 처리", pvcRecovered * 1000, "kg", -q.pvcPrice);
   }
-  let estimatedPipeSold = 0;
+  let estimatedPipeSold = 0, cableSoldTons = 0;
   const cableResidue = (soldCable?.residueKg ?? 0) / 1000;
   if (services) {
     for (const [kind, label] of serviceItems) {
-      if (services[kind].methods[mode].overInstalled) issues.push(`${label} 계근 매각량이 입력한 설치량을 초과합니다. 두 값의 범위를 확인하세요.`);
+      if (services[kind].methods[serviceMode].overInstalled) issues.push(`${label} 계근 매각량이 입력한 설치량을 초과합니다. 두 값의 범위를 확인하세요.`);
     }
     revenue -= add("매각수익", soldCable.confirmed ? "별도 계근 폐전선" : `피복 폐전선 (${quantityBasis[cable.source]})`,
       soldCable.soldKg ?? 0, "kg", cable.price, -1);
+    cableSoldTons = (soldCable.soldKg ?? 0) / 1000;
     disposal += add("처리비", "혼합 반출 · 미회수 피복 폐전선", cableResidue, "t", p.fee_mixed_unverified);
   } else {
-    const cableSold = q[sel ? "cableSel" : "cableCrush"] ?? q.cableCommon ?? 0;
+    const cableSold = q[plan.services ? "cableSel" : "cableCrush"] ?? q.cableCommon ?? 0;
     const office = officeSalvage(q, p);
     const cablePrice = q.cablePrice ?? (q.fixedComparison || office ? p.price_waste_cable * 1000 : undefined);
     estimatedPipeSold = office?.estimatePipe ? office.pipeKg * office.pipeRate : 0;
-    const estimateCable = sel ? office?.estimateCableSelective : office?.estimateCableCrush;
-    const estimatedCableSold = estimateCable ? office.cableKg * (sel ? office.cableSelectiveRate : office.cableCrushRate) : 0;
+    const estimateCable = plan.services ? office?.estimateCableSelective : office?.estimateCableCrush;
+    const estimatedCableSold = estimateCable ? office.cableKg * (plan.services ? office.cableSelectiveRate : office.cableCrushRate) : 0;
     revenue -= add("매각수익", office?.pipeInstalled ? "동관 (현장 설치량 추정)" : "동관 (사무소 추정)", estimatedPipeSold, "kg", p.price_copper_pipe, -1);
     if (estimateCable) revenue -= add("매각수익", office.cableInstalled ? "피복 전선 (현장 설치량 추정)" : "피복 전선 (사무소 추정)", estimatedCableSold, "kg", cablePrice / 1000, -1);
     if (cableSold && cablePrice == null) issues.push("별도 계근 폐전선 인수 견적이 없어 수익에서 제외했습니다.");
     if (cablePrice != null) revenue -= add("매각수익", "별도 계근 폐전선", cableSold, "t", cablePrice, -1);
+    cableSoldTons = estimatedCableSold / 1000 + (cablePrice != null ? cableSold : 0);
   }
   const embeddedRebar = rebar * (1 - scrapRecovery);
   if (embeddedRebar > 0) disposal += add("처리비", "폐콘크리트 동반 반입 · 미회수 철근", embeddedRebar, "t", p.fee_concrete);
@@ -415,14 +469,30 @@ export function costScenario(q, p, mode) {
     else unpricedDisposal.push({ item: `분리 ${STREAM_LABEL[key]}`, tons: weight });
   }
 
-  const transportQuote = sel ? q.transportSel : q.transportCrush;
+  const transportQuote = anyGroup ? q.transportSel : q.transportCrush;
   const transport = q.transportCrush == null || q.transportSel == null ? 0 : add("운반비", "현장 수집·운반", 1, "식", transportQuote);
 
   // 5. 간접비
   const indirect = add("간접비", "현장 간접비", days, "일", p.indirect_per_day);
 
   const daysApplied = workInput.structureDays == null && workInput.totalDays == null ? sched.cutting : 0;
-  return { mode, labor, equipment, disposal, transport, transportQuote, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
+  // 고품질 재활용 회수량: 매각 금속·분리 반출 자재·순수 폐콘크리트. 건설폐재류·혼합잔재는 넣지 않는다.
+  const pureConcrete = (t.concrete - quoted) * grades[0].share + quoted;
+  const copperSoldTons = sold.copper + estimatedPipeSold / 1000;
+  const recovered = {
+    metal: sold.metal + sold.aluminum + copperSoldTons + cableSoldTons,
+    separated: split.wood + split.resin + split.glass + (split.board ?? 0) + (split.tile ?? 0),
+    concrete: pureConcrete,
+  };
+  const serviceKg = services ? (services.cable.kg ?? 0) + Math.max(0, (services.copperPipe.kg ?? 0) - t.copper * 1000) : 0;
+  const generatedTons = STREAMS.reduce((sum, key) => sum + (t[key] || 0), 0) + serviceKg / 1000;
+  const recoveredTons = recovered.metal + recovered.separated + recovered.concrete;
+  // 콘크리트·조적을 뺀 나머지 자재(금속·마감재·설비)의 회수율. 전체 회수율은 폐콘크리트 성상이 좌우한다.
+  const otherGenerated = generatedTons - (t.concrete || 0) - (t.masonry || 0);
+  const recovery = { ...recovered, tons: recoveredTons, generated: generatedTons,
+    rate: generatedTons > 0 ? Math.min(1, recoveredTons / generatedTons) : 0,
+    otherRate: otherGenerated > 0 ? Math.min(1, (recovered.metal + recovered.separated) / otherGenerated) : 0 };
+  return { mode, plan, recovery, labor, equipment, disposal, transport, transportQuote, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
 }
 
 function finishSeparations(q, t, p, selective) {
@@ -580,7 +650,7 @@ function modeledSchedule(q, p, mode) {
     : Math.max(volumeDays, areaDays * (q.structureFactor ?? 1));
   const structure = crushing + cutting;
   const finish = p.sched_finish_base + p.sched_finish_per_1000m2 * k;
-  const selective = mode === "selective" ? selExtra(q, p).persons / p.crew_size : 0;
+  const selective = mode === "selective" ? planExtra(q, p, planOf(q, mode)).persons / p.crew_size : 0;
   const extension = selective * (1 - (q.overlap ?? 0));
   return { setup, interior, structure, crushing, cutting, areaDays, volumeDays, finish, selective, extension, total: setup + interior + structure + finish + extension };
 }
@@ -689,6 +759,41 @@ export function compare(q, p) {
     ? b.extension + (b.structure - a.structure) + (b.setup - a.setup) + (b.interior - a.interior) + (b.finish - a.finish)
     : selective.days - crush.days;
   return { crush, selective, partialTransport, hasUnpricedDisposal, unpricedCuts, unscheduledCuts, delta: selective.total - crush.total, deltaDays };
+}
+
+// 부재 그룹을 켜고 끄는 모든 조합을 계산한다. 그룹에 해당 물량이 없으면 그 그룹은 조합에서 뺀다.
+// best: 일괄 압쇄가 아닌 조합 중 순비용이 가장 낮은 조합. pareto: 순비용과 고품질 회수율에서 다른 조합에 밀리지 않는 조합.
+export function planOptions(q, p) {
+  const { t } = streamTons(q, p);
+  const finishTons = ["wood", "resin", "glass", "board", "tile"].reduce((sum, key) => sum + (t[key] || 0), 0);
+  const available = {
+    finish: finishTons > 0 || q.area_m2 > 0,
+    services: serviceInstalledTons(q, p) > 0,
+    metal: t.metal > 0 || (t.aluminum || 0) > 0,
+  };
+  const keys = PLAN_GROUPS.map(({ key }) => key).filter(key => available[key]);
+  const base = { ...q, plan: undefined };
+  const crush = costScenario(base, p, "crush");
+  const options = [];
+  for (let mask = 1; mask < 1 << keys.length; mask++) {
+    const plan = { ...NO_PLAN };
+    keys.forEach((key, i) => { plan[key] = Boolean(mask & (1 << i)); });
+    const result = costScenario({ ...q, plan }, p, "selective");
+    options.push({ plan, label: planLabel(plan), result, total: result.total, days: result.days,
+      rate: result.recovery.rate, delta: result.total - crush.total });
+  }
+  const all = [{ plan: { ...NO_PLAN }, label: planLabel(NO_PLAN), result: crush, total: crush.total, days: crush.days,
+    rate: crush.recovery.rate, delta: 0, baseline: true }, ...options];
+  for (const option of all) {
+    option.pareto = !all.some(other => other !== option
+      && other.total <= option.total + 1e-6 && other.rate >= option.rate - 1e-9
+      && (other.total < option.total - 1e-6 || other.rate > option.rate + 1e-9));
+  }
+  const best = options.reduce((a, b) => (b.total < a.total - 1e-6 ? b : a), options[0]);
+  // 그룹 하나만 켰을 때의 효과 (압쇄 대비)
+  const single = Object.fromEntries(keys.map(key => [key, options.find(option =>
+    Object.entries(option.plan).every(([k, on]) => on === (k === key)))]));
+  return { crush, options, all, best, single, available, keys };
 }
 
 // 면적 × 표준품셈 원단위로 물량을 추정 (IFC가 없을 때, 또는 모델 검산용)

@@ -1,9 +1,9 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=service-recovery-20261123";
+import { PLAN_GROUPS, planOptions, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=plan-combo-20261203";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=service-recovery-20261123";
 import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=service-recovery-20261123";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=service-recovery-20261123";
-import { COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=cost-units-20261123";
+import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=plan-combo-20261203";
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=scope-height-20261123";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=steel-schedule-20261123";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
@@ -14,7 +14,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=service-recovery-20261123"), json("paper2023_case.json"), json("plan-validation.json"),
+  json("rates.json?v=plan-combo-20261203"), json("paper2023_case.json"), json("plan-validation.json"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
@@ -321,7 +321,10 @@ function derive() {
       : `${incompleteCut[1]}안 콘크리트 절단·인양 부피는 전체 콘크리트 부피 이하로 입력하고, 작업일수를 함께 입력하세요.`))
     || (q.structure === "unknown" && "현장 조건에서 계획서의 구조형식을 확인하세요.")
     || (q.equipment === "mixed" && (!(q.smallHours > 0 && q.largeHours > 0) || q.smallPrice == null || q.largePrice == null || (q.concurrentHours ?? 0) > Math.min(q.smallHours, q.largeHours)) && "두 굴착기의 가동시간과 시간당 단가를 입력하세요. 동시 작업시간은 짧은 쪽 가동시간 이하여야 합니다.");
-  const cmp = openSteelFrame || comparisonLimit ? null : compare(q, state.p);
+  // 부재별 처리 방식 조합을 모두 계산하고, 순비용이 가장 낮은 조합을 비교 기준(추천 조합)으로 둔다.
+  const plans = openSteelFrame || comparisonLimit ? null : planOptions(q, state.p);
+  if (plans) q.plan = plans.best.plan;
+  const cmp = plans ? compare(q, state.p) : null;
   const planReference = state.source === "ifc" ? state.uploadedPlanScope?.planReference : undefined;
   const finishUnverified = Object.values(q.finishTakeoff ?? {}).some(item => item.unverified);
   const includedCostResult = !cmp ? null : cmp.delta === 0 ? "tie" : cmp.delta < 0 ? "selective" : "crush";
@@ -377,7 +380,7 @@ function derive() {
   }
   const basis = cmp && review.length ? "포함 항목 기준" : null;
   const recommended = cmp && !review.length ? includedCostResult : null;
-  return { classified, q, cutCandidates, cutPlan, openSteelFrame, comparisonLimit, comparisonScope, cmp, recommended, includedCostResult, review, basis, frameAdjustments, finishUnverified, planReference };
+  return { classified, q, cutCandidates, cutPlan, openSteelFrame, comparisonLimit, comparisonScope, cmp, plans, recommended, includedCostResult, review, basis, frameAdjustments, finishUnverified, planReference };
 }
 
 /* ---------------- 모델 ---------------- */
@@ -950,7 +953,7 @@ function serviceSalvageCard(items) {
   }).join("");
   return '<section class="card"><h2>동관·폐전선 회수와 매각</h2>'
     + '<p>회수율은 접근 가능한 구간의 공통 회수와 접근이 어려운 구간의 공법별 회수로 나눈 비교 가정입니다. 인발·선별 추가 공사비와 면적 추정분의 미회수 처리경로는 현장 확인이 필요합니다.</p>'
-    + '<div class="table-wrap"><table class="tbl"><thead><tr><th>품목</th><th>설치량 근거</th><th class="r">설치량</th><th class="r">참고 단가</th><th class="r">압쇄 회수·매각</th><th class="r">분별 회수·매각</th></tr></thead><tbody>'
+    + '<div class="table-wrap"><table class="tbl"><thead><tr><th>품목</th><th>설치량 근거</th><th class="r">설치량</th><th class="r">참고 단가</th><th class="r">압쇄 회수·매각</th><th class="r">분리 시 회수·매각</th></tr></thead><tbody>'
     + rows + '</tbody></table></div>'
     + '<p class="caption muted"><a href="https://elischolar.library.yale.edu/fes-pubs/12/">노출 구리 회수 사례</a> · <a href="https://www.dflca.ch/inventories/Baumaterial/BfU_2011-GraueEnergie_Sanitaer_Elektro.pdf">전선 설치량 참고</a> · <a href="https://www.pankowfoundation.org/site/assets/files/2034/4lcaofmechanicalelectricalandplumbinginofficebuildingsfinalreport.pdf#page=28">동관 설치량 참고</a></p></section>';
 }
@@ -1056,6 +1059,58 @@ function selectiveEquipmentBasis(q, p, selectiveDays) {
   return `추가 작업 ${num(selectiveDays, 2)}일 × 하루 ${num(selectiveEquipmentHoursPerDay(p), 1)}시간 × ${unitRate} (추정)`;
 }
 
+const pct = (rate, digits = 1) => num(rate * 100, digits) + "%";
+
+// 부재별 처리 방식 조합 결과: 추천 조합, 부재별 처리 방식, 조합 산점도, 전체 조합 표
+function planSection(d, sim) {
+  const { plans, q } = d, p = state.p;
+  const { best, crush, all, single, available } = plans;
+  const crushRate = crush.recovery.rate;
+  const ratePoints = (best.rate - crushRate) * 100;
+  const headline = best.delta < 0
+    ? `<strong>${esc(best.label)}</strong> 조합이 가장 이득입니다. 일괄 압쇄보다 순비용이 ${formatCostDifference(-best.delta)} 낮습니다.`
+    : `분리 조합은 모두 일괄 압쇄보다 순비용이 높습니다. 가장 손해가 적은 조합은 <strong>${esc(best.label)}</strong>(${formatCostDifference(best.delta, true)})입니다.`;
+  const perPoint = best.delta > 0 && ratePoints > 0.05
+    ? ` 회수율 1%p를 올리는 데 ${formatCostDifference(best.delta / ratePoints)}이 듭니다.` : "";
+  const effect = (key) => {
+    const option = single[key];
+    if (!option) return "–";
+    return `${formatCostDifference(option.delta, true)} · 회수율 ${option.rate >= crushRate ? "+" : "−"}${num(Math.abs(option.rate - crushRate) * 100, 1)}%p`;
+  };
+  const groupRows = PLAN_GROUPS.map(group => {
+    if (!available[group.key]) return `<tr><td>${esc(group.label)}</td><td class="plan-off">해당 물량 없음</td><td class="muted">–</td><td class="muted">${esc(group.detail)}</td></tr>`;
+    const on = best.plan[group.key];
+    return `<tr><td>${esc(group.label)}</td><td class="${on ? "plan-on" : "plan-off"}">${on ? "분리 · " + esc(group.on) : "압쇄 · " + esc(group.off)}</td><td class="r">${effect(group.key)}</td><td class="muted">${esc(group.detail)}</td></tr>`;
+  }).join("");
+  const sorted = [...all].sort((a, b) => a.total - b.total);
+  const optionRows = sorted.map(option => `<tr${option === best ? ' style="font-weight:600"' : ""}><td>${esc(option.label)} ${option === best ? '<span class="badge badge-success">추천</span>' : ""}${option.baseline ? '<span class="badge badge-neutral">기준선</span>' : ""}${option.pareto && option !== best && !option.baseline ? '<span class="badge badge-info">파레토</span>' : ""}</td>
+    <td class="r">${mil(option.total, 2)}</td><td class="r">${option.baseline ? "–" : formatCostDifference(option.delta, true)}</td><td class="r">${num(option.days, 1)}</td><td class="r">${pct(option.rate)}</td><td class="r">${pct(option.result.recovery.otherRate)}</td></tr>`).join("");
+  return `<section class="card">
+      <h2>부재별 처리 방식 조합 결과</h2>
+      <p class="verdict">${d.review.length ? "포함 항목 기준 · " : ""}${headline}</p>
+      <p class="caption muted">부재 그룹 ${num(plans.keys.length)}개를 분리하거나 압쇄하는 ${num(plans.options.length)}개 조합을 모두 계산해 일괄 압쇄와 비교했습니다. 고품질 회수율은 ${pct(crushRate)} → ${pct(best.rate)}(${ratePoints >= 0 ? "+" : "−"}${num(Math.abs(ratePoints), 1)}%p)입니다.${perPoint}</p>
+    </section>
+    <section class="kpis">
+      <div class="card kpi"><div class="v">${mil(best.total, 1)}</div><div class="l">추천 조합 순비용 (백만원)</div><div class="s">공기 ${num(best.days, 1)}일</div></div>
+      <div class="card kpi"><div class="v" title="${num(best.delta)}원">${formatCostDifference(best.delta, true)}</div><div class="l">일괄 압쇄 대비 (${mil(crush.total, 1)}백만원)</div><div class="s">음수면 추천 조합이 이득</div></div>
+      <div class="card kpi"><div class="v">${pct(best.rate)}</div><div class="l">고품질 재활용 회수율</div><div class="s">압쇄 ${pct(crushRate)} · 콘크리트 외 자재 ${pct(crush.recovery.otherRate)} → ${pct(best.result.recovery.otherRate)}</div></div>
+      <div class="card kpi"><div class="v">${num(sim.pSelective * 100, 1)}%</div><div class="l">단가 변동 ${num(sim.n)}회 중 추천 조합이 압쇄보다 저렴한 비율</div><div class="s">추천 조합 고정 · 삼각분포</div></div>
+    </section>
+    <section class="card"><h2>부재별 처리 방식 (추천 조합)</h2>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>부재</th><th>처리 방식</th><th class="r">이 부재만 분리할 때 (압쇄 대비)</th><th>내용</th></tr></thead><tbody>
+        <tr><td>창호</td><td>선철거 · 창틀 매각</td><td class="muted r">모든 조합 공통</td><td class="muted">${esc(WINDOW_ASSUMPTION)}</td></tr>
+        ${groupRows}
+        <tr><td>콘크리트 구조체</td><td>압쇄 · 성상 ${concreteGradeLabel(q, p, Boolean(best.plan.finish))}%</td><td class="muted r">모든 조합 공통</td><td class="muted">순수 / 건설폐재류 / 가연물 5% 이하. 내장 마감재를 분리하면 분별 성상 가정을 적용합니다.</td></tr>
+      </tbody></table></div>
+    </section>
+    <section class="card"><h2>조합별 순비용과 회수율</h2>
+      ${planScatter(all, best)}
+      <p class="caption muted">왼쪽 위로 갈수록 싸고 많이 회수합니다. 파란 선은 순비용과 회수율 모두에서 다른 조합에 밀리지 않는 조합(파레토)입니다.</p>
+      <div class="table-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>조합 (순비용 낮은 순)</th><th class="r">순비용 (백만원)</th><th class="r">압쇄 대비</th><th class="r">공기 (일)</th><th class="r">고품질 회수율</th><th class="r">콘크리트 외 회수율</th></tr></thead><tbody>${optionRows}</tbody></table></div>
+      <p class="caption muted">고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 건설폐재류·혼합잔재는 넣지 않았습니다. 설비 회수 추가 품 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 추가 품 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정이며 단가 탭에서 바꿀 수 있습니다.</p>
+    </section>`;
+}
+
 function compareTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
@@ -1064,7 +1119,7 @@ function compareTab(d) {
   const cutBreakEven = concreteCutBreakEven(q, cmp);
   const vars = variables(rates);
   sim ||= simulate(q, p, vars, { n: 5000, seed: state.seed });
-  const better = delta < 0 ? "전면 분별해체" : "일괄 압쇄";
+  const better = delta < 0 ? "추천 조합" : "일괄 압쇄";
   const issues = [...new Set([...crush.issues, ...selective.issues])];
   const equality = Math.trunc(delta) === 0;
   const { hasUnpricedDisposal } = cmp;
@@ -1105,7 +1160,7 @@ function compareTab(d) {
     if (x == null) return "";
     const up = compare(q, { ...p, [v.key]: x + Math.max(1e-9, (v.max - v.min) * 1e-6) }).delta < 0;
     const f = (n) => num(n, v.unit === "비율" ? 2 : v.unit === "인·일/㎡" ? 5 : 0);
-    return `<li><strong>${esc(v.label)}</strong>: <strong>${f(x)} ${v.unit === "비율" ? "" : v.unit}</strong> ${up ? "이상" : "이하"}이면 분별해체가 유리 <span class="muted">(현재 ${f(p[v.key])}, 범위 ${f(v.min)} ~ ${f(v.max)})</span></li>`;
+    return `<li><strong>${esc(v.label)}</strong>: <strong>${f(x)} ${v.unit === "비율" ? "" : v.unit}</strong> ${up ? "이상" : "이하"}이면 추천 조합이 유리 <span class="muted">(현재 ${f(p[v.key])}, 범위 ${f(v.min)} ~ ${f(v.max)})</span></li>`;
   }).filter(Boolean).join("");
 
   // 내역: 두 안의 같은 항목을 한 줄에
@@ -1121,11 +1176,12 @@ function compareTab(d) {
     detail += `<tr><td>${esc(r.item)}</td><td class="r">${a && b && a.price !== b.price ? `${num(a.price)} / ${num(b.price)}` : num(r.price)}</td>${cell(a)}${cell(b)}<td class="r">${formatCostDifference((b?.amount ?? 0) - (a?.amount ?? 0), true)}</td></tr>`;
   }
 
-  return `<section class="card">
+  return `${planSection(d, sim)}
+    <section class="card"><h2>추천 조합 vs 일괄 압쇄 상세</h2>
       ${state.source === "ifc" ? `<p>${esc(state.fileName)} · 산정 면적 ${num(q.area_m2,2)}㎡ · ${num(q.floors)}층 · 집계 ${num(d.classified.length)}개 부재</p><p class="caption muted">원단위 ${esc(state.usage)}${state.supplement ? " 적용" : " 보충 꺼짐"} · 용도·현장 조건 미확인 시 기본 가정을 사용합니다. <button class="btn" data-tab="model">입력 근거 확인</button></p>` : ""}
       ${planExampleNotice()}
       ${q.windowMode === "both" ? `<p class="caption muted">${WINDOW_ASSUMPTION}</p>` : ""}
-      <p class="verdict">${d.review.length ? "포함 항목 기준 · " : ""}${equality ? "두 공법의 순비용이 같습니다." : `<strong>${better}</strong>의 순비용이 ${formatCostDifference(Math.abs(delta))} 낮습니다.`}</p>
+      <p>${equality ? "두 방식의 순비용이 같습니다." : `<strong>${better}</strong>의 순비용이 ${formatCostDifference(Math.abs(delta))} 낮습니다.`}</p>
       <p class="caption muted">해체 범위 ${esc(d.comparisonScope)} · 공기 기준 압쇄 ${scheduleBasisLabel(crush.schedule)} / 분별 ${scheduleBasisLabel(selective.schedule)}</p>
       ${q.cutPlanningStatus ? `<div class="row"><span>콘크리트 절단·인양 · ${esc(q.cutPlanningStatus)}${d.cutCandidates.length ? ` · IFC 검토 후보 ${num(d.cutCandidates.length)}개` : ""}</span><button class="btn btn-outline" data-act="cut-settings">절단 후보·견적 입력</button></div>` : ""}
       ${d.review.length ? `<details><summary>전체 공법 판단에 필요한 확인 항목 (${d.review.length}건)</summary><ul>${d.review.map(note => "<li>" + esc(note) + "</li>").join("")}</ul><button class="btn" data-act="scope-settings">모델·현장 조건 열기</button></details>` : ""}
@@ -1133,7 +1189,7 @@ function compareTab(d) {
       ${(crush.total < 0 || selective.total < 0) && (d.planReference || steel.excluded || hasUnpricedDisposal) ? '<p class="caption muted">음수 순비용은 고철 등 매각수익이 현재 포함된 비용보다 크다는 뜻입니다. 별도 공사비를 반영하면 전체 순비용은 달라집니다.</p>' : ""}
       ${d.planReference ? `<p class="caption muted">포함 항목 기준 · 바닥 슬래브 해체 공기·장비비 미포함 · 석면 해체비 별도 (지붕 슬레이트 ${num(d.planReference.asbestosArea.roof)}㎡ · 천장 약 ${num(d.planReference.asbestosArea.ceiling)}㎡, 계획서 p.${d.planReference.asbestosPage})</p>
       <p class="caption muted">계획서 폐기물량 참고 (p.${d.planReference.wastePage}) · ${Object.entries(d.planReference.wasteTons).map(([key, tons]) => `${STREAM_LABEL[key]} ${num(tons)}t`).join(" · ")} · ${esc(d.planReference.wasteScope)}로 처리비 미반영. 처리비는 IFC 물량 기준입니다.</p>` : ""}
-      <p class="caption muted">공수 기준 ${q.labor === "quantity" ? "자재별 작업량" : "논문의 면적당 차이 품"} · 폐콘크리트 성상 압쇄 ${concreteGradeLabel(q, p, false)}% · 분별 ${concreteGradeLabel(q, p, true)}% · 비교용 고정 가정${q.transportCrush == null || q.transportSel == null ? " · 운반비 비교 미반영" : ""}</p>
+      <p class="caption muted">공수 기준 ${q.labor === "quantity" ? "자재별 작업량" : "논문의 면적당 차이 품"} · 폐콘크리트 성상 압쇄 ${concreteGradeLabel(q, p, false)}% · 추천 조합 ${concreteGradeLabel(q, p, Boolean(q.plan?.finish))}% · 비교용 고정 가정${q.transportCrush == null || q.transportSel == null ? " · 운반비 비교 미반영" : ""}</p>
       ${(crush.transportQuote == null || selective.transportQuote == null) && delta !== 0 ? `<p class="caption muted">다른 비용이 같다면 ${delta > 0 ? "분별" : "압쇄"} 운반비가 상대 공법보다 ${num(Math.abs(delta))}원 적을 때 두 순비용이 같아집니다.</p>` : ""}
       <details id="finish-settlement"><summary>현장 중량·처리 견적</summary>
         <div class="form-grid">
@@ -1142,33 +1198,27 @@ function compareTab(d) {
         ${numeric(key+"Sel","분별안 별도 반출 (%)",{max:100})}${numeric(key+"Fee","별도 반출 처리 견적 (원/t)")}</fieldset>`).join("")}
         </div>
         <p>공통 선철거 공수는 양쪽 내부 철거 인력·기간에 반영합니다. 별도 반출량만큼 혼합잔재에서 빼고 해당 처리비를 적용합니다.</p></details>
-      ${hasUnpricedDisposal ? `<details><summary>별도 견적이 필요한 항목</summary><div class="disclaimer"><div><strong>처리비가 합계에서 빠진 항목</strong><p>폐콘크리트와 함께 반입되는 미회수 철근은 압쇄 ${num(crush.embeddedRebar, 2)}t, 분별 ${num(selective.embeddedRebar, 2)}t이며 처리비에 반영했습니다.</p><ul>${[["압쇄", crush], ["분별", selective]].flatMap(([label, result]) => result.unpricedDisposal.map(({item, tons, components}) => `<li>${label} · ${esc(item)}${tons == null ? "" : ` ${num(tons, 2)}t`}${components ? " (" + components.map(([label, weight]) => esc(label) + " " + num(weight, 2) + "t").join(" + ") + ")" : ""}</li>`)).join("")}</ul><p>실제 무상 처리라면 단가에 0원을 입력하세요.</p></div></div></details>` : ""}
+      ${hasUnpricedDisposal ? `<details><summary>별도 견적이 필요한 항목</summary><div class="disclaimer"><div><strong>처리비가 합계에서 빠진 항목</strong><p>폐콘크리트와 함께 반입되는 미회수 철근은 압쇄 ${num(crush.embeddedRebar, 2)}t, 분별 ${num(selective.embeddedRebar, 2)}t이며 처리비에 반영했습니다.</p><ul>${[["압쇄", crush], ["추천 조합", selective]].flatMap(([label, result]) => result.unpricedDisposal.map(({item, tons, components}) => `<li>${label} · ${esc(item)}${tons == null ? "" : ` ${num(tons, 2)}t`}${components ? " (" + components.map(([label, weight]) => esc(label) + " " + num(weight, 2) + "t").join(" + ") + ")" : ""}</li>`)).join("")}</ul><p>실제 무상 처리라면 단가에 0원을 입력하세요.</p></div></div></details>` : ""}
       ${issues.length ? `<ul class="caption muted">${issues.map((issue) => `<li>${esc(issue)}</li>`).join("")}</ul>` : ""}
 
-      <p class="caption muted">설정 범위의 포함 항목 기준 5,000회 시행 중 ${num(sim.pSelective * 100, 1)}%에서 분별 순비용이 더 낮았습니다. ${simulationScope}. 결과는 설정한 탐색 범위와 삼각분포에 따릅니다.</p>
-    </section>
-    <section class="kpis">
-      <div class="card kpi"><div class="v">${mil(crush.total, totalDigits)}</div><div class="l">일괄 압쇄 순비용 (백만원)${steel.excluded ? " · 철골비 별도" : ""}</div><div class="s">공기 ${num(crush.days, 1)}일</div></div>
-      <div class="card kpi"><div class="v">${mil(selective.total, totalDigits)}</div><div class="l">전면 분별해체 순비용 (백만원)${steel.excluded ? " · 철골비 별도" : ""}</div><div class="s">공기 ${num(selective.days, 1)}일 (${cmp.deltaDays >= 0 ? "+" : ""}${num(cmp.deltaDays, 1)}일)</div></div>
-      <div class="card kpi"><div class="v" title="${num(delta)}원">${formatCostDifference(delta, true)}</div><div class="l">순비용 차이 (분별 − 압쇄)</div><div class="s">${d.basis ? esc(d.basis) + " · " : ""}음수면 분별이 유리</div></div>
-      <div class="card kpi"><div class="v">${num(sim.pSelective * 100, 1)}%</div><div class="l">설정 범위에서 분별 순비용이 낮은 시행 비율</div><div class="s">${num(sim.n)}회 · ${simulationScope}</div></div>
+      <p class="caption muted">설정 범위의 포함 항목 기준 5,000회 시행 중 ${num(sim.pSelective * 100, 1)}%에서 추천 조합의 순비용이 더 낮았습니다. ${simulationScope}. 결과는 설정한 탐색 범위와 삼각분포에 따릅니다.</p>
     </section>
     <section class="card"><h2>비용 구성</h2>
-      <p><strong>장비비</strong> · 압쇄 ${num(crush.equipment)}원 / 분별 ${num(selective.equipment)}원 · <strong title="${num(equipmentDelta)}원">차이 ${formatCostDifference(equipmentDelta, true)}${equipmentRate}</strong></p>
-      ${[["압쇄", crush], ["분별", selective]].filter(([, result]) => result.cut.area > 0).map(([label, result]) => {
+      <p><strong>장비비</strong> · 압쇄 ${num(crush.equipment)}원 / 추천 조합 ${num(selective.equipment)}원 · <strong title="${num(equipmentDelta)}원">차이 ${formatCostDifference(equipmentDelta, true)}${equipmentRate}</strong></p>
+      ${[["압쇄", crush], ["추천 조합", selective]].filter(([, result]) => result.cut.area > 0).map(([label, result]) => {
         const cut = result.cut;
         return `<p class="caption muted">${label} 절단 ${num(cut.area, 3)}㎡ · ${num(cut.cost)}원${cut.quoteMissing ? " 반영 · 미확정 항목 있음" : cut.costBasis === "reference" ? " · 참고단가 포함" : " · 도급·인양 견적"}${cut.avoidedHoursApplied > 0 ? ` · 굴착기 ${num(cut.avoidedHoursApplied, 1)}시간 차감` : ""}</p>`;
       }).join("")}
       <p class="caption muted">분별 보조 장비 · ${selectiveEquipmentBasis(q, p, selective.schedule.selective)}</p>
       ${extraEquipmentAllowance(q, cmp)}
       <p>공기 ${num(crush.days, 1)}일 → ${num(selective.days, 1)}일 · 간접비 차이 ${formatCostDifference(selective.indirect - crush.indirect)}</p>
-      <p>분별 추가 매각수익 ${formatCostDifference(selective.revenue - crush.revenue)} · 처리비 절감 ${formatCostDifference(crush.disposal - selective.disposal)} · 추가 인건비 ${formatCostDifference(selective.labor - crush.labor)}</p>${stackedBars([{ ...crush, name: "일괄 압쇄" }, { ...selective, name: "전면 분별" }])}</section>
+      <p>추천 조합 추가 매각수익 ${formatCostDifference(selective.revenue - crush.revenue)} · 처리비 절감 ${formatCostDifference(crush.disposal - selective.disposal)} · 추가 인건비 ${formatCostDifference(selective.labor - crush.labor)}</p>${stackedBars([{ ...crush, name: "일괄 압쇄" }, { ...selective, name: "추천 조합" }])}</section>
     ${comparisonThresholds(q, p, cmp, work)}
     ${serviceSalvageCard(selective.services)}
     <section class="card"><h2>혼합잔재 처리비</h2>
       ${crush.mixed.tons > 0 && Math.abs(crush.mixed.tons - selective.mixed.tons) < 0.000001 ? '<p class="caption muted">두 공법의 혼합 반출량이 같아 물량 절감액은 0원입니다. 폐콘크리트 성상에 따른 처리비 차이는 별도로 계산합니다.</p>' : ""}
       <div class="table-wrap"><table class="tbl"><thead><tr><th>공법</th><th class="r">잔재량</th><th class="r">가연물 비율</th><th class="r">단가</th><th>적용 근거</th></tr></thead><tbody>
-      ${[["압쇄", crush.mixed], ["분별", selective.mixed]].map(([label, mix]) => `<tr><td>${label}</td><td class="r">${num(mix.tons, 2)}t</td><td class="r">${num(mix.share * 100, 1)}%</td><td class="r">${mix.tons > 0 ? num(mix.fee) + "원/t" : "–"}</td><td>${esc(mix.rule)}${mix.needsQuote ? " · 비교용 단가" : ""}</td></tr>`).join("")}
+      ${[["압쇄", crush.mixed], ["추천 조합", selective.mixed]].map(([label, mix]) => `<tr><td>${label}</td><td class="r">${num(mix.tons, 2)}t</td><td class="r">${num(mix.share * 100, 1)}%</td><td class="r">${mix.tons > 0 ? num(mix.fee) + "원/t" : "–"}</td><td>${esc(mix.rule)}${mix.needsQuote ? " · 비교용 단가" : ""}</td></tr>`).join("")}
       </tbody></table></div>
       <p class="caption muted">분별 절감액 ${formatCostDifference(crush.mixed.tons * crush.mixed.fee - selective.mixed.tons * selective.mixed.fee)} · 물량 효과 ${formatCostDifference((crush.mixed.tons - selective.mixed.tons) * crush.mixed.fee)} · 단가 효과 ${formatCostDifference(selective.mixed.tons * (crush.mixed.fee - selective.mixed.fee))}</p>
     </section>
@@ -1192,24 +1242,24 @@ function compareTab(d) {
       ${Object.values(crush.services).some(item => item.source === "area") ? `<p class="caption muted">연면적으로 추정한 동관·피복 전선은 매각대금에 반영했습니다. 이 추정 물량의 미회수 처리비는 현장 물량 확인 후 산정할 수 있습니다.</p>` : ""}
       ${steelTiming ? `<p class="caption muted">철골 절단·인양 공기 · ${esc(steelTiming.duration_label)}</p>` : ""}
       ${steel.excluded && (q.cutCrush != null || q.cutSel != null) ? `<p class="caption muted">개별 철골 견적 한쪽만 입력되어 양쪽 철골비를 제외했습니다.</p>` : ""}
-      <p class="caption muted">운반비 (부가세 별도) · ${[["압쇄", crush], ["분별", selective]].map(([label, result]) => `${label} 입력 ${result.transportQuote == null ? "미입력" : num(result.transportQuote) + "원"} / 반영 ${num(result.transport)}원`).join(" · ")}${cmp.partialTransport ? ` (${crush.transportQuote == null ? "압쇄" : "분별"} 견적 없음, 양쪽 0원 적용)` : ""}</p>
+      <p class="caption muted">운반비 (부가세 별도) · ${[["압쇄", crush], ["추천 조합", selective]].map(([label, result]) => `${label} 입력 ${result.transportQuote == null ? "미입력" : num(result.transportQuote) + "원"} / 반영 ${num(result.transport)}원`).join(" · ")}${cmp.partialTransport ? ` (${crush.transportQuote == null ? "압쇄" : "분별"} 견적 없음, 양쪽 0원 적용)` : ""}</p>
       ${cutBreakEven ? `<p>${cutBreakEven}</p>` : ""}
       ${delta > 0 && !unpricedCuts.length ? `<p>현재 물량과 공기를 유지하면 분별안에서 추가 순수익 또는 비용 절감 ${num(delta)}원이 더 발생할 때 두 공법의 순비용이 같아집니다.</p>` : ""}
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th class="r">단가 (원, 다르면 압쇄 / 분별)</th><th class="r">압쇄 수량</th><th class="r">압쇄 (백만원)</th><th class="r">분별 수량</th><th class="r">분별 (백만원)</th><th class="r">차이</th></tr></thead>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th class="r">단가 (원, 다르면 압쇄 / 분별)</th><th class="r">압쇄 수량</th><th class="r">압쇄 (백만원)</th><th class="r">추천 조합 수량</th><th class="r">추천 조합 (백만원)</th><th class="r">차이</th></tr></thead>
       <tbody>${detail}</tbody><tfoot><tr><td>순비용 (비용 − 매각수익)</td><td></td><td></td><td class="r">${mil(crush.total, 2)}</td><td></td><td class="r">${mil(selective.total, 2)}</td><td class="r">${formatCostDifference(delta, true)}</td></tr></tfoot></table></div>
-      <ul class="caption muted">${[["압쇄", crush], ["분별", selective]].map(([label, { mixed, unsoldMetal, embeddedRebar, concreteIntake }]) =>
+      <ul class="caption muted">${[["압쇄", crush], ["추천 조합", selective]].map(([label, { mixed, unsoldMetal, embeddedRebar, concreteIntake }]) =>
         `<li>${label} 혼합잔재 ${num(mixed.tons, 2)}t · 확인된 가연물 ${num(mixed.share * 100, 1)}% · 주성상 ${mixLabel[mixed.main]} · ${esc(mixed.rule)} ${num(mixed.fee)}원/t${mixed.needsQuote ? " (프로젝트 기본값)" : ""} · 폐콘크리트 반입 ${num(concreteIntake, 2)}t (미회수 철근 ${num(embeddedRebar, 2)}t 포함) · 기타 미매각 금속 ${num(unsoldMetal, 2)}t</li>`).join("")}</ul>
       <details style="margin-top:8px"><summary>일당 간접비 ${num(p.indirect_per_day)}원 · 가정 (탐색 범위 ${num(indirect.min)}~${num(indirect.max)}원)</summary><p class="caption muted">${esc(indirect.ref)} 간접비는 각 공법의 작업일에 곱합니다.</p></details>
       <p class="caption muted">협회 중간처리단가와 현장 수집·운반비는 별도 항목입니다. 폐목재·폐합성수지의 순단가는 양수면 매각수익, 음수면 처리비입니다.</p>
     </section>
     <section class="card"><h2>공기와 투입 인원</h2>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>공종</th><th>일수 계산식</th><th class="r">작업조 (명)</th><th class="r">압쇄 일수</th><th class="r">압쇄 공수</th><th class="r">분별 일수</th><th class="r">분별 공수</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>공종</th><th>일수 계산식</th><th class="r">작업조 (명)</th><th class="r">압쇄 일수</th><th class="r">압쇄 공수</th><th class="r">추천 일수</th><th class="r">추천 공수</th></tr></thead><tbody>
         ${[["setup", "가설 설치 (비계·방진막)", `${num(p.sched_setup_base, 1)} + 연면적 ÷ 1,000 × ${num(p.sched_setup_per_1000m2, 1)}`],
            ["interior", "내부 철거", `연면적 ÷ 1,000 × ${num(p.sched_interior_per_1000m2, 1)} (최소 ${num(p.sched_interior_min, 1)}일)`],
            ["structure", "구조체 해체", crush.cut.area > 0 || selective.cut.area > 0 ? "확인 공정표 또는 추정 구조체 일수와 실제 추가 작업일" : crush.schedule.cutting || selective.schedule.cutting ? "남은 압쇄 작업일 + 콘크리트 절단·인양 작업일" : q.equipment === "mixed" ? "두 장비의 가동시간 합계에서 확인된 동시 가동시간을 차감" : `면적식 ${num(crush.schedule.areaDays, 1)}일${q.structureFactor ? ` × 보정계수 ${num(q.structureFactor, 3)}` : ""}, 장비 생산성 기준 ${num(crush.schedule.volumeDays, 1)}일 중 큰 값`],
            ["finish", "마무리 (정리·비계 해체)", `${num(p.sched_finish_base, 1)} + 연면적 ÷ 1,000 × ${num(p.sched_finish_per_1000m2, 1)}`]]
           .map(([k, label, f]) => `<tr><td>${label}</td><td class="muted">${f}</td><td class="r">${k === "structure" ? "–" : num(crush.crews[k])}</td><td class="r">${num(crush.schedule[k], 1)}</td><td class="r">${k === "structure" ? "–" : num(crush.crews[k] * crush.schedule[k])}</td><td class="r">${num(selective.schedule[k], 1)}</td><td class="r">${k === "structure" ? "–" : num(selective.crews[k] * selective.schedule[k])}</td></tr>`).join("")}
-        <tr><td>분별 추가 작업</td><td class="muted">${work.method === "quantity" ? `자재별 분별 총공수 ${num(work.gross, 2)} − 일반해체 공수 ${num(work.baseline, 2)}${q.generalFinishPd == null ? " (기본 선철거 공수 반영)" : ""} 인·일` : `연면적 × (목공 ${num(p.sel_extra_carpenter, 3)} + 보통인부 ${num(p.sel_extra_laborer, 3)} 인·일/㎡)`} ${work.method === "paper" && work.commonWindow > 0 ? ` · 공통 창호 공수 ${num(work.commonWindow, 2)}인·일 비례 차감` : ""} ÷ 작업조 ${num(p.crew_size)}명</td><td class="r">${num(p.crew_size)}</td><td class="r">–</td><td class="r">–</td><td class="r">${num(selective.schedule.selective, 1)}</td><td class="r">${num(work.persons, 1)}</td></tr>
+        <tr><td>분리 추가 작업 (추천 조합)</td><td class="muted">${work.method === "quantity" ? `자재별 분별 총공수 ${num(work.gross, 2)} − 일반해체 공수 ${num(work.baseline, 2)}${q.generalFinishPd == null ? " (기본 선철거 공수 반영)" : ""} 인·일` : `연면적 × (목공 ${num(p.sel_extra_carpenter, 3)} + 보통인부 ${num(p.sel_extra_laborer, 3)} 인·일/㎡)`} ${work.method === "paper" && work.commonWindow > 0 ? ` · 공통 창호 공수 ${num(work.commonWindow, 2)}인·일 비례 차감` : ""} ${q.plan?.finish ? "" : " (내장 마감재 분리 제외)"}${q.plan?.services ? ` + 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t` : ""}${q.plan?.metal ? ` + 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t` : ""} ÷ 작업조 ${num(p.crew_size)}명</td><td class="r">${num(p.crew_size)}</td><td class="r">–</td><td class="r">–</td><td class="r">${num(selective.schedule.selective, 1)}</td><td class="r">${num(selective.schedule.selective * p.crew_size, 1)}</td></tr>
         <tr><td>상시 작업유도·감시</td><td class="muted">전체 작업일</td><td class="r">${num(crush.crews.standing)}</td><td class="r">${num(crush.days, 1)}</td><td class="r">${num(crush.crews.standing * crush.days)}</td><td class="r">${num(selective.days, 1)}</td><td class="r">${num(selective.crews.standing * selective.days)}</td></tr>
         <tr><td>굴착기 연동 살수·신호</td><td class="muted">${crewOnWholeJob ? "전체 작업일" : "대당 평균 가동일"} · 굴착기 ${num(crush.crews.excavators)}대 × ${num(p.crew_per_excavator)}명/대</td><td class="r">${num(crush.crews.structure)}</td><td class="r">${num(crush.equipmentCrewDays, 1)}</td><td class="r">${num(crush.crews.structure * crush.equipmentCrewDays)}</td><td class="r">${num(selective.equipmentCrewDays, 1)}</td><td class="r">${num(selective.crews.structure * selective.equipmentCrewDays)}</td></tr>
       </tbody><tfoot><tr><td>공기 (작업일) · 총공수 (인·일)</td><td></td><td></td><td class="r">${num(crush.days, 1)}</td><td class="r">${num(persons(crush))}</td><td class="r">${num(selective.days, 1)}</td><td class="r">${num(persons(selective))}</td></tr></tfoot></table></div>
@@ -1234,7 +1284,7 @@ function compareTab(d) {
         <p class="caption muted" style="margin-top:8px">범위가 있는 단가 ${vars.length}개를 삼각분포로 뽑아 Δ를 ${num(sim.n)}번 계산했습니다. seed가 같으면 결과가 같습니다.</p></section>
     </div>
     <section class="card"><h2>민감도 (토네이도)</h2>${tornadoChart(torn, delta)}</section>
-    ${state.source === "ifc" ? `<section class="card"><h2>3D: 분별 대상과 압쇄 대상</h2>${viewerBox()}</section>` : ""}
+    ${state.source === "ifc" ? `<section class="card"><h2>3D: 분리 대상과 압쇄 대상</h2>${viewerBox()}</section>` : ""}
     ${q.labor === "quantity" ? `<p class="caption muted"><strong>보드·타일 선철거 공수 가정</strong> · 일괄 압쇄는 보드 ${num(PRESS_FINISH_BASELINE.board * 100)}%, 타일 ${num(PRESS_FINISH_BASELINE.tile * 100)}%, 분별해체는 보드·타일 각각 100%를 적용했습니다. 박지선 외(2023) 표 3·4의 노무 품 비교를 참고한 계산용 가정입니다. 실제 선철거 면적과 별도 반출률은 현장 자료로 확인합니다.</p>` : ""}`;
 }
 
@@ -1513,7 +1563,7 @@ function download(name, text, type) {
 const HEAD = {
   model: ["모델과 물량", "Revit에서 내보낸 IFC에서 부재·재료별 물량을 뽑고, 폐기물 성상으로 분류합니다."],
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
-  compare: ["공법 비교", "일괄 압쇄와 전면 분별해체의 인건비·장비비·처리비·매각수익·간접비를 비교합니다."],
+  compare: ["처리 방식 조합 비교", "부재별로 분리·압쇄를 고른 모든 조합의 순비용과 회수율을 일괄 압쇄와 비교합니다."],
   validation: ["해체계획서 검증·보정", "계획 공기와 사이트 계산을 비교하고, 유사한 현장 자료로 구조체 공기를 보정합니다."],
   export: ["내보내기", "부재별 결과와 비교 요약을 한 파일로 내보내 Revit 모델에 기록합니다."],
 };
