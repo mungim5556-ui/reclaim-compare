@@ -2,7 +2,7 @@
 import { PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=insight-20261203";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=service-recovery-20261123";
 import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=insight-20261203";
-import { trainTree, predict, rules, shareBy, shareOf, evaluate as evaluateTree } from "./insight.js?v=insight-20261203";
+import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=insight2-20261204";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=service-recovery-20261123";
 import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=reclaim-workspace-20261203";
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=floors-20261203";
@@ -1505,125 +1505,169 @@ function impactEquivalences(crush, scenarios, concreteTons, annualTreeUptake) {
   </section>`;
 }
 
-// 데이터 인사이트: 가상 건물 1,000동 최적화 결과를 학습해 일반 규칙을 찾는다
-let insightData = null, insightError = "";
-const INSIGHT_METHOD_COLOR = { crush: "#8a8f96", mech: "#c9a227", cut: "#3f7fd6", topple: "#2f9e6e", blast: "#c24b16" };
-const insightFeatureLabel = (key, data) => ({ usage: "용도", site: "대지 조건", labor: "분별 인력 품 산정 기준", area: "연면적", floors: "지상 층수" })[key]
-  ?? data.variables.find(v => "p:" + v.key === key)?.label ?? key;
-const insightValue = (key, v) => key === "site" ? SITES[v] ?? v : key === "labor" ? ({ paper: "논문 표 차이 품", quantity: "자재별 작업량 기준" })[v] ?? v
-  : key === "area" ? `${num(v)}㎡` : key === "floors" ? `${num(v, 0)}층` : typeof v === "number" ? num(v, Math.abs(v) < 10 ? 2 : 0) : v;
-function loadInsight() {
-  if (insightData || insightError) return;
-  insightError = "loading";
-  fetch("assets/data/insight-dataset.json?v=insight-20261203").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(data => {
-      const features = [{ key: "usage", type: "cat" }, { key: "site", type: "cat" }, { key: "labor", type: "cat" }, { key: "area" }, { key: "floors" },
-        ...data.variables.map(v => ({ key: "p:" + v.key }))];
-      const rows = data.rows.map(r => ({ ...r, fin: r.finish ? "분리" : "압쇄와 함께" }));
-      const models = [
-        { id: "struct", title: "구조체 주공법", target: "structMain", depth: 4, label: v => structMethodLabel(v) },
-        { id: "fin", title: "내장 마감재 분리 여부", target: "fin", depth: 3, label: v => v },
-      ].map(m => ({ ...m, tree: trainTree(rows, features, m.target, { maxDepth: m.depth, minLeaf: 25 }),
-        score: evaluateTree(rows, features, m.target, { maxDepth: m.depth, minLeaf: 25 }) }));
-      insightData = { ...data, rows, features, models };
-      insightError = "";
-      if (state.tab === "insight") render();
-    })
-    .catch(err => { insightError = `데이터셋을 불러오지 못했습니다 (${err.message}). scripts/make_insight_dataset.mjs로 다시 만드세요.`; if (state.tab === "insight") render(); });
+// 데이터 인사이트: (A) 해체 탄소 감축 비용 곡선, (B) 결정 강건성과 정보 가치
+let robust = { key: "", result: null, running: false, progress: 0, error: "" };
+const robustKey = d => [state.objective, d.plans.all.length, Math.round(d.plans.crush.total), Math.round(d.plans.best.total), JSON.stringify(state.p)].join("|");
+const ROBUST_DRAWS = 300;
+const decisionLabel = (group, value) => STRUCT_GROUPS.some(g => g.key === group) ? structMethodLabel(value) : value === "on" ? "분리" : "분리 안 함";
+const decisionColor = (group, value) => STRUCT_GROUPS.some(g => g.key === group) ? MAP_COLOR[value] : value === "on" ? MAP_COLOR[group] : MAP_COLOR.together;
+const VERDICT = { robust: ["강건", "어떤 단가에서도 거의 같은 결정"], mostly: ["대체로 유지", "일부 조건에서 바뀜"], sensitive: ["민감", "데이터에 따라 뒤집힘"] };
+const wonPerT = v => `${v < 0 ? "−" : ""}${num(Math.abs(v))}원/t`;
+const manWon = v => `${v < 0 ? "−" : ""}${num(Math.abs(v) / 10000)}만 원`;
+
+function startRobustness(d) {
+  const key = robustKey(d);
+  if (robust.key === key && (robust.result || robust.running || robust.error)) return;
+  robust = { key, result: null, running: true, progress: 0, error: "" };
+  decisionRobustness(d.q, state.p, d.plans, variables(rates), {
+    draws: ROBUST_DRAWS,
+    onProgress: share => {
+      if (robust.key !== key) return;
+      robust.progress = share;
+      const bar = $("#robust-progress i"), label = $("#robust-progress-label");
+      if (bar) bar.style.width = `${Math.round(share * 100)}%`;
+      if (label) label.textContent = `${Math.round(share * 100)}%`;
+    },
+    isCancelled: () => robust.key !== key,
+  }).then(result => {
+    if (robust.key !== key) return;
+    robust = { ...robust, result, running: false };
+    if (state.tab === "insight") render();
+  }).catch(error => {
+    if (robust.key !== key) return;
+    robust = { ...robust, running: false, error: error.message };
+    if (state.tab === "insight") render();
+  });
+}
+
+// 감축 비용 곡선: 가로 = 누적 감축량(t), 세로 = 감축 1t당 비용(원/t). 음수(아래)는 돈을 벌면서 줄이는 선택지.
+function abatementChart(curve) {
+  if (!curve.length) return '<p class="muted">탄소를 줄이는 선택지가 없습니다.</p>';
+  const W = 760, H = 300, L = 70, R = 16, T = 18, B = 34;
+  const total = curve.at(-1).to || 1;
+  const cap = Math.max(150000, ...CARBON_REFS.map(r => r.value * 1.15));
+  const lo = -cap, hi = cap;
+  const x = v => L + (v / total) * (W - L - R);
+  const y = v => T + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo) * (H - T - B);
+  const ticks = [-cap, -cap / 2, 0, cap / 2, cap].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="mac-grid"/><text x="${L - 6}" y="${y(v) + 4}" class="mac-axis" text-anchor="end">${v === 0 ? "0" : `${v > 0 ? "" : "−"}${num(Math.abs(v) / 10000)}만`}</text>`).join("");
+  const bars = curve.map((row, i) => {
+    const x0 = x(row.from), x1 = Math.max(x(row.to), x0 + 3), top = Math.min(y(row.perTon), y(0)), height = Math.max(2, Math.abs(y(row.perTon) - y(0)));
+    const clipped = Math.abs(row.perTon) > cap;
+    return `<g><rect x="${x0 + 0.5}" y="${top}" width="${x1 - x0 - 1}" height="${height}" class="${row.perTon < 0 ? "mac-gain" : "mac-cost"}"><title>${esc(row.label)} · ${wonPerT(row.perTon)} · ${num(row.abated, 1)} t</title></rect>
+      <text x="${(x0 + x1) / 2}" y="${row.perTon < 0 ? Math.min(H - B + 14, top + height + 13) : top - 5}" class="mac-num" text-anchor="middle">${i + 1}${clipped ? "↕" : ""}</text></g>`;
+  }).join("");
+  const refs = CARBON_REFS.map(ref => `<line x1="${L}" x2="${W - R}" y1="${y(ref.value)}" y2="${y(ref.value)}" class="mac-ref"/><text x="${W - R - 4}" y="${y(ref.value) - 5}" class="mac-ref-label" text-anchor="end">${esc(ref.label)} ${num(ref.value / 10000, 1)}만 원/t</text>`).join("");
+  return `<svg class="mac-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="해체 탄소 감축 비용 곡선">${ticks}${refs}${bars}
+    <line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" class="mac-zero"/>
+    <text x="${(L + W - R) / 2}" y="${H - 6}" class="mac-axis" text-anchor="middle">누적 탄소 감축량 (tCO₂) · 0 ~ ${num(total, 1)} t</text>
+    <text x="14" y="${(T + H - B) / 2}" class="mac-axis" text-anchor="middle" transform="rotate(-90 14 ${(T + H - B) / 2})">감축 1t당 비용 (원)</text></svg>`;
 }
 
 function insightTab(d) {
-  loadInsight();
-  if (!insightData) return `<section class="card"><p class="muted">${insightError && insightError !== "loading" ? esc(insightError) : "가상 건물 데이터셋을 불러와 학습하는 중입니다…"}</p></section>`;
-  const data = insightData, rows = data.rows, n = rows.length;
-  const share = (f) => shareOf(rows, f);
-  const fullBest = share(r => r.fullDelta != null && r.fullDelta <= r.delta + 1);
-  const partial = share(r => r.partial);
-  const finPaper = shareOf(rows.filter(r => r.labor === "paper"), r => r.finish);
-  const finQty = shareOf(rows.filter(r => r.labor === "quantity"), r => r.finish);
-  const cheaper = share(r => r.delta < 0);
-  const co2 = rows.map(r => r.co2Saved).sort((a, b) => a - b);
-  const co2PerM2 = rows.map(r => r.co2Saved / r.area * 1000).sort((a, b) => a - b);
-  const median = (a) => a[Math.floor(a.length / 2)];
-  const finding = (k, big, text, sub) => `<article class="ins-find"><span class="ins-k">${k}</span><strong>${big}</strong><p>${text}</p><span class="muted">${sub}</span></article>`;
+  if (!d) return empty();
+  if (d.comparisonLimit) return planLimitNotice(d);
+  if (d.openSteelFrame) return openSteelNotice(d);
+  const { plans } = d;
+  const options = abatementOptions(plans);
+  const curve = abatementCurve(options);
+  const sweep = carbonPriceSweep(plans);
+  startRobustness(d);
+  const r = robust.key === robustKey(d) ? robust.result : null;
 
-  const methodMix = (subset) => {
-    const total = subset.length || 1;
-    return STRUCT_METHODS.map(m => ({ key: m.key, label: m.label, share: subset.filter(r => r.structMain === m.key).length / total })).filter(x => x.share > 0);
-  };
-  const mixBar = (subset) => `<div class="ins-stack">${methodMix(subset).map(x => `<i style="width:${x.share * 100}%;background:${INSIGHT_METHOD_COLOR[x.key]}" title="${esc(x.label)} ${pct(x.share, 0)}"></i>`).join("")}</div>`;
-  const areaBins = shareBy(rows, "area", () => true, 6, { log: true });
-  const mixRows = areaBins.map(b => {
-    const subset = rows.filter(r => r.area >= b.from && r.area <= b.to);
-    return `<div class="ins-row"><span>${num(b.from)}~${num(b.to)}㎡</span>${mixBar(subset)}<span class="muted mono">${num(subset.length)}동</span></div>`;
-  }).join("");
-  const finBins = (labor) => shareBy(rows.filter(r => r.labor === labor), "area", r => r.finish, 6, { log: true });
-  const finRows = (labor, name) => `<div class="ins-row"><span>${name}</span><div class="ins-cells">${finBins(labor).map(b => b.share == null ? `<i class="na">–</i>`
-    : `<i style="--v:${b.share}" title="${num(b.from)}~${num(b.to)}㎡ · ${num(b.n)}동">${pct(b.share, 0)}</i>`).join("")}</div></div>`;
-  const finAxis = finBins("quantity").map(b => `<i>${num(b.from / 1000, 1)}천㎡~</i>`).join("");
+  const gains = curve.filter(row => row.perTon < 0);
+  const gainTons = gains.reduce((sum, row) => sum + row.abated, 0);
+  const gainWon = -gains.reduce((sum, row) => sum + row.cost, 0);
+  const firstSwitch = sweep.length > 1 ? sweep[1].from : null;
+  const kets = CARBON_REFS[0].value;
+  const robustCount = r ? r.groups.filter(g => g.verdict === "robust").length : null;
+  const topInfo = r?.information.find(v => v.regret > 0 || v.flips > 0);
+  const finding = (k, big, text, sub) => `<article class="ins-find"><span class="ins-k">${k}</span><strong${String(big).length > 12 ? ' class="ins-long"' : ""}>${big}</strong><p>${text}</p><span class="muted">${sub}</span></article>`;
+  const pending = `<span class="muted">계산 중…</span>`;
 
-  const ruleText = (m) => rules(m.tree, (f, op, v) => {
-    const name = insightFeatureLabel(f.key, data);
-    if (f.type === "cat") return `${name}: ${insightValue(f.key, v)}${op === "=" ? "" : " 아님"}`;
-    return `${name} ${op === "≤" ? "≤" : ">"} ${insightValue(f.key, v)}`;
-  }).filter(r => r.n >= 25).slice(0, 6).map(r => `<li><span class="ins-if">${r.conds.map(esc).join(" · ")}</span><span class="ins-then">→ <b>${esc(m.label(r.label))}</b></span><span class="muted mono">${num(r.n)}동 · ${pct(r.purity, 0)} 일치</span></li>`).join("");
-  const importance = (m) => m.tree.importance.filter(f => f.value > 0.01).slice(0, 5).map(f => `<div class="ins-imp"><span>${esc(insightFeatureLabel(f.key, data))}</span><div class="eco-track"><i style="width:${f.value * 100}%"></i></div><span class="mono">${pct(f.value, 0)}</span></div>`).join("");
-  const modelCard = (m) => `<section class="card ins-model"><h2>${esc(m.title)}은 무엇이 정하나</h2>
-    <p class="caption muted">의사결정나무(깊이 ${m.depth}) · 학습 ${num(m.score.nTrain)}동, 검증 ${num(m.score.nTest)}동 · 검증 정확도 <b>${pct(m.score.test, 0)}</b> (아무 정보 없이 가장 흔한 답을 찍을 때 ${pct(m.score.baseline, 0)})</p>
-    <ol class="ins-rules">${ruleText(m)}</ol>
-    <h3>결정에 영향을 준 정도</h3>${importance(m)}</section>`;
+  const optionRows = options.map((row, i) => `<tr><td class="mono">${curve.some(c => c.label === row.label) ? curve.findIndex(c => c.label === row.label) + 1 : ""}</td><td>${esc(row.label)}</td>
+    <td class="r mono">${manWon(row.cost)}</td><td class="r mono">${num(row.abated, 1)}</td>
+    <td class="r mono ${row.perTon != null && row.perTon < 0 ? "eco-good" : ""}">${row.perTon == null ? '<span class="muted">탄소 증가</span>' : wonPerT(row.perTon)}</td></tr>`).join("");
+  const sweepRows = sweep.map(s => `<li><span class="mono">${s.to == null ? `${num(s.from)}원/t 이상` : `${num(s.from)} ~ ${num(s.to)}원/t`}</span>
+    <b>${esc(s.option.label)}</b><span class="muted">탄소 ${num(s.abated, 1)} t 감축 · 압쇄 대비 ${won(s.cost)}</span></li>`).join("");
+  const switchText = firstSwitch == null
+    ? `탄소 가격을 ${num(300000)}원/t까지 올려도 비용 최적 조합이 바뀌지 않습니다. 이 건물에서는 경제성과 탄소 감축이 충돌하지 않습니다.`
+    : `탄소 가격이 <b>${num(firstSwitch)}원/t</b>을 넘으면 비용 최적 조합이 바뀝니다. ${firstSwitch < kets ? `지금 K-ETS 배출권 가격(약 ${num(kets / 10000, 1)}만 원/t)보다 낮은 수준이라, 탄소 비용을 반영하면 이미 넘어선 전환점입니다.` : `K-ETS 배출권 가격(약 ${num(kets / 10000, 1)}만 원/t)의 ${num(firstSwitch / kets, 1)}배입니다.`}`;
 
-  let here = "";
-  if (d?.plans && !d.comparisonLimit && !d.openSteelFrame) {
-    const row = { usage: state.source === "ifc" ? state.usage : state.usage, area: d.q.area_m2 ?? state.area, floors: d.q.floors ?? state.floors, site: d.q.site, labor: d.q.labor, params: state.p };
-    const actual = d.plans.best.plan;
-    const methods = STRUCT_GROUPS.map(g => actual.structure?.[g.key] ?? "crush");
-    const actualMain = Object.entries(methods.reduce((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0][0];
-    const predStruct = predict(data.models[0].tree, row), predFin = predict(data.models[1].tree, row);
-    const ok = (a, b) => a === b ? `<span class="ins-ok">일치</span>` : `<span class="ins-diff">다름</span>`;
-    here = `<section class="card"><h2>지금 건물에 적용하면</h2>
-      <p class="caption muted">${esc(row.usage)} · ${num(row.area)}㎡ · ${num(row.floors, 0)}층 · 대지 ${esc(SITES[row.site] ?? row.site)} — 학습한 규칙의 예측과 이 건물을 직접 최적화한 결과를 비교합니다.</p>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th>규칙 예측</th><th>직접 최적화</th><th></th></tr></thead><tbody>
-        <tr><td>구조체 주공법</td><td>${esc(structMethodLabel(predStruct))}</td><td>${esc(structMethodLabel(actualMain))}</td><td>${ok(predStruct, actualMain)}</td></tr>
-        <tr><td>내장 마감재</td><td>${esc(predFin)}</td><td>${actual.finish ? "분리" : "압쇄와 함께"}</td><td>${ok(predFin, actual.finish ? "분리" : "압쇄와 함께")}</td></tr>
-      </tbody></table></div></section>`;
+  let robustBody;
+  if (!r) {
+    robustBody = robust.error && robust.error !== "cancelled"
+      ? `<p class="muted">분석하지 못했습니다: ${esc(robust.error)}</p>`
+      : `<div class="robust-wait"><p>단가 ${num(variables(rates).length)}종을 ${num(ROBUST_DRAWS)}번 무작위로 흔들어 조합 ${num(plans.options.length)}개를 매번 다시 최적화하고 있습니다.</p>
+        <div class="robust-progress" id="robust-progress"><i style="width:${Math.round(robust.progress * 100)}%"></i></div><span class="mono" id="robust-progress-label">${Math.round(robust.progress * 100)}%</span></div>`;
+  } else {
+    const groupRows = r.groups.map(g => `<div class="robust-row">
+      <span class="robust-name">${esc(g.label)}<small>추천: ${esc(decisionLabel(g.key, g.base))}</small></span>
+      <div class="ins-stack">${g.shares.map(s => `<i style="width:${s.share * 100}%;background:${decisionColor(g.key, s.value)}" title="${esc(decisionLabel(g.key, s.value))} ${pct(s.share, 0)}"></i>`).join("")}</div>
+      <span class="robust-verdict v-${g.verdict}" title="${VERDICT[g.verdict][1]}">${VERDICT[g.verdict][0]} ${pct(g.agree, 0)}</span>
+    </div>`).join("");
+    const legendKeys = new Map();
+    for (const g of r.groups) for (const s of g.shares) {
+      legendKeys.set(s.value === "on" ? MAP_LABEL[g.key] : decisionLabel(g.key, s.value), decisionColor(g.key, s.value));
+    }
+    const maxRegret = Math.max(1, ...r.information.map(v => v.regret));
+    const informative = r.information.filter(v => v.regret > 0 || v.flips > 0);
+    const infoRows = informative.slice(0, 8).map(v => `<div class="ins-imp voi-row"><span>${esc(v.label)}<small>${num(v.min, Math.abs(v.min) < 10 ? 2 : 0)} ~ ${num(v.max, Math.abs(v.max) < 10 ? 2 : 0)} ${esc(v.unit ?? "")}</small></span>
+      <div class="eco-track"><i style="width:${v.regret / maxRegret * 100}%"></i></div><span class="mono">${manWon(v.regret)}</span>
+      <small class="voi-flip">${[...new Set(v.ends.flatMap(e => e.flipped))].map(k => esc(DECISION_GROUPS.find(g => g.key === k)?.label ?? k)).join(", ") || "추천 유지"} ${v.flips ? "결정이 바뀜" : ""}</small></div>`).join("");
+    robustBody = `<div class="grid-2">
+      <section class="card"><h2>부재 그룹별 결정은 얼마나 단단한가</h2>
+        <p class="caption muted">${num(r.draws)}번 중 각 공법이 최적이었던 비율. 오른쪽은 지금 추천과 같은 결정이 나온 비율입니다.</p>
+        <div class="ins-legend">${[...legendKeys].map(([label, color]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`).join("")}</div>
+        ${groupRows}
+        <p class="caption muted" style="margin-top:10px">추천 조합 전체가 그대로 최적인 비율 <b>${pct(r.recommendedShare, 0)}</b>${r.evpi != null ? ` · 단가를 모두 정확히 알았다면 평균 <b>${manWon(r.evpi)}</b> 더 나은 결정을 할 수 있었습니다 (완전 정보의 가치).` : ""}</p>
+        <h3>가장 자주 최적이었던 조합</h3>
+        <ol class="robust-top">${r.topPlans.map(t => `<li><b>${esc(t.option.label)}</b> <span class="mono">${pct(t.share, 0)}</span>${t.recommended ? ' <span class="ins-ok">현재 추천</span>' : ""}</li>`).join("")}</ol>
+      </section>
+      <section class="card"><h2>어떤 데이터를 먼저 모아야 하나</h2>
+        <p class="caption muted">단가 하나만 범위의 최소·최대로 옮겼을 때, 지금 추천을 그대로 따르면 생기는 최대 손해입니다. 이 값이 클수록 그 데이터를 확인하는 가치가 큽니다.</p>
+        ${infoRows || '<p class="muted">어느 단가를 범위 끝으로 옮겨도 추천이 바뀌지 않습니다.</p>'}
+        <p class="caption muted" style="margin-top:10px">나머지 ${num(r.information.length - informative.length)}종은 범위 끝으로 옮겨도 추천이 바뀌지 않았습니다 (탄소 계수처럼 비용에 들어가지 않는 값 포함). 지금 단계에서는 정밀하게 조사하지 않아도 되는 데이터입니다.</p>
+      </section>
+    </div>`;
   }
-  const caseRows = (data.cases ?? []).map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.usage)}</td><td class="r mono">${num(c.floors, 0)}</td><td class="r mono">${num(c.area)}</td><td class="muted">${esc(c.actual.split("+")[0].trim())}</td><td>${esc(c.label)}</td><td class="r mono">${won(c.delta)}</td><td class="r mono">${tco2(c.co2Saved)}t</td></tr>`).join("");
 
   return `<section class="ins-hero">
-      <div class="ins-hero-k">가상 건물 ${num(n)}동 × 단가 변동 · 건물마다 1,000개 공법 조합을 최적화한 결과를 학습</div>
-      <h2>"이 건물엔 이 공법"을 넘어, <em>어떤 건물에 어떤 해체 전략이 맞는지</em>를 찾았습니다</h2>
+      <div class="ins-hero-k">${esc(state.source === "ifc" ? state.fileName : state.usage)} · 조합 ${num(plans.all.length)}개 × 단가 ${num(variables(rates).length)}종 불확실성</div>
+      <h2>정답 하나 대신, <em>어떤 결정이 단단하고 어떤 결정이 데이터에 흔들리는지</em>, 탄소 가격이 얼마일 때 전략이 바뀌는지를 찾습니다</h2>
       <div class="ins-finds">
-        ${finding("전면 분별은 거의 답이 아니다", pct(fullBest, 1), `전면 분별해체가 최적인 건물의 비율`, `${pct(partial, 0)}는 일부 부재만 골라 분리하는 조합이 최적`)}
-        ${finding("결론을 가장 크게 흔드는 데이터", `${pct(finQty, 0)} vs ${pct(finPaper, 0)}`, "분별 인력 품을 어떻게 잡느냐에 따라 내장재 분리가 최적인 비율", "자재별 작업량 기준 vs 논문 표 차이 품 → 가장 먼저 모아야 할 현장 데이터")}
-        ${finding("구조체 공법은 규모·대지로 갈린다", `${pct(data.models[0].score.test, 0)}`, "연면적·대지·층수만으로 최적 구조체 공법을 맞힌 비율", `무작위로 찍으면 ${pct(data.models[0].score.baseline, 0)}`)}
-        ${finding("탄소 감축은 규모에 비례", `${num(median(co2PerM2), 1)} t`, "연면적 1,000㎡당 탄소 감축량 (중앙값)", `건물당 중앙값 ${num(median(co2), 1)} tCO₂ · ${pct(cheaper, 0)}는 압쇄보다 저렴`)}
+        ${finding("돈을 벌면서 줄이는 탄소", `${num(gainTons, 1)} t`, "추가 비용 없이(오히려 이익) 줄일 수 있는 탄소", gains.length ? `${gains.length}개 선택지 · 합계 이익 ${manWon(gainWon)}` : "해당 선택지 없음")}
+        ${finding("탄소 가격 전환점", firstSwitch == null ? "없음" : `${num(firstSwitch)}원/t`, "이 가격을 넘으면 비용 최적 조합이 바뀜", firstSwitch == null ? `${num(300000)}원/t까지 같은 조합` : `K-ETS 약 ${num(kets / 10000, 1)}만 원/t 대비 ${num(firstSwitch / kets, 2)}배`)}
+        ${finding("단가가 흔들려도 같은 결정", r ? `${robustCount} / ${r.groups.length}` : "…", "부재 그룹 가운데 90% 이상 같은 결정이 나온 그룹", r ? `추천 조합 전체 유지 ${pct(r.recommendedShare, 0)}` : pending)}
+        ${finding("가장 먼저 모아야 할 데이터", r ? (topInfo ? esc(topInfo.label) : "없음") : "…", r ? (topInfo ? `범위 끝이면 추천을 따를 때 최대 ${manWon(topInfo.regret)} 손해` : "어느 단가도 추천을 바꾸지 않음") : "단가 하나씩 범위 끝으로 옮겨 보는 중", r ? `${r.information.filter(v => v.flips).length}종이 결정을 바꿈` : pending)}
       </div>
     </section>
-    <div class="grid-2">${modelCard(data.models[0])}${modelCard(data.models[1])}</div>
-    <div class="grid-2">
-      <section class="card"><h2>연면적별 최적 구조체 공법</h2>
-        <div class="ins-legend">${STRUCT_METHODS.map(m => `<span><i style="background:${INSIGHT_METHOD_COLOR[m.key]}"></i>${esc(m.label)}</span>`).join("")}</div>
-        ${mixRows}
-        <p class="caption muted">작은 건물은 압쇄, 큰 저층 건물은 전도, 큰 중고층 건물은 발파가 최적이 되는 경우가 많습니다. 협소 대지에서는 전도·발파를 쓸 수 없어 압쇄로 돌아갑니다.</p>
+
+    <h2 class="ins-part">A. 해체 탄소 감축 비용 곡선</h2>
+    <div class="grid-2 ins-a">
+      <section class="card"><h2>탄소 1t을 줄이는 데 드는 돈</h2>
+        <p class="caption muted">일괄 압쇄에서 한 가지만 바꾼 선택지를 감축 1t당 비용이 싼 순서로 쌓았습니다. 막대 너비는 감축량, 높이는 1t당 비용입니다. 0 아래는 돈을 벌면서 탄소도 줄이는 선택지입니다. 같은 부재 그룹의 공법은 서로 대안이라 그룹마다 가장 효율적인 공법 하나만 쌓았습니다.</p>
+        ${abatementChart(curve)}
+        <p class="caption muted">↕ 표시는 1t당 금액이 그래프 범위를 넘는 선택지입니다 (감축량이 작아 1t당 값이 커짐). 정확한 값은 표에 있습니다.</p>
       </section>
-      <section class="card"><h2>내장 마감재 분리가 최적인 비율</h2>
-        <div class="ins-row ins-axis"><span></span><div class="ins-cells">${finAxis}</div></div>
-        ${finRows("quantity", "자재별 작업량 기준")}
-        ${finRows("paper", "논문 표 차이 품")}
-        <p class="caption muted">같은 건물이라도 분별 인력 품 산정 기준에 따라 결론이 정반대가 됩니다. 현장 실측 품 데이터를 모으면 이 불확실성을 가장 크게 줄일 수 있습니다.</p>
+      <section class="card"><h2>탄소 가격에 따라 바뀌는 최적 조합</h2>
+        <p class="caption muted">조합 ${num(plans.all.length)}개 전체에 대해 '순비용 + 탄소 가격 × 순배출량'이 가장 낮은 조합을 찾았습니다 (재활용 가치 가중치 없이 비용만 기준).</p>
+        <p>${switchText}</p>
+        <ol class="sweep-list">${sweepRows}</ol>
+        <p class="caption muted">참고 가격 · ${CARBON_REFS.map(ref => `${esc(ref.label)}: ${esc(ref.note)}`).join(" / ")}</p>
       </section>
     </div>
-    ${here}
-    <section class="card"><h2>실제 해체계획서 ${num(data.cases?.length ?? 0)}건에 적용</h2>
-      <p class="caption muted">국토안전관리원 해체계획서 사례의 용도·층수·연면적으로 같은 최적화를 돌린 결과입니다 (기본 단가, 자재별 작업량 기준). 실제 계획은 모두 압쇄 위주였습니다.</p>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>사례</th><th>용도</th><th class="r">층</th><th class="r">연면적㎡</th><th>실제 계획</th><th>추천 조합</th><th class="r">압쇄 대비</th><th class="r">탄소 감축</th></tr></thead><tbody>${caseRows}</tbody></table></div>
-    </section>
-    <details class="card ins-method"><summary>데이터와 학습 방법, 한계</summary>
-      <p>1. 건물 ${num(n)}동을 무작위로 만듭니다: 용도 5종, 층수(용도별 범위), 연면적(층당 150~2,500㎡), 대지(일반 70%·협소 30%), 분별 인력 품 산정 기준 2종. 단가 ${num(data.variables.length)}종 이상은 단가 탭의 최소·최대 범위에서 삼각분포로 뽑습니다.</p>
-      <p>2. 건물마다 비구조 부재 분리 여부(2³)와 구조 부재 공법(최대 5³)의 모든 조합을 계산해 '경제성 + 재활용 균형' 기준 최적 조합을 기록합니다.</p>
-      <p>3. 기록을 의사결정나무(CART, 지니 불순도)로 학습해 사람이 읽을 수 있는 규칙과 변수 중요도를 뽑고, 80:20으로 나눠 검증 정확도를 잽니다.</p>
-      <p>한계: 건물과 구조체 공법 단가는 가상·가정값이라 규칙의 숫자(경계 면적 등)는 시연용입니다. 현장 데이터를 모으면 <code>node scripts/make_insight_dataset.mjs</code>로 데이터셋을 다시 만들고 같은 방식으로 재학습합니다. 생성일 ${esc(data.generatedAt)}, 시드 ${num(data.seed)}.</p>
+    <details class="card"><summary>선택지별 비용과 감축량 (${num(options.length)}개)</summary>
+      <div class="table-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>곡선</th><th>선택지 (나머지는 일괄 압쇄)</th><th class="r">압쇄 대비 비용</th><th class="r">탄소 감축 t</th><th class="r">감축 1t당 비용</th></tr></thead><tbody>${optionRows}</tbody></table></div>
+      <p class="caption muted">'탄소 증가'는 압쇄보다 배출이 늘어나는 선택지입니다 (장비 가동·인양이 늘어남). 선택지를 함께 적용하면 공기·간접비가 겹쳐 합계가 단순 합과 다를 수 있습니다. 오른쪽 탄소 가격 분석은 이런 상호작용을 포함한 전체 조합 기준입니다.</p>
+    </details>
+
+    <h2 class="ins-part">B. 결정 강건성과 데이터의 가치</h2>
+    ${robustBody}
+
+    <details class="card ins-method"><summary>분석 방법과 한계</summary>
+      <p><b>A.</b> 선택지마다 (조합 순비용 − 일괄 압쇄 순비용) ÷ (압쇄 순배출 − 조합 순배출)을 계산합니다. 탄소 가격 분석은 0 ~ ${num(300000)}원/t 범위에서 1,000원 간격으로 최적 조합을 찾고, 조합이 바뀌는 지점은 두 조합의 비용이 같아지는 가격으로 정확히 계산합니다.</p>
+      <p><b>B.</b> 단가 탭에서 최소·최대 범위가 있는 단가 ${num(variables(rates).length)}종을 현재 값을 최빈값으로 하는 삼각분포에서 ${num(ROBUST_DRAWS)}번 뽑고, 매번 조합 ${num(plans.options.length)}개를 '${esc(OBJECTIVES[plans.objective])}' 기준으로 다시 최적화합니다. 정보 가치는 단가 하나만 최소·최대로 옮겼을 때 지금 추천을 따를 때의 손해(재활용 가치를 포함한 점수 차이)입니다.</p>
+      <p>한계: 구조체 공법 단가 등 시연용 가정값이 많아 숫자 자체보다 <b>결정의 구조</b>(무엇이 단단하고 무엇이 흔들리는지, 무엇을 먼저 조사해야 하는지)를 읽어야 합니다. 팀이 모은 실측 단가로 범위를 좁히면 같은 분석이 그대로 더 정확해집니다. 탄소 참고 가격은 2026년 4월 보도 기준입니다.</p>
     </details>`;
 }
 
@@ -2350,7 +2394,7 @@ const HEAD = {
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
   methods: ["부재별 공법", "부재를 골라 적용할 공법과 예상 결과를 확인합니다."],
   compare: ["결과 비교", "일괄 압쇄와 내 선택을 기준으로 추천 조합을 비교합니다."],
-  insight: ["데이터 인사이트", "가상 건물 데이터셋을 학습해 건물 조건별로 맞는 해체 전략과, 결론을 좌우하는 데이터를 찾습니다."],
+  insight: ["데이터 인사이트", "조합 전체와 단가 불확실성을 돌려 탄소 감축 비용, 결정의 강건성, 먼저 모아야 할 데이터를 찾습니다."],
   impact: ["환경 효과", "조합별 탄소 감축량과 자재 회수율을 확인합니다."],
   evidence: ["이 결론은 얼마나 믿을 만한가", "추천 조합과 일괄 압쇄의 비용 구성, 결론을 뒤집는 단가, 단가 변동 시뮬레이션과 상세 내역입니다."],
   validation: ["해체계획서 검증·보정", "계획 공기와 사이트 계산을 비교하고, 유사한 현장 자료로 구조체 공기를 보정합니다."],
