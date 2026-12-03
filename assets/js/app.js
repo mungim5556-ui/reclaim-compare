@@ -8,7 +8,7 @@ import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, hist
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=floors-20261203";
 import { structureLevels } from "./structure-levels.js?v=floors-20261203";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
-import { MAP_KEYS, MAP_COLOR, MAP_LABEL, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=methodmap3-20261204";
+import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=revit-methods-20261204";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=steel-schedule-20261123";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -2033,7 +2033,30 @@ function exportElementRows(d, mode = "selective") {
   const rows = elementResults(d.classified, state.p, result.mixed.fee, d.q, mode, result);
   const appliedTons = Object.values(streamTons(d.q, state.p).t).reduce((sum, weight) => sum + weight, 0)
     + (d.q.serviceInventory.cable.kg ?? 0) / 1000;
-  return reconcileElementResults([...rows, ...d.frameAdjustments], appliedTons, result);
+  const reconciled = reconcileElementResults([...rows, ...d.frameAdjustments], appliedTons, result);
+  // elementResults는 d.classified 순서를 그대로 따른다. 부재마다 두 조합의 적용 공법을 붙인다.
+  const recommended = d.plans.best.plan, manual = d.manualResult ? d.manualPlan : null;
+  return reconciled.map((row, index) => {
+    const el = index < d.classified.length && d.classified[index].globalId === row.globalId ? d.classified[index] : null;
+    if (!el) return row;
+    return { ...row, planKey: elementMethod(el, recommended), manualKey: manual ? elementMethod(el, manual) : null };
+  });
+}
+
+// 보고서 조합 선택(추천 조합 / 내 선택)에 따른 공법 키
+const reportManual = d => Boolean(d.manualResult && $("#report-manual")?.checked);
+const exportPlanKey = (d, row) => reportManual(d) ? row.manualKey : row.planKey;
+const planChip = key => key ? `<span class="plan-chip"><i style="background:${MAP_COLOR[key]}"></i>${esc(MAP_LABEL[key])}</span>` : "–";
+
+function planMethodsSummary(d) {
+  const plan = reportManual(d) ? d.manualPlan : d.plans.best.plan;
+  const totals = methodTotals(d.classified, plan);
+  return {
+    scenario: reportManual(d) ? "내 선택" : "추천 조합",
+    methods: MAP_KEYS.filter(({ key }) => totals.has(key)).map(({ key, label, color }) => ({
+      key, label, color, count: totals.get(key).count, tons: +totals.get(key).tons.toFixed(3),
+    })),
+  };
 }
 
 function exportTab(d) {
@@ -2085,7 +2108,7 @@ function exportTab(d) {
         <div class="export-downloads no-print">
           <h3>결과 파일</h3>
           <button class="btn btn-primary" data-act="json">요약 JSON 다운로드 ↓</button>
-          <p class="caption muted">${state.source === "ifc" ? "JSON과 Revit용 파일은" : "JSON은"} 추천 조합 기준으로 저장됩니다.</p>
+          <p class="caption muted">${state.source === "ifc" ? `요약 JSON은 추천 조합 기준이고, Revit용 파일과 CSV의 적용 공법은 ${d.manualResult ? "위에서 고른 보고서 조합" : "추천 조합"} 기준입니다.` : "JSON은 추천 조합 기준으로 저장됩니다."}</p>
           ${state.source === "ifc" ? `<button class="btn btn-outline" data-act="revit">Revit용 결과 다운로드</button>
           <button class="btn btn-outline" data-act="csv">부재별 결과 CSV</button>` : ""}
         </div>
@@ -2097,14 +2120,15 @@ function exportTab(d) {
       <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
         <li><strong>Revit용 결과 다운로드</strong>로 부재별 결과, 순비용 요약, 공법별 비용 구성 그래프가 담긴 파일을 받습니다.</li>
         <li>Revit에서 원본 모델을 열고, 저장소의 <span class="mono">revit/ReClaim_SharedParams.txt</span>를 공유 매개변수 파일로 지정합니다.</li>
-        <li>pyRevit으로 <span class="mono">revit/write_results.py</span>를 실행해 내려받은 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 <span class="mono">RC_Waste, RC_Method, RC_Tons, RC_DisposalCost, RC_Revenue</span>가 기록됩니다.</li>
-        <li>.rvt로 저장합니다. <span class="mono">RC_Method</span>로 필터를 만들면 분별 대상만 색으로 볼 수 있습니다.</li>
+        <li>pyRevit으로 <span class="mono">revit/write_results.py</span>를 실행해 내려받은 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 <span class="mono">RC_Waste, RC_Method, RC_Tons, RC_DisposalCost, RC_Revenue</span>가 기록됩니다. 예전에 공유 매개변수 파일을 복사해 두었다면 저장소의 최신 파일로 바꾸세요.</li>
+        <li>부재마다 <span class="mono">RC_PlanMethod</span>(적용 공법)도 기록되고, 아래 지도와 같은 색으로 <b>RC-04 부재별 해체 공법</b> 시트(3D 뷰 + 범례)와 레벨별 평면도 <span class="mono">ReClaim 공법 - 레벨 평면</span>이 만들어집니다. 뷰의 가시성/그래픽(VG) → 필터 탭에서 공법별로 끄고 켤 수 있습니다.</li>
+        <li>.rvt로 저장합니다.</li>
       </ol></section>
       ${methodMapSection(d)}
-      <section class="card workspace-panel"><h2>부재별 결과 미리보기 <span class="caption muted">(${num(d.classified.length)}개 중 최대 12개, 전면 분별 기준)</span></h2>
-      <p class="caption muted">CSV에는 수동 물량 변경과 처리비·매각수익 정산 차이를 조정 행으로 기록합니다. 톤 합계를 낼 때는 ‘제외’ 행을 빼세요.</p>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>Revit ID</th><th>부재</th><th>층</th><th>성상</th><th>방법</th><th class="r">톤</th><th class="r">처리비 (원)</th><th class="r">매각수익 (원)</th></tr></thead><tbody>
-      ${preview.map((r) => `<tr><td class="mono">${esc(r.tag || r.globalId)}</td><td>${CATEGORY_LABEL[r.category] ?? "합계 조정"}</td><td>${r.floor}</td><td>${STREAM_LABEL[r.stream] ?? "–"}</td><td>${r.method}</td><td class="r">${num(r.tons, 3)}</td><td class="r">${num(r.disposal)}</td><td class="r">${num(r.revenue)}</td></tr>`).join("")}
+      <section class="card workspace-panel"><h2>부재별 결과 미리보기 <span class="caption muted">(${num(d.classified.length)}개 중 최대 12개)</span></h2>
+      <p class="caption muted"><b>적용 공법</b>은 위 지도와 같은 ${d.manualResult ? "보고서 조합(추천 조합 / 내 선택)" : "추천 조합"} 기준이고, 처리비·매각수익은 전면 분별 기준입니다. CSV에는 수동 물량 변경과 처리비·매각수익 정산 차이를 조정 행으로 기록합니다. 톤 합계를 낼 때는 ‘제외’ 행을 빼세요.</p>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Revit ID</th><th>부재</th><th>층</th><th>성상</th><th>적용 공법</th><th>전면 분별 시 처리</th><th class="r">톤</th><th class="r">처리비 (원)</th><th class="r">매각수익 (원)</th></tr></thead><tbody>
+      ${preview.map((r) => `<tr><td class="mono">${esc(r.tag || r.globalId)}</td><td>${CATEGORY_LABEL[r.category] ?? "합계 조정"}</td><td>${r.floor}</td><td>${STREAM_LABEL[r.stream] ?? "–"}</td><td><span class="plan-rec">${planChip(r.planKey)}</span>${d.manualResult ? `<span class="plan-man">${planChip(r.manualKey)}</span>` : ""}</td><td>${r.method}</td><td class="r">${num(r.tons, 3)}</td><td class="r">${num(r.disposal)}</td><td class="r">${num(r.revenue)}</td></tr>`).join("")}
       </tbody></table></div></section>` : ""}
     <div class="disclaimer"><div>프로젝트 기본값을 적용한 비교 결과입니다. 현장 견적과 반출 기록이 있으면 해당 값을 입력해 다시 계산할 수 있습니다.</div></div>`;
 }
@@ -2495,6 +2519,7 @@ document.addEventListener("click", async (e) => {
         Category: r.category,
         RC_Waste: r.stream,
         RC_Method: r.method,
+        ...(r.category !== "adjustment" && exportPlanKey(d, r) ? { RC_PlanMethod: MAP_LABEL[exportPlanKey(d, r)] } : {}),
         RC_Tons: +r.tons.toFixed(4),
         RC_DisposalCost: Math.round(r.disposal),
         RC_Revenue: Math.round(r.revenue),
@@ -2504,6 +2529,7 @@ document.addEventListener("click", async (e) => {
     const costChart = await revitCostChart(d).catch(() => null);
     return download(name + ".reclaim.json", JSON.stringify({
       schema: "reclaim-revit-v1", summary: projectSummary, elements, cost_chart_png: costChart,
+      plan_methods: planMethodsSummary(d),
       unattributed: unattributedCosts(d),
       scenario_costs: Object.fromEntries(["selective", "crush"].map(key => [key, {
         disposal: Math.round(d.cmp[key].disposal),
@@ -2511,7 +2537,12 @@ document.addEventListener("click", async (e) => {
       }])),
     }, null, 2), "application/json");
   }
-  if (act === "csv") return download("reclaim_elements.csv", "﻿" + toCsv(exportElementRows(d)), "text/csv");
+  if (act === "csv") {
+    const rows = exportElementRows(d);
+    const lines = toCsv(rows).trimEnd().split("\n");
+    const csv = [lines[0] + ",RC_PlanMethod", ...lines.slice(1).map((line, i) => line + "," + (MAP_LABEL[exportPlanKey(d, rows[i])] ?? ""))].join("\n") + "\n";
+    return download("reclaim_elements.csv", "\ufeff" + csv, "text/csv");
+  }
   if (act === "json") return download("reclaim_summary.json", JSON.stringify(summary(d), null, 2), "application/json");
   if (act === "print-detail" && d?.cmp) return printReport(d);
   if ((act === "print" || act === "print-manual") && d?.cmp) return printConclusion(d, act === "print-manual");
