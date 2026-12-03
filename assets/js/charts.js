@@ -128,5 +128,5 @@ export function planScatter(all, best) {
   out += `<text x="${X(best.delta)}" y="${Y(best.rate * 100) - 16}" text-anchor="middle" class="c-label">추천</text>`;
   out += `<text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" class="c-note">고품질 재활용 회수율</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="부재별 처리 방식 조합의 순비용 차이와 회수율 산점도">${out}</svg>`
-    + legend([["추천 조합 (순비용 최저)", "var(--s3)"], ["파레토 조합", "var(--s1)"], ["밀리는 조합", "var(--gray-400)"], ["일괄 압쇄 (기준선)", "var(--s2)"]]);
+    + legend([["추천 조합", "var(--s3)"], ["파레토 조합", "var(--s1)"], ["밀리는 조합", "var(--gray-400)"], ["일괄 압쇄 (기준선)", "var(--s2)"]]);
 }

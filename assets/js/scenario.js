@@ -36,12 +36,33 @@ export const PLAN_GROUPS = [
   { key: "metal", label: "철근·강재·비철", on: "현장 선별 회수", off: "압쇄 잔재에서 일괄 회수",
     detail: "고철·알루미늄 회수율 상승, 선별 인력 추가" },
 ];
+// 구조 부재 해체 공법 (시연용). 압쇄 대비 차이만 더한다: 작업비(원/t), 작업일(일/1,000t), 순수 폐콘크리트 비율(%p), 공법 고정비(1회).
+export const STRUCT_GROUPS = [
+  { key: "wall", label: "콘크리트 벽체", share: 0.45 },
+  { key: "slab", label: "슬래브", share: 0.40 },
+  { key: "frame", label: "기둥·보", share: 0.15 },
+];
+export const STRUCT_METHODS = [
+  { key: "crush", label: "압쇄", detail: "유압 압쇄기로 위층부터 부숨" },
+  { key: "mech", label: "기계·특수 공법", detail: "대형 브레이커·강구·유압잭" },
+  { key: "cut", label: "절단", detail: "와이어쏘·다이아몬드 커터로 블록 절단 후 인양" },
+  { key: "topple", label: "전도", detail: "하부 절단 후 넘어뜨려 지상에서 파쇄" },
+  { key: "blast", label: "발파", detail: "지지 부재 발파 후 자중 붕괴" },
+];
+export const structMethodLabel = (key) => STRUCT_METHODS.find(m => m.key === key)?.label ?? key;
+// 대지가 협소·진입 제한이면 전도·발파는 적용하지 않는다
+export const structMethodAllowed = (q, key) => !((key === "topple" || key === "blast") && (q.site === "tight" || q.site === "restricted"));
+export const structureShares = (q) => q.structureShares ?? Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, g.share]));
+
 export const FULL_PLAN = Object.freeze(Object.fromEntries(PLAN_GROUPS.map(({ key }) => [key, true])));
 export const NO_PLAN = Object.freeze(Object.fromEntries(PLAN_GROUPS.map(({ key }) => [key, false])));
 export const planOf = (q, mode) => mode === "selective" ? { ...FULL_PLAN, ...(q.plan ?? {}) } : NO_PLAN;
 export const planLabel = (plan) => {
   const on = PLAN_GROUPS.filter(({ key }) => plan[key]).map(({ label }) => label);
-  return on.length ? on.join(" + ") + " 분리" : "일괄 압쇄";
+  const struct = STRUCT_GROUPS.filter(g => plan.structure?.[g.key] && plan.structure[g.key] !== "crush")
+    .map(g => `${g.label} ${structMethodLabel(plan.structure[g.key])}`);
+  const parts = [...(on.length ? [on.join("·") + " 분리"] : []), ...struct];
+  return parts.length ? parts.join(" + ") : "일괄 압쇄";
 };
 // 분별 추가 품 계산 방식 (6.3의 3)
 export const LABOR_METHODS = { paper: "논문 표 3·4의 차이 품 (현장 적용 가정)", quantity: "자재별 작업량과 일반해체 공수 차감" };
@@ -272,7 +293,8 @@ export function costScenario(q, p, mode) {
   if (q.panelWeightMissing) issues.push("폐샌드위치패널이 감지되었습니다. 별도 처리비에 반영할 중량을 입력하세요.");
   if (q.structure === "other") issues.push("기타·복합 구조에 RC 공기와 장비식을 적용한 비교값입니다.");
   // 1. 인건비 — 공종별 일수 × 작업조 × 노임 (두 안 공통). 일수는 schedule()의 공기 규칙을 쓴다.
-  const sched = schedule(q, p, mode), days = sched.total, crew = crews(q, p);
+  const sched = schedule(q, p, mode), crew = crews(q, p);
+  let days = sched.total;
   const workInput = q.workSchedule?.[mode] ?? {};
   const cut = concreteCut(q, mode);
   const crushShare = remainingCrushShare(q, mode);
@@ -472,12 +494,42 @@ export function costScenario(q, p, mode) {
   const transportQuote = anyGroup ? q.transportSel : q.transportCrush;
   const transport = q.transportCrush == null || q.transportSel == null ? 0 : add("운반비", "현장 수집·운반", 1, "식", transportQuote);
 
+  // 구조 부재 해체 공법 (압쇄 대비 조정)
+  const structure = { tons: {}, dPure: 0, days: 0, cost: 0 };
+  if (plan.structure) {
+    const concT = Math.max(0, t.concrete - quoted), shares = structureShares(q);
+    const pureRoom = 1 - grades[2].share;
+    const usedFixed = new Set();
+    for (const g of STRUCT_GROUPS) {
+      const m = plan.structure[g.key] ?? "crush";
+      if (m === "crush") continue;
+      const T = concT * (shares[g.key] ?? 0), label = `${g.label} ${structMethodLabel(m)}`;
+      structure.tons[g.key] = T;
+      const dc = p[`sm_${m}_dcost`] ?? 0;
+      equipment += dc >= 0 ? add("장비비", `${label} (압쇄 대비 추가 작업비)`, T, "t", dc)
+        : add("장비비", `${label} (압쇄 대비 절감)`, T, "t", -dc, -1);
+      structure.cost += dc * T;
+      structure.days += T / 1000 * (p[`sm_${m}_ddays`] ?? 0);
+      const pure = Math.min(pureRoom, Math.max(0, grades[0].share + (p[`sm_${m}_dpure`] ?? 0) / 100)) - grades[0].share;
+      structure.dPure += pure * T;
+      const feeGap = grades[0].fee - grades[1].fee;
+      if (pure !== 0) disposal += add("처리비", `${label} 성상 변화 (순수 ${pure > 0 ? "+" : "−"}${Math.abs(pure * 100).toFixed(0)}%p)`, Math.abs(pure) * T, "t", feeGap * Math.sign(pure));
+      if (!usedFixed.has(m)) {
+        usedFixed.add(m);
+        const fixed = p[`sm_${m}_fixed`] ?? 0;
+        if (fixed) equipment += add("장비비", `${structMethodLabel(m)} 준비 (설계·허가·방호, 1회)`, 1, "식", fixed);
+        structure.days += p[`sm_${m}_fixed_days`] ?? 0;
+      }
+    }
+    days = Math.max(1, days + structure.days);
+  }
+
   // 5. 간접비
   const indirect = add("간접비", "현장 간접비", days, "일", p.indirect_per_day);
 
   const daysApplied = workInput.structureDays == null && workInput.totalDays == null ? sched.cutting : 0;
   // 고품질 재활용 회수량: 매각 금속·분리 반출 자재·순수 폐콘크리트. 건설폐재류·혼합잔재는 넣지 않는다.
-  const pureConcrete = (t.concrete - quoted) * grades[0].share + quoted;
+  const pureConcrete = (t.concrete - quoted) * grades[0].share + quoted + structure.dPure;
   const copperSoldTons = sold.copper + estimatedPipeSold / 1000;
   const recovered = {
     metal: sold.metal + sold.aluminum + copperSoldTons + cableSoldTons,
@@ -492,7 +544,7 @@ export function costScenario(q, p, mode) {
   const recovery = { ...recovered, tons: recoveredTons, generated: generatedTons,
     rate: generatedTons > 0 ? Math.min(1, recoveredTons / generatedTons) : 0,
     otherRate: otherGenerated > 0 ? Math.min(1, (recovered.metal + recovered.separated) / otherGenerated) : 0 };
-  return { mode, plan, recovery, labor, equipment, disposal, transport, transportQuote, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
+  return { mode, plan, structure, recovery, labor, equipment, disposal, transport, transportQuote, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
 }
 
 function finishSeparations(q, t, p, selective) {
@@ -761,9 +813,15 @@ export function compare(q, p) {
   return { crush, selective, partialTransport, hasUnpricedDisposal, unpricedCuts, unscheduledCuts, delta: selective.total - crush.total, deltaDays };
 }
 
-// 부재 그룹을 켜고 끄는 모든 조합을 계산한다. 그룹에 해당 물량이 없으면 그 그룹은 조합에서 뺀다.
-// best: 일괄 압쇄가 아닌 조합 중 순비용이 가장 낮은 조합. pareto: 순비용과 고품질 회수율에서 다른 조합에 밀리지 않는 조합.
-export function planOptions(q, p) {
+// 비구조 부재(분리/압쇄) × 구조 부재(공법 5종) 의 모든 조합을 계산한다. 물량이 없는 그룹·현장에서 못 쓰는 공법은 뺀다.
+// objective: cost = 순비용 최소, recovery = 회수율 최대, balance = 순비용 − 회수율 1%p당 가치(recovery_value_per_pp) 최소
+export const OBJECTIVES = { balance: "경제성 + 재활용 균형", cost: "순비용 최소", recovery: "재활용 최대" };
+export function planScore(option, objective, p) {
+  if (objective === "recovery") return -option.rate * 1e12 + option.total;
+  if (objective === "cost") return option.total;
+  return option.total - option.rate * 100 * (p.recovery_value_per_pp ?? 0);
+}
+export function planOptions(q, p, objective = "balance") {
   const { t } = streamTons(q, p);
   const finishTons = ["wood", "resin", "glass", "board", "tile"].reduce((sum, key) => sum + (t[key] || 0), 0);
   const available = {
@@ -772,28 +830,40 @@ export function planOptions(q, p) {
     metal: t.metal > 0 || (t.aluminum || 0) > 0,
   };
   const keys = PLAN_GROUPS.map(({ key }) => key).filter(key => available[key]);
+  const methods = STRUCT_METHODS.map(m => m.key).filter(key => structMethodAllowed(q, key));
+  const structCombos = (t.concrete || 0) > 0
+    ? STRUCT_GROUPS.reduce((acc, g) => acc.flatMap(c => methods.map(m => ({ ...c, [g.key]: m }))), [{}])
+    : [Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, "crush"]))];
   const base = { ...q, plan: undefined };
   const crush = costScenario(base, p, "crush");
+  const make = (plan, result, baseline = false) => ({ plan, label: planLabel(plan), result, total: result.total, days: result.days,
+    rate: result.recovery.rate, delta: result.total - crush.total, baseline });
   const options = [];
-  for (let mask = 1; mask < 1 << keys.length; mask++) {
-    const plan = { ...NO_PLAN };
-    keys.forEach((key, i) => { plan[key] = Boolean(mask & (1 << i)); });
-    const result = costScenario({ ...q, plan }, p, "selective");
-    options.push({ plan, label: planLabel(plan), result, total: result.total, days: result.days,
-      rate: result.recovery.rate, delta: result.total - crush.total });
+  for (let mask = 0; mask < 1 << keys.length; mask++) {
+    for (const structure of structCombos) {
+      const plan = { ...NO_PLAN, structure };
+      keys.forEach((key, i) => { plan[key] = Boolean(mask & (1 << i)); });
+      const isCrush = mask === 0 && Object.values(structure).every(m => m === "crush");
+      if (isCrush) continue;
+      options.push(make(plan, costScenario({ ...q, plan }, p, "selective")));
+    }
   }
-  const all = [{ plan: { ...NO_PLAN }, label: planLabel(NO_PLAN), result: crush, total: crush.total, days: crush.days,
-    rate: crush.recovery.rate, delta: 0, baseline: true }, ...options];
-  for (const option of all) {
-    option.pareto = !all.some(other => other !== option
-      && other.total <= option.total + 1e-6 && other.rate >= option.rate - 1e-9
-      && (other.total < option.total - 1e-6 || other.rate > option.rate + 1e-9));
+  const baseline = make({ ...NO_PLAN, structure: Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, "crush"])) }, crush, true);
+  const all = [baseline, ...options];
+  const sorted = [...all].sort((a, b) => a.total - b.total || b.rate - a.rate);
+  let bestRate = -Infinity;
+  for (const option of sorted) {
+    option.pareto = option.rate > bestRate + 1e-9;
+    if (option.pareto) bestRate = option.rate;
   }
-  const best = options.reduce((a, b) => (b.total < a.total - 1e-6 ? b : a), options[0]);
-  // 그룹 하나만 켰을 때의 효과 (압쇄 대비)
-  const single = Object.fromEntries(keys.map(key => [key, options.find(option =>
-    Object.entries(option.plan).every(([k, on]) => on === (k === key)))]));
-  return { crush, options, all, best, single, available, keys };
+  for (const option of all) option.score = planScore(option, objective, p);
+  const best = options.reduce((a, b) => (b.score < a.score - 1e-6 ? b : a), options[0]);
+  const isOnly = (option, key) => Object.entries(option.plan).every(([k, v]) => k === "structure"
+    ? Object.values(v).every(m => m === "crush") : v === (k === key));
+  const single = Object.fromEntries(keys.map(key => [key, options.find(option => isOnly(option, key))]));
+  const structSingle = Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, Object.fromEntries(methods.filter(m => m !== "crush").map(m => [m,
+    options.find(o => PLAN_GROUPS.every(pg => !o.plan[pg.key]) && STRUCT_GROUPS.every(h => o.plan.structure[h.key] === (h.key === g.key ? m : "crush")))]))]));
+  return { crush, baseline, options, all, best, single, structSingle, methods, available, keys, objective };
 }
 
 // 면적 × 표준품셈 원단위로 물량을 추정 (IFC가 없을 때, 또는 모델 검산용)

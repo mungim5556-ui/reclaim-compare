@@ -25,14 +25,26 @@ test("조합: 계획을 지정하지 않으면 모든 그룹을 분리한다 (�
   assert.equal(costScenario(q, p, "selective").total, costScenario({ ...q, plan: FULL_PLAN }, p, "selective").total);
 });
 
-test("조합: 2^n − 1개 분리 조합을 모두 계산하고 순비용 최저 조합을 추천한다", () => {
-  const result = planOptions(job(), p);
-  assert.equal(result.options.length, (1 << result.keys.length) - 1);
-  assert.equal(result.all.length, result.options.length + 1);
-  const cheapest = Math.min(...result.options.map(option => option.total));
-  assert.equal(result.best.total, cheapest);
+test("조합: 비구조 2^n × 구조 공법 m^3 조합을 모두 계산하고 기준에 맞는 조합을 추천한다", () => {
+  const result = planOptions(job(), p, "cost");
+  assert.equal(result.all.length, (1 << result.keys.length) * result.methods.length ** 3);
+  assert.equal(result.options.length, result.all.length - 1);
+  assert.equal(result.best.total, Math.min(...result.options.map(option => option.total)));
+  const rec = planOptions(job(), p, "recovery");
+  assert.equal(rec.best.rate, Math.max(...rec.options.map(option => option.rate)));
   assert.ok(result.all.some(option => option.pareto));
   for (const option of result.all) assert.ok(option.rate >= 0 && option.rate <= 1);
+});
+
+test("조합: 협소 대지에서는 전도·발파를 빼고, 절단은 순수 폐콘크리트를 늘린다", () => {
+  const tight = planOptions({ ...job(), site: "tight" }, p, "cost");
+  assert.ok(!tight.methods.includes("topple") && !tight.methods.includes("blast"));
+  const q = job();
+  const structure = { wall: "cut", slab: "crush", frame: "crush" };
+  const cut = costScenario({ ...q, plan: { ...NO_PLAN, structure } }, p, "selective");
+  const crush = costScenario(q, p, "crush");
+  assert.ok(cut.recovery.concrete > crush.recovery.concrete);
+  assert.ok(cut.days > crush.days);
 });
 
 test("조합: 그룹별 효과가 해당 그룹의 단가에만 반응한다", () => {

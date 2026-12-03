@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { PLAN_GROUPS, planOptions, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=plan-combo-20261203";
+import { PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, planOptions, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=methods5-20261203";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=service-recovery-20261123";
 import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=service-recovery-20261123";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=service-recovery-20261123";
@@ -14,7 +14,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=plan-combo-20261203"), json("paper2023_case.json"), json("plan-validation.json"),
+  json("rates.json?v=methods5-20261203"), json("paper2023_case.json"), json("plan-validation.json"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
@@ -68,7 +68,7 @@ const defaultSiteInputs = { equipment: "auto", scope: "unknown", structure: "rc"
 const settings = ["area", "floors", "usage", "site", "labor", ...caseFields];
 const projectFields = [...settings, "areaConfirmed", "areaBasis", "overrides", "supplement", "seed", "caseId", "useCalibration", "calibrationType"];
 const state = {
-  tab: "model", source: null, fileName: "", model: null, elements: [], overrides: {},
+  tab: "model", objective: "balance", source: null, fileName: "", model: null, elements: [], overrides: {},
   area: saved.area || 2400, floors: saved.floors || 5, usage: saved.usage || "공동주택", supplement: false,
   site: saved.site in SITES ? saved.site : "normal", labor: saved.labor in LABOR_METHODS ? saved.labor : "paper",
   equipment: "auto", scope: "unknown", structure: "rc", scaffold: "yes", equipmentCrewPeriod: "structure",
@@ -322,7 +322,7 @@ function derive() {
     || (q.structure === "unknown" && "현장 조건에서 계획서의 구조형식을 확인하세요.")
     || (q.equipment === "mixed" && (!(q.smallHours > 0 && q.largeHours > 0) || q.smallPrice == null || q.largePrice == null || (q.concurrentHours ?? 0) > Math.min(q.smallHours, q.largeHours)) && "두 굴착기의 가동시간과 시간당 단가를 입력하세요. 동시 작업시간은 짧은 쪽 가동시간 이하여야 합니다.");
   // 부재별 처리 방식 조합을 모두 계산하고, 순비용이 가장 낮은 조합을 비교 기준(추천 조합)으로 둔다.
-  const plans = openSteelFrame || comparisonLimit ? null : planOptions(q, state.p);
+  const plans = openSteelFrame || comparisonLimit ? null : planOptions(q, state.p, state.objective);
   if (plans) q.plan = plans.best.plan;
   const cmp = plans ? compare(q, state.p) : null;
   const planReference = state.source === "ifc" ? state.uploadedPlanScope?.planReference : undefined;
@@ -1073,33 +1073,45 @@ function methodsTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
   if (d.openSteelFrame) return openSteelNotice(d);
-  const { plans } = d, { crush, single, available } = plans;
-  const rows = [];
-  rows.push(`<div class="mx-head"><strong>창호</strong><span>선철거 대상</span></div>
-    ${cell("base", "공통", "두 방식 모두 선철거·창틀 매각")}${na()}${na()}${na("모든 조합 공통")}`);
-  for (const g of PLAN_GROUPS) {
-    const head = `<div class="mx-head"><strong>${esc(g.label)}</strong><span>${esc(g.detail)}</span></div>`;
-    if (!available[g.key]) { rows.push(head + na("해당 물량 없음") + na() + na() + na("해당 물량 없음")); continue; }
-    const o = single[g.key], better = o.delta < 0;
-    rows.push(head
-      + cell(better ? "base" : "best", "0", esc(g.off) + (better ? "" : " · 기준 유지가 최적"))
-      + na() + na()
-      + cell(better ? "best" : "plain", won(o.delta), `${esc(g.on)} · 공기 ${dayDiff(o.days - crush.days)} · 회수 ${pp(o.rate - crush.recovery.rate)}`));
-  }
-  rows.push(`<div class="mx-head"><strong>콘크리트 구조체</strong><span>벽체·슬래브·기둥·보</span></div>
-    ${cell("best", "0", "압쇄 · 현재 계산 가능한 유일한 공법")}${na("단가 미입력")}${na("견적 필요")}${na()}`);
+  const { plans, q } = d, { crush, single, structSingle, available } = plans;
+  const sub = (o) => `공기 ${dayDiff(o.days - crush.days)} · 회수 ${pp(o.rate - crush.recovery.rate)}`;
+  const structRows = STRUCT_GROUPS.map(g => {
+    const opts = structSingle[g.key] ?? {};
+    const minDelta = Math.min(0, ...Object.values(opts).map(o => o.delta));
+    const head = `<div class="mx-head"><strong>${esc(g.label)}</strong><span>구조체 콘크리트의 약 ${num(g.share * 100)}% (가정)</span></div>`;
+    return head + STRUCT_METHODS.map(m => {
+      if (m.key === "crush") return cell(minDelta === 0 ? "best" : "base", "0", "기준");
+      if (!structMethodAllowed(q, m.key)) return na("대지 조건상 제외");
+      const o = opts[m.key];
+      if (!o) return na();
+      return cell(o.delta === minDelta ? "best" : "plain", won(o.delta), sub(o));
+    }).join("");
+  }).join("");
+  const nonRows = [`<div class="mx-head"><strong>창호</strong><span>선철거 대상</span></div>${cell("base", "공통", "두 방식 모두 선철거·창틀 매각")}${na("모든 조합 공통")}`]
+    .concat(PLAN_GROUPS.map(g => {
+      const head = `<div class="mx-head"><strong>${esc(g.label)}</strong><span>${esc(g.detail)}</span></div>`;
+      if (!available[g.key]) return head + na("해당 물량 없음") + na("해당 물량 없음");
+      const o = single[g.key], better = o.delta < 0;
+      return head + cell(better ? "base" : "best", "0", esc(g.off)) + cell(better ? "best" : "plain", won(o.delta), `${esc(g.on)} · ${sub(o)}`);
+    })).join("");
   return `<section class="card mx-legend row">
-      <span><i class="sw sw-base"></i>일괄 압쇄 (기준)</span><span><i class="sw sw-best"></i>부재별 최적</span><span><i class="sw sw-na"></i>적용 안 함·미계산</span>
-      <button class="btn btn-primary" data-tab="compare" style="margin-left:auto">${num(plans.options.length + 1)}개 조합 최적화 →</button>
+      <span><i class="sw sw-base"></i>일괄 압쇄 (기준)</span><span><i class="sw sw-best"></i>부재별 최저 비용</span><span><i class="sw sw-na"></i>적용 안 함</span>
+      <button class="btn btn-primary" data-tab="compare" style="margin-left:auto">${num(plans.all.length)}개 조합 최적화 →</button>
     </section>
-    <section class="card mx-wrap"><div class="mx">
-      <div class="mx-col"></div><div class="mx-col">압쇄 <em>기준</em></div><div class="mx-col">브레이커 파쇄</div><div class="mx-col">와이어쏘 절단</div><div class="mx-col">분리 해체 · 회수</div>
-      ${rows.join("")}
-    </div></section>
-    <div class="grid-2">
-      <section class="card"><h2>한 칸씩 보면 알 수 없는 것</h2><p>부재를 동시에 바꾸면 공기가 겹치고, 내장재를 먼저 걷으면 폐콘크리트 성상이 좋아지는 식으로 서로 영향을 줍니다. 그래서 칸의 합이 곧 정답은 아니며, 다음 단계에서 모든 조합을 계산합니다.</p></section>
-      <section class="card"><h2>아직 계산하지 않은 공법</h2><p>${STRUCTURE_NOTE} <button class="btn" data-tab="rates">단가 보기</button></p></section>
-    </div>`;
+    <section class="card"><h2>구조 부재 · 해체 공법 5종</h2>
+      <div class="mx-wrap"><div class="mx mx5">
+        <div class="mx-col"></div>${STRUCT_METHODS.map(m => `<div class="mx-col" title="${esc(m.detail)}">${esc(m.label)}${m.key === "crush" ? " <em>기준</em>" : ""}<span>${esc(m.detail)}</span></div>`).join("")}
+        ${structRows}
+      </div></div>
+      <p class="caption muted">공법 단가는 시연용 가정값이며 단가 탭의 "구조체 해체 공법" 항목에서 바꿀 수 있습니다. 전도·발파는 공법 준비비가 한 번만 들어서, 여러 부재에 함께 쓰면 부재당 비용이 내려갑니다.</p>
+    </section>
+    <section class="card"><h2>비구조 부재 · 압쇄 또는 선행 분리</h2>
+      <div class="mx-wrap"><div class="mx mx2">
+        <div class="mx-col"></div><div class="mx-col">압쇄 <em>기준</em></div><div class="mx-col">선행 분리 · 회수</div>
+        ${nonRows}
+      </div></div>
+    </section>
+    <section class="card"><h2>한 칸씩 보면 알 수 없는 것</h2><p>부재를 동시에 바꾸면 공기가 겹치고, 내장재를 먼저 걷으면 폐콘크리트 성상이 좋아지며, 전도·발파 준비비는 한 번만 듭니다. 그래서 칸의 합이 곧 정답은 아니고, 다음 단계에서 ${num(plans.all.length)}개 조합을 모두 계산합니다.</p></section>`;
 }
 
 // 최적 조합 결과: 결론 → 부재별 계획 → 최적화 과정·산점도 → 상위 조합
@@ -1113,24 +1125,30 @@ function optimizeTab(d) {
   const total = plans.options.length + 1;
   const paretoCount = all.filter(o => o.pareto).length;
   const changed = PLAN_GROUPS.filter(g => best.plan[g.key]).map(g => g.label);
-  const sentence = changed.length
-    ? `${changed.join("·")}만 먼저 분리하고, 나머지는 기존처럼 압쇄합니다.`
-    : "모든 부재를 기존처럼 압쇄합니다.";
+  const byMethod = {};
+  for (const g of STRUCT_GROUPS) { const m = best.plan.structure?.[g.key] ?? "crush"; (byMethod[m] ||= []).push(g.label); }
+  const structChanged = Object.keys(byMethod).length === 1 && !byMethod.crush
+    ? [`모두 ${structMethodLabel(Object.keys(byMethod)[0])}`]
+    : Object.entries(byMethod).filter(([m]) => m !== "crush").map(([m, gs]) => `${gs.join("·")}는 ${structMethodLabel(m)}`);
+  const sentence = [changed.length ? `${changed.join("·")}를 먼저 분리` : "비구조 부재는 압쇄와 함께 처리",
+    structChanged.length ? `구조체는 ${structChanged.join(", ")}` : "구조체는 기존처럼 압쇄"].join("하고, ") + "합니다.";
   const planRow = (name, on, method, delta) => `<div class="plan-row"><span class="plan-name">${name}</span><span class="chip${on ? " chip-on" : ""}">${method}</span><span class="plan-d${on ? " on" : ""}">${delta}</span></div>`;
   const groupRows = PLAN_GROUPS.map(g => {
     if (!available[g.key]) return planRow(esc(g.label), false, "해당 물량 없음", "–");
     const on = best.plan[g.key], o = plans.single[g.key];
     return planRow(esc(g.label), on, on ? esc(g.on) : esc(g.off), on ? won(o.delta) : "0");
   }).join("");
-  const ranked = [...plans.options].sort((a, b) => a.total - b.total);
-  const full = plans.options.find(o => PLAN_GROUPS.every(g => !available[g.key] || o.plan[g.key]));
+  const ranked = [...plans.options].sort((a, b) => a.score - b.score);
+  const full = plans.options.find(o => PLAN_GROUPS.every(g => !available[g.key] || o.plan[g.key]) && STRUCT_GROUPS.every(g => o.plan.structure?.[g.key] === "crush"));
   const top = ranked.slice(0, 5);
   const rankRows = top.map((o, i) => `<tr${o === best ? ' class="rank-best"' : ""}><td>${i + 1}</td><td>${esc(o.label)}</td><td class="r mono">${won(o.delta)}</td><td class="r mono">${pct(o.rate)}</td><td class="r mono">${num(o.days, 1)}일</td></tr>`).join("")
-    + (full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분리 (모든 부재 분리·회수)</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${num(full.days, 1)}일</td></tr>` : "")
+    + (full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분별해체 (비구조 부재 모두 분리 + 구조체 압쇄)</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${num(full.days, 1)}일</td></tr>` : "")
     + `<tr class="muted"><td>—</td><td>일괄 압쇄 (기준)</td><td class="r mono">0</td><td class="r mono">${pct(crush.recovery.rate)}</td><td class="r mono">${num(crush.days, 1)}일</td></tr>`;
-  return `<section class="hero">
+  const objButtons = Object.entries(OBJECTIVES).map(([k, l]) => `<button type="button" data-act="objective" data-v="${k}"${k === plans.objective ? ' aria-pressed="true"' : ""}>${l}</button>`).join("");
+  return `<div class="seg" role="group" aria-label="추천 기준">${objButtons}</div>
+    <section class="hero">
       <div class="hero-main">
-        <div class="hero-k">${num(total)}개 조합 중 1위 · 일괄 압쇄 대비</div>
+        <div class="hero-k">${num(total)}개 조합 중 1위 (${esc(OBJECTIVES[plans.objective])}) · 일괄 압쇄 대비</div>
         <div class="hero-v">${won(best.delta)}</div>
         <p>${esc(sentence)}</p>
       </div>
@@ -1145,7 +1163,7 @@ function optimizeTab(d) {
       <section class="card"><h2>부재별 해체 계획</h2>
         ${planRow("창호", false, "선철거 · 창틀 매각 (공통)", "0")}
         ${groupRows}
-        ${planRow("콘크리트 구조체", false, "압쇄", "0")}
+        ${STRUCT_GROUPS.map(g => { const m = best.plan.structure?.[g.key] ?? "crush", o = plans.structSingle[g.key]?.[m]; return planRow(esc(g.label), m !== "crush", esc(structMethodLabel(m)), m === "crush" ? "0" : o ? won(o.delta) : "–"); }).join("")}
         <p class="caption muted">내장재를 먼저 걷어 폐콘크리트 성상이 좋아지는 효과(처리비 절감)는 내장 마감재 줄에 들어 있습니다.</p>
       </section>
       <section class="card"><h2>최적화 과정</h2>
@@ -1156,12 +1174,12 @@ function optimizeTab(d) {
           <div class="on"><b>1</b><span>추천</span></div>
         </div>
         ${planScatter(all, best)}
-        <p class="caption muted">조합 ${num(total)}개는 전수 계산합니다. 부재를 층·개별 단위로 쪼개 조합이 수만 개를 넘으면 유전 알고리즘(NSGA-II)으로 바꿀 계획입니다.</p>
+        <p class="caption muted">조합 ${num(total)}개를 전수 계산했습니다 (비구조 ${num(2 ** plans.keys.length)} × 구조 공법 ${num(plans.methods.length)}^${STRUCT_GROUPS.length}). 부재를 층·개별 단위로 쪼개 조합이 수만 개를 넘으면 유전 알고리즘(NSGA-II)으로 바꿀 계획입니다.</p>
       </section>
     </div>
     <section class="card"><h2>상위 조합</h2>
       <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>압쇄에서 바꾼 부재</th><th class="r">압쇄 대비</th><th class="r">고품질 회수율</th><th class="r">공기</th></tr></thead><tbody>${rankRows}</tbody></table></div>
-      <p class="caption muted">고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
+      <p class="caption muted">순위는 선택한 추천 기준 순입니다. 균형 = 순비용 − 회수율 1%p당 ${num(p.recovery_value_per_pp / 10000)}만원. 고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 구조체 공법 단가와 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
     </section>`;
 }
 
@@ -1705,6 +1723,7 @@ document.addEventListener("click", async (e) => {
     state.useCalibration = !state.useCalibration;
     sim = null; return render();
   }
+  if (act === "objective") { state.objective = t.dataset.v; sim = null; return render(); }
   if (act === "reset") { state.p = { ...defaults }; sim = null; save(); return render(); }
   if (["csv", "json", "revit"].includes(act) && !d?.cmp) return;
   if (act === "revit" && state.source === "ifc") {
