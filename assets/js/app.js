@@ -8,6 +8,7 @@ import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, hist
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=floors-20261203";
 import { structureLevels } from "./structure-levels.js?v=floors-20261203";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
+import { MAP_KEYS, MAP_COLOR, MAP_LABEL, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=methodmap-20261204";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=steel-schedule-20261123";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -83,7 +84,7 @@ const state = {
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
-let viewer = null, sim = null;
+let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set() };
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function normalizeManualPlan(plans, structureSegments, selection) {
@@ -887,7 +888,7 @@ async function mountViewer(d) {
     return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : [METHOD_COLOR.압쇄, 0.06];
   };
   try {
-    const { createViewer } = await import("./viewer3d.js?v=workspace-20261203");
+    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
     if (!box.isConnected) return;
     const pick = box.querySelector("#pick");
     viewer = createViewer(box, model, color, id => {
@@ -2098,13 +2099,105 @@ function exportTab(d) {
         <li>Revit에서 원본 모델을 열고, 저장소의 <span class="mono">revit/ReClaim_SharedParams.txt</span>를 공유 매개변수 파일로 지정합니다.</li>
         <li>pyRevit으로 <span class="mono">revit/write_results.py</span>를 실행해 내려받은 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 <span class="mono">RC_Waste, RC_Method, RC_Tons, RC_DisposalCost, RC_Revenue</span>가 기록됩니다.</li>
         <li>.rvt로 저장합니다. <span class="mono">RC_Method</span>로 필터를 만들면 분별 대상만 색으로 볼 수 있습니다.</li>
-      </ol>
-      <h2 style="margin-top:20px">부재별 결과 미리보기 <span class="caption muted">(${num(d.classified.length)}개 중 최대 12개, 전면 분별 기준)</span></h2>
+      </ol></section>
+      ${methodMapSection(d)}
+      <section class="card workspace-panel"><h2>부재별 결과 미리보기 <span class="caption muted">(${num(d.classified.length)}개 중 최대 12개, 전면 분별 기준)</span></h2>
       <p class="caption muted">CSV에는 수동 물량 변경과 처리비·매각수익 정산 차이를 조정 행으로 기록합니다. 톤 합계를 낼 때는 ‘제외’ 행을 빼세요.</p>
       <div class="table-wrap"><table class="tbl"><thead><tr><th>Revit ID</th><th>부재</th><th>층</th><th>성상</th><th>방법</th><th class="r">톤</th><th class="r">처리비 (원)</th><th class="r">매각수익 (원)</th></tr></thead><tbody>
       ${preview.map((r) => `<tr><td class="mono">${esc(r.tag || r.globalId)}</td><td>${CATEGORY_LABEL[r.category] ?? "합계 조정"}</td><td>${r.floor}</td><td>${STREAM_LABEL[r.stream] ?? "–"}</td><td>${r.method}</td><td class="r">${num(r.tons, 3)}</td><td class="r">${num(r.disposal)}</td><td class="r">${num(r.revenue)}</td></tr>`).join("")}
       </tbody></table></div></section>` : ""}
     <div class="disclaimer"><div>프로젝트 기본값을 적용한 비교 결과입니다. 현장 견적과 반출 기록이 있으면 해당 값을 입력해 다시 계산할 수 있습니다.</div></div>`;
+}
+
+/* ---------------- 부재별 공법 지도 (내보내기) ---------------- */
+const mapPlanOf = d => d.manualResult && $("#report-manual")?.checked ? d.manualPlan : d.plans.best.plan;
+const mapScenarioLabel = d => d.manualResult && $("#report-manual")?.checked ? "내 선택" : "추천 조합";
+
+function methodMapLegend(d, plan) {
+  const totals = methodTotals(d.classified, plan);
+  return MAP_KEYS.filter(({ key }) => totals.has(key)).map(({ key, label, color }) => {
+    const { count, tons } = totals.get(key);
+    const off = mapState.hidden.has(key);
+    return `<button type="button" class="map-key${off ? " off" : ""}" data-act="map-key" data-key="${key}" aria-pressed="${!off}" title="눌러서 ${off ? "다시 보이기" : "숨기기"}">
+      <i style="background:${color}"></i><b>${esc(label)}</b><small>${num(count)}개 · ${num(tons, 1)} t</small></button>`;
+  }).join("");
+}
+
+function methodMapPlan(d, plan) {
+  const levels = mapLevels(d.classified, state.model?.storeys);
+  if (!levels.length) return { floors: "", plan: '<p class="ifc-preview-empty">IFC에서 층 정보를 찾지 못해 평면도를 그릴 수 없습니다.</p>' };
+  if (!levels.some(level => level.key === mapState.floor)) mapState.floor = levels[0].key;
+  const methods = methodById(d.classified, plan);
+  const bounds = planBounds(state.model.meshes, new Set(methods.keys()));
+  const drawn = floorPlanSvg({
+    meshes: state.model.meshes, classified: d.classified, floorKey: mapState.floor, methods, bounds, hidden: mapState.hidden,
+    title: el => `${CATEGORY_LABEL[el.category] ?? el.category} ${el.name ?? ""}`.trim(),
+  });
+  const floors = levels.map(level => `<button type="button" class="btn btn-sm ${level.key === mapState.floor ? "btn-secondary" : "btn-outline"}" data-act="map-floor" data-key="${esc(level.key)}" aria-pressed="${level.key === mapState.floor}">${esc(level.label)}</button>`).join("");
+  return {
+    floors,
+    plan: drawn?.count ? drawn.svg : '<p class="ifc-preview-empty">이 층에 표시할 부재가 없습니다.</p>',
+  };
+}
+
+function methodMapSection(d) {
+  if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
+  const plan = mapPlanOf(d);
+  const { floors, plan: planSvg } = methodMapPlan(d, plan);
+  return `<section class="card workspace-panel method-map" id="method-map">
+    <div class="method-map-head"><h2>부재별 해체 공법 지도</h2>
+      <p class="caption muted"><b data-map-scenario>${mapScenarioLabel(d)}</b> 기준으로 부재마다 적용되는 공법을 색으로 표시합니다. 범례를 누르면 그 공법을 숨기거나 다시 보입니다.</p></div>
+    <div class="map-legend" id="map-legend">${methodMapLegend(d, plan)}</div>
+    <div class="method-map-views">
+      <figure class="method-map-3d"><figcaption>입체 모델 <small>끌어서 돌리고 휠로 확대</small></figcaption>
+        <div class="viewer method-viewer" id="method-viewer"><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div></div></figure>
+      <figure class="method-map-plan"><figcaption>층별 평면도 <small>위에서 내려다본 모습</small></figcaption>
+        <div class="map-floors no-print" id="map-floors">${floors}</div>
+        <div class="map-plan" id="map-plan">${planSvg}</div></figure>
+    </div>
+  </section>`;
+}
+
+function mapColorOf(methods) {
+  return id => {
+    const key = methods.get(id);
+    if (!key || mapState.hidden.has(key)) return null;
+    if (key === "together") return [MAP_COLOR.together, 0.28];
+    if (key === "opening") return [MAP_COLOR.opening, 0.7];
+    return MAP_COLOR[key];
+  };
+}
+
+function updateMethodMap() {
+  const d = mapState.d;
+  if (!d || !$("#method-map")) return;
+  const plan = mapPlanOf(d);
+  $("#map-legend").innerHTML = methodMapLegend(d, plan);
+  const { floors, plan: planSvg } = methodMapPlan(d, plan);
+  $("#map-floors").innerHTML = floors;
+  $("#map-plan").innerHTML = planSvg;
+  $("[data-map-scenario]").textContent = mapScenarioLabel(d);
+  mapViewer?.recolor(mapColorOf(methodById(d.classified, plan)));
+}
+
+async function mountMethodMap(d) {
+  mapViewer?.dispose(); mapViewer = null;
+  mapState.d = d;
+  const box = $("#method-viewer");
+  if (!box || !d || !state.model) return;
+  const byId = new Map(d.classified.map(e => [e.expressID, e]));
+  try {
+    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+    if (!box.isConnected) return;
+    const pick = box.querySelector("#method-pick");
+    mapViewer = createViewer(box, state.model, mapColorOf(methodById(d.classified, mapPlanOf(d))), id => {
+      const e = byId.get(id);
+      const key = e && methodById([e], mapPlanOf(d)).get(id);
+      pick.innerHTML = e ? `<strong style="color:${MAP_COLOR[key]}">● ${esc(MAP_LABEL[key] ?? "–")}</strong> · ${esc(CATEGORY_LABEL[e.category] ?? e.category)} ${esc(e.name)} · ${e.floor}층 · ${num(e.tons, 3)} t` : "부재를 누르면 적용 공법이 나옵니다.";
+    }, { keepHidden: true });
+  } catch {
+    if (box.isConnected) box.querySelector("#method-pick").textContent = "3D 모델을 표시하지 못했습니다. 아래 평면도와 표는 사용할 수 있습니다.";
+  }
 }
 
 async function revitCostChart(d) {
@@ -2190,7 +2283,7 @@ async function modelSnapshot(d) {
   const color = (id) => { const e = byId.get(id); if (!e || e.stream === "excluded") return null; return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : METHOD_COLOR.압쇄; };
   const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
   document.body.append(box);
-  const { createViewer } = await import("./viewer3d.js?v=sheets-1");
+  const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
   const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
   try { return view.snapshot(); } finally { view.dispose(); box.remove(); }
 }
@@ -2269,6 +2362,7 @@ function render() {
   if (wasOpen && $("#site-details")) $("#site-details").open = true;
   if (d) mountViewer(d);
   else { viewer?.dispose(); viewer = null; }
+  mountMethodMap(d);
 }
 
 document.addEventListener("click", async (e) => {
@@ -2294,6 +2388,12 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.color) { state.colorMode = t.dataset.color; return render(); }
+  if (t.dataset.act === "map-floor") { mapState.floor = t.dataset.key; return updateMethodMap(); }
+  if (t.dataset.act === "map-key") {
+    const key = t.dataset.key;
+    if (mapState.hidden.has(key)) mapState.hidden.delete(key); else mapState.hidden.add(key);
+    return updateMethodMap();
+  }
   const act = t.dataset.act, d = derive();
   if (act === "manual-group") {
     const group = t.dataset.key;
@@ -2427,6 +2527,7 @@ document.addEventListener("keydown", e => {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
+  if (t.name === "report") { updateMethodMap(); return; }
   if (t.name === "impact") {
     if (t.value === "manual" || Object.hasOwn(OBJECTIVES, t.value)) state.impactFocus = t.value;
     return;
