@@ -24,7 +24,9 @@ const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["co
 const STREAM_COLOR = { masonry: "#aa7259", concrete: "#9c9084", metal: "#4a6fa5", wood: "#b0783c", resin: "#c05a9a", glass: "#58b8d8", tile: "#9180a6", panel: "#ad9c5a", board: "#d9b23a", mixed: "#6f747d", copper: "#c8642a", aluminum: "#b8c4d0", excluded: "#d6d3ce" };
 const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
 
-const saved = (() => { try { return JSON.parse(localStorage.getItem("rc.state")) || {}; } catch { return {}; } })();
+// 저장소가 막힌 환경(공유 페이지 등)에서도 동작하도록 감싼다
+const store = (() => { try { const s = window.localStorage; s.getItem("rc.state"); return s; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })();
+const saved = (() => { try { return JSON.parse(store.getItem("rc.state")) || {}; } catch { return {}; } })();
 const oldDefaults = { crew_size: 20, window_frame_pd_per_m2: 0.0229, indirect_per_day: 500000, crew_standing: 3, crew_per_excavator: 1 };
 const loadedParams = Object.fromEntries(Object.entries(saved.p || {}).filter(([k, v]) => (
   Object.hasOwn(defaults, k) && Number.isFinite(v) && !rates.params[k].locked
@@ -34,7 +36,7 @@ let personalRates = { ...defaults, ...loadedParams };
 const caseMap = new Map(sampleCases.map((row) => [row.id, row]));
 const localCases = new Map();
 try {
-  const local = JSON.parse(localStorage.getItem("rc.validation") || "null");
+  const local = JSON.parse(store.getItem("rc.validation") || "null");
   if (local) for (const row of validationCases(local)) {
     const oldSample = local.revision !== 2 && caseMap.has(row.id)
       && (!row.verified || row.source === "논현동 124-1 해체계획서 p.9·19·40·118");
@@ -86,10 +88,10 @@ const save = () => {
   try {
     if (state.plan && state.fileKey) {
       const project = { ...Object.fromEntries(projectFields.map(k => [k, state[k]])), supplementSelected: true, planApplied: true, planEquipmentRevision: 2, planConditionsRevision: 1 };
-      localStorage.setItem(state.fileKey, JSON.stringify(project));
+      store.setItem(state.fileKey, JSON.stringify(project));
     }
     for (const field of cutProjectFields) delete values[field];
-    localStorage.setItem("rc.state", JSON.stringify({ ...values, p, rateRevision: 3 })); }
+    store.setItem("rc.state", JSON.stringify({ ...values, p, rateRevision: 3 })); }
   catch { /* 저장 불가여도 계산은 된다 */ }
 };
 
@@ -468,7 +470,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
     if (version !== loadVersion) return;
     let previous;
     if (fileKey) {
-      try { previous = JSON.parse(localStorage.getItem(fileKey)); } catch {}
+      try { previous = JSON.parse(store.getItem(fileKey)); } catch {}
     }
     if (previous && !previous.supplementSelected) previous.supplement = false;
     if (previous && previous.basementCapOwner == null && previous.includeBasementCap === false) previous.basementCapOwner = "above";
@@ -1776,7 +1778,7 @@ document.addEventListener("change", async (e) => {
     if (t.value === "") delete facility[t.dataset.key];
     else facility[t.dataset.key] = Number(t.value);
     localCases.set(row.id, row);
-    try { localStorage.setItem("rc.validation", JSON.stringify({ schema: VALIDATION_SCHEMA, revision: 2, cases: [...localCases.values()] })); }
+    try { store.setItem("rc.validation", JSON.stringify({ schema: VALIDATION_SCHEMA, revision: 2, cases: [...localCases.values()] })); }
     catch { state.caseMessage = "현재 세션에 반영했습니다. 검증자료 JSON을 내려받아 보관하세요."; }
     return render();
   }
@@ -1824,7 +1826,7 @@ document.addEventListener("change", async (e) => {
       for (const row of imported) localCases.set(row.id, row);
       state.cases = allCases();
       try {
-        localStorage.setItem("rc.validation", JSON.stringify({ schema: VALIDATION_SCHEMA, revision: 2, cases: [...localCases.values()] }));
+        store.setItem("rc.validation", JSON.stringify({ schema: VALIDATION_SCHEMA, revision: 2, cases: [...localCases.values()] }));
         state.caseMessage = `${imported.length}건을 반영했습니다. 같은 ID는 새 자료로 갱신했습니다.`;
       } catch { state.caseMessage = "현재 세션에 반영했습니다. 유지하려면 검증자료 JSON을 내려받으세요."; }
     } catch (err) { state.caseMessage = err.message; }
