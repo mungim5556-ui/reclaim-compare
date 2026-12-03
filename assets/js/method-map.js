@@ -131,8 +131,8 @@ export function planBounds(meshes, ids) {
 }
 
 // 아래에 깔리는 부재부터 그린다: 슬래브 → 보 → 벽·기둥 → 창호·설비·마감.
-const LAYER = { slab: 0, roof: 0, footing: 0, stair: 1, beam: 1, covering: 2, wall: 3, column: 4, plate: 4 };
-const FILL_OPACITY = { slab: 0.42, roof: 0.42, footing: 0.42, stair: 0.6, beam: 0.7 };
+const LAYER = { slab: 0, roof: 0, footing: 0, covering: 1, stair: 1, beam: 2, wall: 3, column: 4, plate: 4 };
+const FILL_OPACITY = { slab: 0.42, roof: 0.42, footing: 0.42, covering: 0.32, stair: 0.6, beam: 0.7 };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hidden = new Set(), title = el => el.name }) {
@@ -155,7 +155,8 @@ export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hi
     if (!d) continue;
     const key = methods.get(el.expressID);
     const opacity = FILL_OPACITY[el.category] ?? 0.92;
-    paths.push(`<path d="${d}" fill="${MAP_COLOR[key]}" fill-opacity="${opacity}" stroke="#2b3138" stroke-opacity=".55" stroke-width=".8" vector-effect="non-scaling-stroke" stroke-linejoin="round"><title>${esc(title(el))} · ${esc(MAP_LABEL[key])}</title></path>`);
+    // 삼각형 경계선이 보이지 않도록 테두리는 채움색과 같게 그린다.
+    paths.push(`<path d="${d}" fill="${MAP_COLOR[key]}" fill-opacity="${opacity}" stroke="${MAP_COLOR[key]}" stroke-opacity="${opacity}" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-linejoin="round"><title>${esc(title(el))} · ${esc(MAP_LABEL[key])}</title></path>`);
   }
   // 축척 막대: 건물 폭의 약 1/5에 맞춘 1·2·5·10 단위 길이.
   const span = vb[2] / 5;

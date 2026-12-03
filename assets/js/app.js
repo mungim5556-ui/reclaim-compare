@@ -8,7 +8,7 @@ import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, hist
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=floors-20261203";
 import { structureLevels } from "./structure-levels.js?v=floors-20261203";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
-import { MAP_KEYS, MAP_COLOR, MAP_LABEL, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=methodmap-20261204";
+import { MAP_KEYS, MAP_COLOR, MAP_LABEL, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=methodmap2-20261204";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=steel-schedule-20261123";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
