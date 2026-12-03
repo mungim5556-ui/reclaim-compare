@@ -20,7 +20,7 @@ const [rates, paper, validationDoc, kalisCases] = await Promise.all([
 const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
 
-const TABS = [["model", "모델"], ["rates", "단가"], ["compare", "비교"], ["validation", "검증·보정"], ["export", "내보내기"]];
+const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["compare", "최적 조합"], ["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"], ["export", "내보내기"]];
 const STREAM_COLOR = { masonry: "#aa7259", concrete: "#9c9084", metal: "#4a6fa5", wood: "#b0783c", resin: "#c05a9a", glass: "#58b8d8", tile: "#9180a6", panel: "#ad9c5a", board: "#d9b23a", mixed: "#6f747d", copper: "#c8642a", aluminum: "#b8c4d0", excluded: "#d6d3ce" };
 const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
 
@@ -1061,57 +1061,111 @@ function selectiveEquipmentBasis(q, p, selectiveDays) {
 
 const pct = (rate, digits = 1) => num(rate * 100, digits) + "%";
 
-// 부재별 처리 방식 조합 결과: 추천 조합, 부재별 처리 방식, 조합 산점도, 전체 조합 표
-function planSection(d, sim) {
+// 부재별 공법 비교 매트릭스. 한 칸 = 다른 부재는 일괄 압쇄로 두고 그 부재만 바꾼 결과.
+const STRUCTURE_NOTE = "브레이커 파쇄·와이어쏘 절단 단가가 아직 없어 계산하지 않았습니다 (품셈·견적 입력 필요).";
+const won = (v) => formatCostDifference(v, true);
+const pp = (v) => `${v >= 0 ? "+" : "−"}${num(Math.abs(v) * 100, 1)}%p`;
+const dayDiff = (v) => `${v >= 0 ? "+" : "−"}${num(Math.abs(v), 1)}일`;
+const cell = (kind, main, sub) => `<div class="mx-cell mx-${kind}"><div class="mx-v">${main}</div>${sub ? `<div class="mx-s">${sub}</div>` : ""}</div>`;
+const na = (text = "적용 안 함") => `<div class="mx-cell mx-na">${text}</div>`;
+
+function methodsTab(d) {
+  if (!d) return empty();
+  if (d.comparisonLimit) return planLimitNotice(d);
+  if (d.openSteelFrame) return openSteelNotice(d);
+  const { plans } = d, { crush, single, available } = plans;
+  const rows = [];
+  rows.push(`<div class="mx-head"><strong>창호</strong><span>선철거 대상</span></div>
+    ${cell("base", "공통", "두 방식 모두 선철거·창틀 매각")}${na()}${na()}${na("모든 조합 공통")}`);
+  for (const g of PLAN_GROUPS) {
+    const head = `<div class="mx-head"><strong>${esc(g.label)}</strong><span>${esc(g.detail)}</span></div>`;
+    if (!available[g.key]) { rows.push(head + na("해당 물량 없음") + na() + na() + na("해당 물량 없음")); continue; }
+    const o = single[g.key], better = o.delta < 0;
+    rows.push(head
+      + cell(better ? "base" : "best", "0", esc(g.off) + (better ? "" : " · 기준 유지가 최적"))
+      + na() + na()
+      + cell(better ? "best" : "plain", won(o.delta), `${esc(g.on)} · 공기 ${dayDiff(o.days - crush.days)} · 회수 ${pp(o.rate - crush.recovery.rate)}`));
+  }
+  rows.push(`<div class="mx-head"><strong>콘크리트 구조체</strong><span>벽체·슬래브·기둥·보</span></div>
+    ${cell("best", "0", "압쇄 · 현재 계산 가능한 유일한 공법")}${na("단가 미입력")}${na("견적 필요")}${na()}`);
+  return `<section class="card mx-legend row">
+      <span><i class="sw sw-base"></i>일괄 압쇄 (기준)</span><span><i class="sw sw-best"></i>부재별 최적</span><span><i class="sw sw-na"></i>적용 안 함·미계산</span>
+      <button class="btn btn-primary" data-tab="compare" style="margin-left:auto">${num(plans.options.length + 1)}개 조합 최적화 →</button>
+    </section>
+    <section class="card mx-wrap"><div class="mx">
+      <div class="mx-col"></div><div class="mx-col">압쇄 <em>기준</em></div><div class="mx-col">브레이커 파쇄</div><div class="mx-col">와이어쏘 절단</div><div class="mx-col">분리 해체 · 회수</div>
+      ${rows.join("")}
+    </div></section>
+    <div class="grid-2">
+      <section class="card"><h2>한 칸씩 보면 알 수 없는 것</h2><p>부재를 동시에 바꾸면 공기가 겹치고, 내장재를 먼저 걷으면 폐콘크리트 성상이 좋아지는 식으로 서로 영향을 줍니다. 그래서 칸의 합이 곧 정답은 아니며, 다음 단계에서 모든 조합을 계산합니다.</p></section>
+      <section class="card"><h2>아직 계산하지 않은 공법</h2><p>${STRUCTURE_NOTE} <button class="btn" data-tab="rates">단가 보기</button></p></section>
+    </div>`;
+}
+
+// 최적 조합 결과: 결론 → 부재별 계획 → 최적화 과정·산점도 → 상위 조합
+function optimizeTab(d) {
+  if (!d) return empty();
+  if (d.comparisonLimit) return planLimitNotice(d);
+  if (d.openSteelFrame) return openSteelNotice(d);
   const { plans, q } = d, p = state.p;
-  const { best, crush, all, single, available } = plans;
-  const crushRate = crush.recovery.rate;
-  const ratePoints = (best.rate - crushRate) * 100;
-  const headline = best.delta < 0
-    ? `<strong>${esc(best.label)}</strong> 조합이 가장 이득입니다. 일괄 압쇄보다 순비용이 ${formatCostDifference(-best.delta)} 낮습니다.`
-    : `분리 조합은 모두 일괄 압쇄보다 순비용이 높습니다. 가장 손해가 적은 조합은 <strong>${esc(best.label)}</strong>(${formatCostDifference(best.delta, true)})입니다.`;
-  const perPoint = best.delta > 0 && ratePoints > 0.05
-    ? ` 회수율 1%p를 올리는 데 ${formatCostDifference(best.delta / ratePoints)}이 듭니다.` : "";
-  const effect = (key) => {
-    const option = single[key];
-    if (!option) return "–";
-    return `${formatCostDifference(option.delta, true)} · 회수율 ${option.rate >= crushRate ? "+" : "−"}${num(Math.abs(option.rate - crushRate) * 100, 1)}%p`;
-  };
-  const groupRows = PLAN_GROUPS.map(group => {
-    if (!available[group.key]) return `<tr><td>${esc(group.label)}</td><td class="plan-off">해당 물량 없음</td><td class="muted">–</td><td class="muted">${esc(group.detail)}</td></tr>`;
-    const on = best.plan[group.key];
-    return `<tr><td>${esc(group.label)}</td><td class="${on ? "plan-on" : "plan-off"}">${on ? "분리 · " + esc(group.on) : "압쇄 · " + esc(group.off)}</td><td class="r">${effect(group.key)}</td><td class="muted">${esc(group.detail)}</td></tr>`;
+  sim ||= simulate(q, p, variables(rates), { n: 5000, seed: state.seed });
+  const { best, crush, all, available } = plans;
+  const total = plans.options.length + 1;
+  const paretoCount = all.filter(o => o.pareto).length;
+  const changed = PLAN_GROUPS.filter(g => best.plan[g.key]).map(g => g.label);
+  const sentence = changed.length
+    ? `${changed.join("·")}만 먼저 분리하고, 나머지는 기존처럼 압쇄합니다.`
+    : "모든 부재를 기존처럼 압쇄합니다.";
+  const planRow = (name, on, method, delta) => `<div class="plan-row"><span class="plan-name">${name}</span><span class="chip${on ? " chip-on" : ""}">${method}</span><span class="plan-d${on ? " on" : ""}">${delta}</span></div>`;
+  const groupRows = PLAN_GROUPS.map(g => {
+    if (!available[g.key]) return planRow(esc(g.label), false, "해당 물량 없음", "–");
+    const on = best.plan[g.key], o = plans.single[g.key];
+    return planRow(esc(g.label), on, on ? esc(g.on) : esc(g.off), on ? won(o.delta) : "0");
   }).join("");
-  const sorted = [...all].sort((a, b) => a.total - b.total);
-  const optionRows = sorted.map(option => `<tr${option === best ? ' style="font-weight:600"' : ""}><td>${esc(option.label)} ${option === best ? '<span class="badge badge-success">추천</span>' : ""}${option.baseline ? '<span class="badge badge-neutral">기준선</span>' : ""}${option.pareto && option !== best && !option.baseline ? '<span class="badge badge-info">파레토</span>' : ""}</td>
-    <td class="r">${mil(option.total, 2)}</td><td class="r">${option.baseline ? "–" : formatCostDifference(option.delta, true)}</td><td class="r">${num(option.days, 1)}</td><td class="r">${pct(option.rate)}</td><td class="r">${pct(option.result.recovery.otherRate)}</td></tr>`).join("");
-  return `<section class="card">
-      <h2>부재별 처리 방식 조합 결과</h2>
-      <p class="verdict">${d.review.length ? "포함 항목 기준 · " : ""}${headline}</p>
-      <p class="caption muted">부재 그룹 ${num(plans.keys.length)}개를 분리하거나 압쇄하는 ${num(plans.options.length)}개 조합을 모두 계산해 일괄 압쇄와 비교했습니다. 고품질 회수율은 ${pct(crushRate)} → ${pct(best.rate)}(${ratePoints >= 0 ? "+" : "−"}${num(Math.abs(ratePoints), 1)}%p)입니다.${perPoint}</p>
+  const ranked = [...plans.options].sort((a, b) => a.total - b.total);
+  const full = plans.options.find(o => PLAN_GROUPS.every(g => !available[g.key] || o.plan[g.key]));
+  const top = ranked.slice(0, 5);
+  const rankRows = top.map((o, i) => `<tr${o === best ? ' class="rank-best"' : ""}><td>${i + 1}</td><td>${esc(o.label)}</td><td class="r mono">${won(o.delta)}</td><td class="r mono">${pct(o.rate)}</td><td class="r mono">${num(o.days, 1)}일</td></tr>`).join("")
+    + (full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분리 (모든 부재 분리·회수)</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${num(full.days, 1)}일</td></tr>` : "")
+    + `<tr class="muted"><td>—</td><td>일괄 압쇄 (기준)</td><td class="r mono">0</td><td class="r mono">${pct(crush.recovery.rate)}</td><td class="r mono">${num(crush.days, 1)}일</td></tr>`;
+  return `<section class="hero">
+      <div class="hero-main">
+        <div class="hero-k">${num(total)}개 조합 중 1위 · 일괄 압쇄 대비</div>
+        <div class="hero-v">${won(best.delta)}</div>
+        <p>${esc(sentence)}</p>
+      </div>
+      <div class="hero-stats">
+        <div><span>순비용</span><b>${mil(best.total, 1)}<small>백만원</small></b><span>압쇄 ${mil(crush.total, 1)}</span></div>
+        <div><span>고품질 회수율</span><b>${pct(best.rate)}</b><span>압쇄 ${pct(crush.recovery.rate)}</span></div>
+        <div><span>공기</span><b>${num(best.days, 0)}일</b><span>압쇄 ${num(crush.days, 0)}일</span></div>
+      </div>
+      <div class="hero-foot">단가를 ${num(sim.n)}번 바꿔 계산했을 때 <b>${num(sim.pSelective * 100, 0)}%</b>에서 이 조합이 일괄 압쇄보다 저렴했습니다. <button class="btn-link" data-tab="evidence">근거 보기</button></div>
     </section>
-    <section class="kpis">
-      <div class="card kpi"><div class="v">${mil(best.total, 1)}</div><div class="l">추천 조합 순비용 (백만원)</div><div class="s">공기 ${num(best.days, 1)}일</div></div>
-      <div class="card kpi"><div class="v" title="${num(best.delta)}원">${formatCostDifference(best.delta, true)}</div><div class="l">일괄 압쇄 대비 (${mil(crush.total, 1)}백만원)</div><div class="s">음수면 추천 조합이 이득</div></div>
-      <div class="card kpi"><div class="v">${pct(best.rate)}</div><div class="l">고품질 재활용 회수율</div><div class="s">압쇄 ${pct(crushRate)} · 콘크리트 외 자재 ${pct(crush.recovery.otherRate)} → ${pct(best.result.recovery.otherRate)}</div></div>
-      <div class="card kpi"><div class="v">${num(sim.pSelective * 100, 1)}%</div><div class="l">단가 변동 ${num(sim.n)}회 중 추천 조합이 압쇄보다 저렴한 비율</div><div class="s">추천 조합 고정 · 삼각분포</div></div>
-    </section>
-    <section class="card"><h2>부재별 처리 방식 (추천 조합)</h2>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>부재</th><th>처리 방식</th><th class="r">이 부재만 분리할 때 (압쇄 대비)</th><th>내용</th></tr></thead><tbody>
-        <tr><td>창호</td><td>선철거 · 창틀 매각</td><td class="muted r">모든 조합 공통</td><td class="muted">${esc(WINDOW_ASSUMPTION)}</td></tr>
+    <div class="grid-2">
+      <section class="card"><h2>부재별 해체 계획</h2>
+        ${planRow("창호", false, "선철거 · 창틀 매각 (공통)", "0")}
         ${groupRows}
-        <tr><td>콘크리트 구조체</td><td>압쇄 · 성상 ${concreteGradeLabel(q, p, Boolean(best.plan.finish))}%</td><td class="muted r">모든 조합 공통</td><td class="muted">순수 / 건설폐재류 / 가연물 5% 이하. 내장 마감재를 분리하면 분별 성상 가정을 적용합니다.</td></tr>
-      </tbody></table></div>
-    </section>
-    <section class="card"><h2>조합별 순비용과 회수율</h2>
-      ${planScatter(all, best)}
-      <p class="caption muted">왼쪽 위로 갈수록 싸고 많이 회수합니다. 파란 선은 순비용과 회수율 모두에서 다른 조합에 밀리지 않는 조합(파레토)입니다.</p>
-      <div class="table-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>조합 (순비용 낮은 순)</th><th class="r">순비용 (백만원)</th><th class="r">압쇄 대비</th><th class="r">공기 (일)</th><th class="r">고품질 회수율</th><th class="r">콘크리트 외 회수율</th></tr></thead><tbody>${optionRows}</tbody></table></div>
-      <p class="caption muted">고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 건설폐재류·혼합잔재는 넣지 않았습니다. 설비 회수 추가 품 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 추가 품 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정이며 단가 탭에서 바꿀 수 있습니다.</p>
+        ${planRow("콘크리트 구조체", false, "압쇄", "0")}
+        <p class="caption muted">내장재를 먼저 걷어 폐콘크리트 성상이 좋아지는 효과(처리비 절감)는 내장 마감재 줄에 들어 있습니다.</p>
+      </section>
+      <section class="card"><h2>최적화 과정</h2>
+        <div class="steps4">
+          <div><b>${num(total)}</b><span>전체 조합</span></div>
+          <div><b>${num(total)}</b><span>현장 조건 통과</span></div>
+          <div><b>${num(paretoCount)}</b><span>파레토 조합</span></div>
+          <div class="on"><b>1</b><span>추천</span></div>
+        </div>
+        ${planScatter(all, best)}
+        <p class="caption muted">조합 ${num(total)}개는 전수 계산합니다. 부재를 층·개별 단위로 쪼개 조합이 수만 개를 넘으면 유전 알고리즘(NSGA-II)으로 바꿀 계획입니다.</p>
+      </section>
+    </div>
+    <section class="card"><h2>상위 조합</h2>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>압쇄에서 바꾼 부재</th><th class="r">압쇄 대비</th><th class="r">고품질 회수율</th><th class="r">공기</th></tr></thead><tbody>${rankRows}</tbody></table></div>
+      <p class="caption muted">고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
     </section>`;
 }
 
-function compareTab(d) {
+function evidenceTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
   if (d.openSteelFrame) return openSteelNotice(d);
@@ -1176,8 +1230,7 @@ function compareTab(d) {
     detail += `<tr><td>${esc(r.item)}</td><td class="r">${a && b && a.price !== b.price ? `${num(a.price)} / ${num(b.price)}` : num(r.price)}</td>${cell(a)}${cell(b)}<td class="r">${formatCostDifference((b?.amount ?? 0) - (a?.amount ?? 0), true)}</td></tr>`;
   }
 
-  return `${planSection(d, sim)}
-    <section class="card"><h2>추천 조합 vs 일괄 압쇄 상세</h2>
+  return `<section class="card"><h2>추천 조합 vs 일괄 압쇄</h2>
       ${state.source === "ifc" ? `<p>${esc(state.fileName)} · 산정 면적 ${num(q.area_m2,2)}㎡ · ${num(q.floors)}층 · 집계 ${num(d.classified.length)}개 부재</p><p class="caption muted">원단위 ${esc(state.usage)}${state.supplement ? " 적용" : " 보충 꺼짐"} · 용도·현장 조건 미확인 시 기본 가정을 사용합니다. <button class="btn" data-tab="model">입력 근거 확인</button></p>` : ""}
       ${planExampleNotice()}
       ${q.windowMode === "both" ? `<p class="caption muted">${WINDOW_ASSUMPTION}</p>` : ""}
@@ -1561,9 +1614,11 @@ function download(name, text, type) {
 
 /* ---------------- 그리기와 이벤트 ---------------- */
 const HEAD = {
-  model: ["모델과 물량", "Revit에서 내보낸 IFC에서 부재·재료별 물량을 뽑고, 폐기물 성상으로 분류합니다."],
+  model: ["건물과 부재를 불러옵니다", "IFC 파일에서 부재를 읽어 해체 공법을 고를 단위(부재 그룹)로 묶습니다. 기준은 일괄 압쇄입니다."],
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
-  compare: ["처리 방식 조합 비교", "부재별로 분리·압쇄를 고른 모든 조합의 순비용과 회수율을 일괄 압쇄와 비교합니다."],
+  methods: ["부재마다 공법을 바꾸면 얼마나 달라질까", "각 칸은 다른 부재는 모두 일괄 압쇄로 두고 그 부재만 해당 공법으로 바꿨을 때의 차이입니다. 파란 칸이 부재별로 가장 유리한 공법입니다."],
+  compare: ["가장 경제적인 해체 방법", "일괄 압쇄를 기준으로 부재별 공법 조합을 모두 계산해 순비용이 가장 낮은 조합을 고릅니다."],
+  evidence: ["이 결론은 얼마나 믿을 만한가", "추천 조합과 일괄 압쇄의 비용 구성, 결론을 뒤집는 단가, 단가 변동 시뮬레이션과 상세 내역입니다."],
   validation: ["해체계획서 검증·보정", "계획 공기와 사이트 계산을 비교하고, 유사한 현장 자료로 구조체 공기를 보정합니다."],
   export: ["내보내기", "부재별 결과와 비교 요약을 한 파일로 내보내 Revit 모델에 기록합니다."],
 };
@@ -1573,7 +1628,7 @@ function render() {
   $("#tabs").innerHTML = TABS.map(([k, l], i) => `<button data-tab="${k}" ${k === state.tab ? 'aria-current="step"' : ""}><span>${i + 1}</span>${l}</button>`).join("");
   const wasOpen = $("#site-details")?.open;
   const settlementOpen = $("#finish-settlement")?.open;
-  const body = { validation: validationTab, model: modelTab, rates: ratesTab, compare: compareTab, export: exportTab }[state.tab](d);
+  const body = { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
   $("#content").innerHTML = `<div><h1>${HEAD[state.tab][0]}</h1><p class="lead">${HEAD[state.tab][1]}</p></div>${body}`;
   if (settlementOpen && $("#finish-settlement")) $("#finish-settlement").open = true;
   if (wasOpen && $("#site-details")) $("#site-details").open = true;
@@ -1583,7 +1638,7 @@ function render() {
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-tab],[data-act],[data-color]");
   if (!t) return;
-  if (t.dataset.tab) { state.tab = t.dataset.tab; if (state.tab === "compare") state.colorMode = "method"; window.scrollTo(0, 0); return render(); }
+  if (t.dataset.tab) { state.tab = t.dataset.tab; if (state.tab === "evidence") state.colorMode = "method"; window.scrollTo(0, 0); return render(); }
   if (t.dataset.color) { state.colorMode = t.dataset.color; return render(); }
   const act = t.dataset.act, d = derive();
   if (act === "scope-settings" || act === "cut-settings") {
