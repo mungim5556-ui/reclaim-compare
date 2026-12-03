@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, planOptions, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=methods5-20261203";
+import { PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, planOptions, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=eco-20261203";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=service-recovery-20261123";
 import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=service-recovery-20261123";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=service-recovery-20261123";
@@ -14,13 +14,13 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=methods5-20261203"), json("paper2023_case.json"), json("plan-validation.json"),
+  json("rates.json?v=eco-20261203"), json("paper2023_case.json"), json("plan-validation.json"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
 
-const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["compare", "최적 조합"], ["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"], ["export", "내보내기"]];
+const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["compare", "최적 조합"], ["impact", "환경 효과"], ["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"], ["export", "내보내기"]];
 const STREAM_COLOR = { masonry: "#aa7259", concrete: "#9c9084", metal: "#4a6fa5", wood: "#b0783c", resin: "#c05a9a", glass: "#58b8d8", tile: "#9180a6", panel: "#ad9c5a", board: "#d9b23a", mixed: "#6f747d", copper: "#c8642a", aluminum: "#b8c4d0", excluded: "#d6d3ce" };
 const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
 
@@ -1143,9 +1143,9 @@ function optimizeTab(d) {
   const ranked = [...plans.options].sort((a, b) => a.score - b.score);
   const full = plans.options.find(o => PLAN_GROUPS.every(g => !available[g.key] || o.plan[g.key]) && STRUCT_GROUPS.every(g => o.plan.structure?.[g.key] === "crush"));
   const top = ranked.slice(0, 5);
-  const rankRows = top.map((o, i) => `<tr${o === best ? ' class="rank-best"' : ""}><td>${i + 1}</td><td>${esc(o.label)}</td><td class="r mono">${won(o.delta)}</td><td class="r mono">${pct(o.rate)}</td><td class="r mono">${num(o.days, 1)}일</td></tr>`).join("")
-    + (full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분별해체 (비구조 부재 모두 분리 + 구조체 압쇄)</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${num(full.days, 1)}일</td></tr>` : "")
-    + `<tr class="muted"><td>—</td><td>일괄 압쇄 (기준)</td><td class="r mono">0</td><td class="r mono">${pct(crush.recovery.rate)}</td><td class="r mono">${num(crush.days, 1)}일</td></tr>`;
+  const rankRows = top.map((o, i) => `<tr${o === best ? ' class="rank-best"' : ""}><td>${i + 1}</td><td>${esc(o.label)}</td><td class="r mono">${won(o.delta)}</td><td class="r mono">${pct(o.rate)}</td><td class="r mono">${tco2(crush.carbon.net - o.co2)}t</td><td class="r mono">${num(o.days, 1)}일</td></tr>`).join("")
+    + (full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분별해체 (비구조 부재 모두 분리 + 구조체 압쇄)</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${tco2(crush.carbon.net - full.co2)}t</td><td class="r mono">${num(full.days, 1)}일</td></tr>` : "")
+    + `<tr class="muted"><td>—</td><td>일괄 압쇄 (기준)</td><td class="r mono">0</td><td class="r mono">${pct(crush.recovery.rate)}</td><td class="r mono">0t</td><td class="r mono">${num(crush.days, 1)}일</td></tr>`;
   const objButtons = Object.entries(OBJECTIVES).map(([k, l]) => `<button type="button" data-act="objective" data-v="${k}"${k === plans.objective ? ' aria-pressed="true"' : ""}>${l}</button>`).join("");
   return `<div class="seg" role="group" aria-label="추천 기준">${objButtons}</div>
     <section class="hero">
@@ -1159,7 +1159,7 @@ function optimizeTab(d) {
         <div><span>고품질 회수율</span><b>${pct(best.rate)}</b><span>압쇄 ${pct(crush.recovery.rate)}</span></div>
         <div><span>공기</span><b>${num(best.days, 0)}일</b><span>압쇄 ${num(crush.days, 0)}일</span></div>
       </div>
-      <div class="hero-foot">단가를 ${num(sim.n)}번 바꿔 계산했을 때 <b>${num(sim.pSelective * 100, 0)}%</b>에서 이 조합이 일괄 압쇄보다 저렴했습니다. <button class="btn-link" data-tab="evidence">근거 보기</button></div>
+      <div class="hero-foot">탄소 <b>${tco2(crush.carbon.net - best.result.carbon.net)} tCO₂</b> 감축 (소나무 ${num(Math.max(0, crush.carbon.net - best.result.carbon.net) / p.co2_tree_per_year)}그루 1년치) · <button class="btn-link" data-tab="impact">환경 효과 보기</button><br>단가를 ${num(sim.n)}번 바꿔 계산했을 때 <b>${num(sim.pSelective * 100, 0)}%</b>에서 이 조합이 일괄 압쇄보다 저렴했습니다. <button class="btn-link" data-tab="evidence">근거 보기</button></div>
     </section>
     <div class="grid-2">
       <section class="card"><h2>부재별 해체 계획</h2>
@@ -1180,9 +1180,68 @@ function optimizeTab(d) {
       </section>
     </div>
     <section class="card"><h2>상위 조합</h2>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>압쇄에서 바꾼 부재</th><th class="r">압쇄 대비</th><th class="r">고품질 회수율</th><th class="r">공기</th></tr></thead><tbody>${rankRows}</tbody></table></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>압쇄에서 바꾼 부재</th><th class="r">압쇄 대비</th><th class="r">고품질 회수율</th><th class="r">탄소 감축</th><th class="r">공기</th></tr></thead><tbody>${rankRows}</tbody></table></div>
       <p class="caption muted">순위는 선택한 추천 기준 순입니다. 균형 = 순비용 − 회수율 1%p당 ${num(p.recovery_value_per_pp / 10000)}만원. 고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 구조체 공법 단가와 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
     </section>`;
+}
+
+// 환경 효과: 추천 조합이 일괄 압쇄보다 줄이는 탄소와 자원 (캠페인용 요약)
+const tco2 = (v, d = 1) => `${v < 0 ? "−" : ""}${num(Math.abs(v), d)}`;
+function impactTab(d) {
+  if (!d) return empty();
+  if (d.comparisonLimit) return planLimitNotice(d);
+  if (d.openSteelFrame) return openSteelNotice(d);
+  const { plans } = d, p = state.p;
+  const { best, crush } = plans;
+  const bc = best.result.carbon, cc = crush.carbon;
+  const saved = cc.net - bc.net;
+  const trees = Math.max(0, saved) / p.co2_tree_per_year;
+  const cars = Math.max(0, saved) / p.co2_car_per_year;
+  const avoidedResidue = cc.residueTons - bc.residueTons;
+  const metalMore = (best.result.recovery.metal - crush.recovery.metal);
+  const separated = best.result.recovery.separated - crush.recovery.separated;
+  const lowCarbon = [...plans.options].sort((a, b) => a.co2 - b.co2)[0];
+  const maxRec = [...plans.options].sort((a, b) => b.rate - a.rate || a.total - b.total)[0];
+  const cheapest = [...plans.options].sort((a, b) => a.total - b.total)[0];
+  const compareRows = [["추천 조합", best], ["순비용 최소", cheapest], ["재활용 최대", maxRec], ["탄소 최소", lowCarbon]];
+  const maxSaved = Math.max(1, ...compareRows.map(([, o]) => cc.net - o.co2));
+  const bar = ([name, o]) => { const s = cc.net - o.co2; return `<div class="eco-bar"><span class="eco-bar-n">${name}</span><div class="eco-track"><i style="width:${Math.max(0, s / maxSaved * 100)}%"></i></div><span class="mono">${tco2(s)} t</span><span class="muted mono">${won(o.delta)}</span></div>`; };
+  const row = (label, a, b, good) => { const diff = b - a; return `<tr><td>${label}</td><td class="r mono">${tco2(a)}</td><td class="r mono">${tco2(b)}</td><td class="r mono ${diff * good > 0 ? "eco-good" : ""}">${diff >= 0 ? "+" : "−"}${num(Math.abs(diff), 1)}</td></tr>`; };
+  return `<section class="eco-hero">
+      <div class="eco-k">추천 해체 방법을 쓰면, 일괄 압쇄보다</div>
+      <div class="eco-v">${tco2(saved)}<small> tCO₂</small></div>
+      <div class="eco-s">탄소를 ${saved >= 0 ? "덜 내보냅니다" : "더 내보냅니다"}</div>
+      <div class="eco-eq">
+        <div><b>${num(trees)}</b><span>그루의 30년생 소나무가<br>1년 동안 흡수하는 양</span></div>
+        <div><b>${num(cars, 1)}</b><span>대의 승용차가<br>1년 동안 내뿜는 양</span></div>
+        <div><b>${num(avoidedResidue)}</b><span>t의 혼합 폐기물이<br>소각·매립되지 않음</span></div>
+      </div>
+    </section>
+    <section class="kpis">
+      <div class="card kpi"><div class="v">${pct(best.rate)}</div><div class="l">고품질 재활용 회수율</div><div class="s">일괄 압쇄 ${pct(crush.recovery.rate)}</div></div>
+      <div class="card kpi"><div class="v">${num(separated, 1)} t</div><div class="l">따로 모아 재활용하는 마감재·창호 자재</div><div class="s">목재·합성수지·유리·보드·타일</div></div>
+      <div class="card kpi"><div class="v">${metalMore >= 0 ? "+" : "−"}${num(Math.abs(metalMore), 1)} t</div><div class="l">더 회수하는 금속</div><div class="s">철·알루미늄·구리</div></div>
+      <div class="card kpi"><div class="v">${won(best.delta)}</div><div class="l">이때 비용 (압쇄 대비)</div><div class="s">환경과 비용을 함께 잡는 조합</div></div>
+    </section>
+    <div class="grid-2">
+      <section class="card"><h2>기준별 탄소 감축량</h2>
+        <p class="caption muted">일괄 압쇄 대비 줄어드는 tCO₂와 그때의 비용 차이입니다.</p>
+        ${compareRows.map(bar).join("")}
+        <p class="caption muted">탄소 최소 조합: ${esc(lowCarbon.label)}</p>
+      </section>
+      <section class="card"><h2>탄소 계산 내역 (tCO₂)</h2>
+        <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th class="r">일괄 압쇄</th><th class="r">추천 조합</th><th class="r">차이</th></tr></thead><tbody>
+          ${row("장비 연료 (굴착기)", cc.ops, bc.ops, -1)}
+          ${row("구조체 공법 차이", cc.method, bc.method, -1)}
+          ${row("혼합잔재 소각·매립", cc.residue, bc.residue, -1)}
+          ${row("철 재활용으로 피한 배출", -cc.credit.steel, -bc.credit.steel, -1)}
+          ${row("알루미늄 재활용", -cc.credit.aluminum, -bc.credit.aluminum, -1)}
+          ${row("구리 재활용", -cc.credit.copper, -bc.credit.copper, -1)}
+          ${row("순환골재 (천연골재 대체)", -cc.credit.concrete, -bc.credit.concrete, -1)}
+        </tbody><tfoot><tr><td>순배출</td><td class="r mono">${tco2(cc.net)}</td><td class="r mono">${tco2(bc.net)}</td><td class="r mono">${saved >= 0 ? "−" : "+"}${num(Math.abs(saved), 1)}</td></tr></tfoot></table></div>
+      </section>
+    </div>
+    <section class="card"><p class="caption muted">계산 방법: 장비 연료(굴착기 가동 시간 × ${num(p.co2_excavator_lph)}L/h × ${num(p.co2_diesel_kg_per_l, 1)}kgCO₂/L) + 구조체 공법 차이 + 혼합잔재 × ${num(p.co2_mixed_residue, 3)}t/t − 재활용으로 피한 1차 생산(철 ${num(p.co2_scrap_steel, 2)}, 알루미늄 ${num(p.co2_scrap_al, 1)}, 구리 ${num(p.co2_scrap_cu, 2)} tCO₂/t). 환산: 소나무 1그루 연 ${num(p.co2_tree_per_year * 1000, 1)}kg, 승용차 1대 연 ${num(p.co2_car_per_year, 1)}t. 계수 출처와 가정은 단가 탭의 "탄소 (환경 효과)"에 있으며, 시연용 추정입니다.</p></section>`;
 }
 
 function evidenceTab(d) {
@@ -1638,6 +1697,7 @@ const HEAD = {
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
   methods: ["부재마다 공법을 바꾸면 얼마나 달라질까", "각 칸은 다른 부재는 모두 일괄 압쇄로 두고 그 부재만 해당 공법으로 바꿨을 때의 차이입니다. 파란 칸이 부재별로 가장 유리한 공법입니다."],
   compare: ["가장 경제적인 해체 방법", "일괄 압쇄를 기준으로 부재별 공법 조합을 모두 계산해 순비용이 가장 낮은 조합을 고릅니다."],
+  impact: ["이렇게 해체하면 지구가 덜 뜨거워집니다", "추천 해체 방법이 일괄 압쇄보다 줄이는 탄소와 폐기물, 더 살리는 자원을 수치로 보여 줍니다."],
   evidence: ["이 결론은 얼마나 믿을 만한가", "추천 조합과 일괄 압쇄의 비용 구성, 결론을 뒤집는 단가, 단가 변동 시뮬레이션과 상세 내역입니다."],
   validation: ["해체계획서 검증·보정", "계획 공기와 사이트 계산을 비교하고, 유사한 현장 자료로 구조체 공기를 보정합니다."],
   export: ["내보내기", "부재별 결과와 비교 요약을 한 파일로 내보내 Revit 모델에 기록합니다."],
@@ -1648,7 +1708,7 @@ function render() {
   $("#tabs").innerHTML = TABS.map(([k, l], i) => `<button data-tab="${k}" ${k === state.tab ? 'aria-current="step"' : ""}><span>${i + 1}</span>${l}</button>`).join("");
   const wasOpen = $("#site-details")?.open;
   const settlementOpen = $("#finish-settlement")?.open;
-  const body = { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
+  const body = { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, impact: impactTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
   $("#content").innerHTML = `<div><h1>${HEAD[state.tab][0]}</h1><p class="lead">${HEAD[state.tab][1]}</p></div>${body}`;
   if (settlementOpen && $("#finish-settlement")) $("#finish-settlement").open = true;
   if (wasOpen && $("#site-details")) $("#site-details").open = true;

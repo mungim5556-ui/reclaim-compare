@@ -544,7 +544,20 @@ export function costScenario(q, p, mode) {
   const recovery = { ...recovered, tons: recoveredTons, generated: generatedTons,
     rate: generatedTons > 0 ? Math.min(1, recoveredTons / generatedTons) : 0,
     otherRate: otherGenerated > 0 ? Math.min(1, (recovered.metal + recovered.separated) / otherGenerated) : 0 };
-  return { mode, plan, structure, recovery, labor, equipment, disposal, transport, transportQuote, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
+  // 탄소 (tCO2e, 시연용 추정): 장비 연료 + 구조체 공법 차이 + 혼합잔재 처리 − 재활용으로 피한 1차 생산
+  const k = (key, fallback = 0) => p[key] ?? fallback;
+  const ops = excavatorHours * k("co2_excavator_lph") * k("co2_diesel_kg_per_l") / 1000;
+  const method = STRUCT_GROUPS.reduce((sum, g) => sum + (structure.tons[g.key] ?? 0) * k(`co2_sm_${plan.structure?.[g.key]}_kgpt`) / 1000, 0);
+  const residue = (mix?.tons ?? 0) * k("co2_mixed_residue");
+  const credit = {
+    steel: sold.metal * k("co2_scrap_steel"),
+    aluminum: sold.aluminum * k("co2_scrap_al"),
+    copper: (sold.copper + estimatedPipeSold / 1000 + cableSoldTons * k("co2_cable_cu_share")) * k("co2_scrap_cu"),
+    concrete: pureConcrete * k("co2_pure_concrete"),
+  };
+  const creditTotal = credit.steel + credit.aluminum + credit.copper + credit.concrete;
+  const carbon = { ops, method, residue, credit, creditTotal, emitted: ops + method + residue, net: ops + method + residue - creditTotal, residueTons: mix?.tons ?? 0 };
+  return { mode, plan, structure, carbon, recovery, labor, equipment, disposal, transport, transportQuote, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
 }
 
 function finishSeparations(q, t, p, selective) {
@@ -837,7 +850,7 @@ export function planOptions(q, p, objective = "balance") {
   const base = { ...q, plan: undefined };
   const crush = costScenario(base, p, "crush");
   const make = (plan, result, baseline = false) => ({ plan, label: planLabel(plan), result, total: result.total, days: result.days,
-    rate: result.recovery.rate, delta: result.total - crush.total, baseline });
+    rate: result.recovery.rate, co2: result.carbon.net, delta: result.total - crush.total, baseline });
   const options = [];
   for (let mask = 0; mask < 1 << keys.length; mask++) {
     for (const structure of structCombos) {

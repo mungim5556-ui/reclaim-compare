@@ -127,3 +127,18 @@ details summary { cursor: pointer; font-weight: 600; }
 .seg { display: inline-flex; gap: 4px; background: var(--surface-2); padding: 4px; border-radius: 10px; align-self: flex-start; flex-wrap: wrap; }
 .seg button { font: inherit; font-size: 14px; border: 0; border-radius: 8px; padding: 9px 14px; background: transparent; color: var(--gray-800); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+/* 환경 효과 */
+.eco-hero { background: #0E3B2E; color: #fff; border-radius: 18px; padding: 36px 32px; display: flex; flex-direction: column; gap: 6px; }
+.eco-k { font-size: 16px; color: #BFE3CF; }
+.eco-v { font-family: var(--font-mono); font-size: 72px; line-height: 1.05; color: #7EE2A8; }
+.eco-v small { font-size: 28px; color: #BFE3CF; }
+.eco-s { font-size: 22px; font-weight: 600; }
+.eco-eq { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 22px; }
+.eco-eq > div { background: #15503E; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+.eco-eq b { font-family: var(--font-mono); font-weight: 500; font-size: 30px; color: #fff; }
+.eco-eq span { font-size: 13px; color: #BFE3CF; line-height: 1.5; }
+.eco-bar { display: grid; grid-template-columns: 96px minmax(0, 1fr) 70px 110px; gap: 10px; align-items: center; padding: 8px 0; font-size: 14px; }
+.eco-track { height: 14px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.eco-track i { display: block; height: 100%; background: #2FA36B; border-radius: 4px; }
+.eco-bar .mono { text-align: right; }
+.eco-good { color: #1F7A4D; font-weight: 600; }
