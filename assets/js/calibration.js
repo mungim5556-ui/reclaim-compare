@@ -1,4 +1,4 @@
-import { equipmentMode, schedule, SITES } from "./scenario.js?v=eco-20261203";
+import { equipmentMode, schedule, SITES } from "./scenario.js?v=insight-20261203";
 
 export const VALIDATION_SCHEMA = "reclaim-validation/1";
 export const MIN_CASES = 5;

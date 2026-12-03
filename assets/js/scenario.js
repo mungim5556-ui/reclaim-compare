@@ -49,9 +49,15 @@ export const STRUCT_METHODS = [
   { key: "topple", label: "전도", detail: "하부 절단 후 넘어뜨려 지상에서 파쇄" },
   { key: "blast", label: "발파", detail: "지지 부재 발파 후 자중 붕괴" },
 ];
+export const FLOOR_STRUCT_METHODS = Object.freeze(["crush", "mech", "cut"]);
+const STRUCT_GROUP_BY_KEY = new Map(STRUCT_GROUPS.map(group => [group.key, group]));
 export const structMethodLabel = (key) => STRUCT_METHODS.find(m => m.key === key)?.label ?? key;
 // 대지가 협소·진입 제한이면 전도·발파는 적용하지 않는다
-export const structMethodAllowed = (q, key) => !((key === "topple" || key === "blast") && (q.site === "tight" || q.site === "restricted"));
+// 전도는 저층(기본 5층 이하), 발파는 중고층(기본 6층 이상)에서만 쓴다 (시연용 가정, 단가 탭의 sm_topple_max_floors)
+export const TOPPLE_MAX_FLOORS = 5, BLAST_MIN_FLOORS = 6;
+export const structMethodAllowed = (q, key, p) => !((key === "topple" || key === "blast") && (q.site === "tight" || q.site === "restricted"))
+  && !(key === "topple" && Number(q.floors) > (p?.sm_topple_max_floors ?? TOPPLE_MAX_FLOORS))
+  && !(key === "blast" && Number(q.floors) < (p?.sm_blast_min_floors ?? BLAST_MIN_FLOORS));
 export const structureShares = (q) => q.structureShares ?? Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, g.share]));
 
 export const FULL_PLAN = Object.freeze(Object.fromEntries(PLAN_GROUPS.map(({ key }) => [key, true])));
@@ -496,15 +502,27 @@ export function costScenario(q, p, mode) {
 
   // 구조 부재 해체 공법 (압쇄 대비 조정)
   const structure = { tons: {}, dPure: 0, days: 0, cost: 0 };
-  if (plan.structure) {
-    const concT = Math.max(0, t.concrete - quoted), shares = structureShares(q);
+  // 층별 IFC 물량의 비중에는 배분 대상이 아닌 구조체 물량도 포함한다.
+  // 층별 계획을 명시한 경우에만 기존 부재 그룹 비중을 층별 비중으로 대체한다.
+  const floorSegments = plan.structureBySegment && q.structureSegments?.length ? q.structureSegments : null;
+  let methodCarbon = 0;
+  if (plan.structure || floorSegments) {
+    const concT = Math.max(0, t.concrete - quoted);
+    const shares = floorSegments ? null : structureShares(q);
     const pureRoom = 1 - grades[2].share;
     const usedFixed = new Set();
-    for (const g of STRUCT_GROUPS) {
-      const m = plan.structure[g.key] ?? "crush";
+    for (const segment of floorSegments ?? STRUCT_GROUPS) {
+      const group = floorSegments ? STRUCT_GROUP_BY_KEY.get(segment.group) : segment;
+      if (!group) continue;
+      const override = floorSegments ? plan.structureBySegment[segment.key] : undefined;
+      const m = FLOOR_STRUCT_METHODS.includes(override) ? override : plan.structure?.[group.key] ?? "crush";
       if (m === "crush") continue;
-      const T = concT * (shares[g.key] ?? 0), label = `${g.label} ${structMethodLabel(m)}`;
-      structure.tons[g.key] = T;
+      if (floorSegments && !(Number.isFinite(segment.share) && segment.share > 0)) continue;
+      const share = floorSegments ? segment.share : shares[group.key] ?? 0;
+      const T = concT * share;
+      const label = `${segment.label ?? group.label} ${structMethodLabel(m)}`;
+      structure.tons[group.key] = (structure.tons[group.key] ?? 0) + T;
+      methodCarbon += T * (p[`co2_sm_${m}_kgpt`] ?? 0) / 1000;
       const dc = p[`sm_${m}_dcost`] ?? 0;
       equipment += dc >= 0 ? add("장비비", `${label} (압쇄 대비 추가 작업비)`, T, "t", dc)
         : add("장비비", `${label} (압쇄 대비 절감)`, T, "t", -dc, -1);
@@ -547,7 +565,7 @@ export function costScenario(q, p, mode) {
   // 탄소 (tCO2e, 시연용 추정): 장비 연료 + 구조체 공법 차이 + 혼합잔재 처리 − 재활용으로 피한 1차 생산
   const k = (key, fallback = 0) => p[key] ?? fallback;
   const ops = excavatorHours * k("co2_excavator_lph") * k("co2_diesel_kg_per_l") / 1000;
-  const method = STRUCT_GROUPS.reduce((sum, g) => sum + (structure.tons[g.key] ?? 0) * k(`co2_sm_${plan.structure?.[g.key]}_kgpt`) / 1000, 0);
+  const method = methodCarbon;
   const residue = (mix?.tons ?? 0) * k("co2_mixed_residue");
   const credit = {
     steel: sold.metal * k("co2_scrap_steel"),
@@ -843,7 +861,7 @@ export function planOptions(q, p, objective = "balance") {
     metal: t.metal > 0 || (t.aluminum || 0) > 0,
   };
   const keys = PLAN_GROUPS.map(({ key }) => key).filter(key => available[key]);
-  const methods = STRUCT_METHODS.map(m => m.key).filter(key => structMethodAllowed(q, key));
+  const methods = STRUCT_METHODS.map(m => m.key).filter(key => structMethodAllowed(q, key, p));
   const structCombos = (t.concrete || 0) > 0
     ? STRUCT_GROUPS.reduce((acc, g) => acc.flatMap(c => methods.map(m => ({ ...c, [g.key]: m }))), [{}])
     : [Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, "crush"]))];

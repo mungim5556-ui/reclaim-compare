@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compare, costScenario, paramValues, quantitiesFromArea, planOptions, planLabel, FULL_PLAN, NO_PLAN, PLAN_GROUPS, PRESS_FINISH_BASELINE } from "../assets/js/scenario.js";
+import { compare, costScenario, paramValues, quantitiesFromArea, planOptions, planLabel, streamTons, FULL_PLAN, NO_PLAN, PLAN_GROUPS, PRESS_FINISH_BASELINE } from "../assets/js/scenario.js";
 import { ifcServiceInventory } from "../assets/js/service-salvage.js";
 
 const rates = JSON.parse(readFileSync(new URL("../assets/data/rates.json", import.meta.url)));
@@ -72,4 +72,37 @@ test("조합: 추천 조합을 q.plan에 넣으면 compare가 그 조합과 압�
   assert.ok(Math.abs(cmp.delta - best.delta) < 1e-6);
   assert.equal(planLabel(NO_PLAN), "일괄 압쇄");
   assert.equal(PLAN_GROUPS.length, 3);
+});
+
+test("층별 공법: 선택한 층의 물량만 조정하고 같은 공법의 고정비와 준비 기간을 한 번 적용한다", () => {
+  const q = job();
+  const structure = { wall: "mech", slab: "crush", frame: "crush" };
+  const structureSegments = [
+    { key: "wall:1", group: "wall", share: 0.2 },
+    { key: "wall:2", group: "wall", share: 0.3 },
+    { key: "wall:3", group: "wall", share: 0.1 },
+    { key: "other", group: null, share: 0.4 },
+  ];
+  const legacyPlan = { ...NO_PLAN, structure };
+  assert.deepEqual(
+    costScenario({ ...q, structureSegments, plan: legacyPlan }, p, "selective"),
+    costScenario({ ...q, plan: legacyPlan }, p, "selective"),
+  );
+  const rates = { ...p, sm_cut_fixed: 1_000_000, sm_cut_fixed_days: 4 };
+  const concreteTons = streamTons(q, rates).t.concrete;
+  const calculate = structureBySegment =>
+    costScenario({ ...q, structureSegments, plan: { ...legacyPlan, structureBySegment } }, rates, "selective");
+  const mixed = calculate({ "wall:1": "cut", "wall:2": "cut", "wall:3": "crush" });
+  const cutTons = concreteTons * 0.5;
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7);
+  near(mixed.structure.tons.wall, cutTons);
+  near(mixed.structure.cost, cutTons * rates.sm_cut_dcost);
+  near(mixed.structure.days, (cutTons / 1000) * rates.sm_cut_ddays + rates.sm_cut_fixed_days);
+  near(mixed.carbon.method, cutTons * rates.co2_sm_cut_kgpt / 1000);
+  const preparation = mixed.rows.filter(row => row.item.startsWith("절단 준비"));
+  assert.equal(preparation.length, 1);
+  assert.equal(preparation[0].amount, rates.sm_cut_fixed);
+  const fallback = calculate({ "wall:1": "cut", "wall:2": "cut" });
+  near(fallback.structure.tons.wall, concreteTons * 0.6);
+  near(fallback.carbon.method, mixed.carbon.method + concreteTons * 0.1 * rates.co2_sm_mech_kgpt / 1000);
 });

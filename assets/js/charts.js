@@ -100,9 +100,11 @@ export function histChart(bins) {
 
 // 부재별 처리 방식 조합: 가로 = 일괄 압쇄 대비 순비용 차이, 세로 = 고품질 재활용 회수율.
 // 파레토 조합은 선으로 잇고, 추천 조합(가장 이득)은 크게, 일괄 압쇄는 삼각형 기준점으로 그린다.
-export function planScatter(all, best) {
-  const W = 760, L = 70, R = 24, T = 18, B = 46, H = 330;
+export function planScatter(all, best, manual) {
+  const W = 760, L = 70, R = 24, T = 24, B = 46, H = 272;
   const xs = all.map(o => o.delta), ys = all.map(o => o.rate * 100);
+  if (manual) { xs.push(manual.delta); ys.push(manual.rate * 100); }
+  const baseline = all.find(o => o.baseline);
   const pad = (lo, hi, f) => { const span = hi - lo || Math.abs(hi) || 1; return [lo - span * f, hi + span * f]; };
   const [x0, x1] = pad(Math.min(0, ...xs), Math.max(0, ...xs), 0.08);
   const [y0, y1] = pad(Math.min(...ys), Math.max(...ys), 0.15);
@@ -114,19 +116,29 @@ export function planScatter(all, best) {
     out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="c-grid"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" class="c-note">${num(v, 1)}%</text>`;
   }
   out += `<line x1="${X(0)}" x2="${X(0)}" y1="${T}" y2="${H - B}" class="c-zero"/>`;
-  out += `<text x="${X(0)}" y="${H - B + 16}" text-anchor="middle" class="c-note">압쇄와 같은 비용</text>`;
-  out += `<text x="${L}" y="${H - 6}" class="c-note">← 압쇄보다 저렴</text><text x="${W - R}" y="${H - 6}" text-anchor="end" class="c-note">압쇄보다 비쌈 →</text>`;
+  for (let i = 0; i <= 4; i++) {
+    const v = x0 + (x1 - x0) * i / 4;
+    const cost = v + (baseline?.total ?? 0);
+    out += `<text x="${X(v)}" y="${H - B + 16}" text-anchor="middle" class="c-note">${mil(cost)}</text>`;
+  }
+  out += `<text x="${W - R}" y="${H - 6}" text-anchor="end" class="c-note">${baseline ? "순비용 (백만원)" : "일괄 압쇄 대비 순비용 차이 (백만원)"}</text>`;
   const front = all.filter(o => o.pareto).sort((a, b) => a.delta - b.delta);
   if (front.length > 1) out += `<polyline points="${front.map(o => `${X(o.delta)},${Y(o.rate * 100)}`).join(" ")}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/>`;
+  const tooltip = (o, label = o.label) => esc(`${label} · 압쇄 대비 ${formatCostDifference(o.delta, true)} · 회수율 ${num(o.rate * 100, 1)}% · 공기 ${num(o.days, 1)}일`);
   for (const o of all) {
-    const tip = esc(`${o.label} · 압쇄 대비 ${formatCostDifference(o.delta, true)} · 회수율 ${num(o.rate * 100, 1)}% · 공기 ${num(o.days, 1)}일`);
-    const cx = X(o.delta), cy = Y(o.rate * 100);
-    if (o.baseline) out += `<path d="M${cx},${cy - 9} L${cx + 8},${cy + 6} L${cx - 8},${cy + 6} Z" fill="var(--s2)" data-tip="${tip}"/>`;
-    else if (o === best) out += `<circle cx="${cx}" cy="${cy}" r="10" fill="var(--s3)" stroke="var(--surface)" stroke-width="2" data-tip="${tip}"/>`;
-    else out += `<circle cx="${cx}" cy="${cy}" r="6" fill="${o.pareto ? "var(--s1)" : "var(--gray-400)"}" stroke="var(--surface)" stroke-width="2" data-tip="${tip}"/>`;
+    if (o === best || o === baseline) continue;
+    out += `<circle cx="${X(o.delta)}" cy="${Y(o.rate * 100)}" r="${o.pareto ? 3 : 2}" fill="${o.pareto ? "var(--s1)" : "var(--gray-400)"}" opacity="${o.pareto ? 1 : .65}" data-tip="${tooltip(o)}"/>`;
   }
+  if (baseline) {
+    const cx = X(0), cy = Y(baseline.rate * 100);
+    out += `<path d="M${cx},${cy - 7} L${cx + 7},${cy + 6} L${cx - 7},${cy + 6} Z" fill="var(--text)" stroke="var(--surface)" stroke-width="1" data-tip="${tooltip(baseline, "일괄 압쇄")}"/>`;
+  }
+  const manualColor = "#c24b16";
+  if (manual) out += `<circle cx="${X(manual.delta)}" cy="${Y(manual.rate * 100)}" r="8" fill="none" stroke="${manualColor}" stroke-width="2.2" data-tip="${tooltip(manual, "내 선택")}"/>`;
+  out += `<circle cx="${X(best.delta)}" cy="${Y(best.rate * 100)}" r="5" fill="var(--s3)" stroke="var(--surface)" stroke-width="1.5" data-tip="${tooltip(best, "추천 조합")}"/>`;
   out += `<text x="${X(best.delta)}" y="${Y(best.rate * 100) - 16}" text-anchor="middle" class="c-label">추천</text>`;
   out += `<text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" class="c-note">고품질 재활용 회수율</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="부재별 처리 방식 조합의 순비용 차이와 회수율 산점도">${out}</svg>`
-    + legend([["추천 조합", "var(--s3)"], ["파레토 조합", "var(--s1)"], ["밀리는 조합", "var(--gray-400)"], ["일괄 압쇄 (기준선)", "var(--s2)"]]);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="부재별 처리 방식 조합의 순비용과 회수율 산점도">${out}</svg>`
+    + legend([["추천 조합", "var(--s3)"], ...(manual ? [["내 선택", manualColor]] : []),
+      ["파레토 조합", "var(--s1)"], ["기타 조합", "var(--gray-400)"], ["일괄 압쇄", "var(--text)"]]);
 }

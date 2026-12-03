@@ -647,6 +647,7 @@ export async function parseIfc(buffer) {
         basementCap: floor === groundFloor && (category === "slab" || category === "roof"),
         roofLevel: storey?.roof ?? false,
         floor: category === "footing" ? 0 : floor || 1,
+        storeyIndex: floor,
         ...(({ volume, source, diff }) => ({ volume, volumeSource: source, meshVolume: a.volume, volumeDiff: diff }))(pickVolume(a.volume, volumes.get(id)?.m3)),
         weightTons: weights.get(id)?.tons,
         area: openingArea(w, h, a.surface), floorFootprint: a.floorFootprint > 0 ? a.floorFootprint : undefined,
@@ -683,7 +684,7 @@ export async function parseIfc(buffer) {
     };
     const groundY = groundLevelY(api, model, W, storeys, unitDefaults.length);
     const aboveHeight_m = ifcAboveGroundHeight(groundY, elements, storeys, heightFloorOf, topById);
-    return { meshes, elements, services, size, floors, ...scopeGeometry(elements, size, storeys), ...buildingUse, lengthScale: scale, gross: grossArea(elements, size, floors),
+    return { meshes, elements, services, size, floors, storeys, ...scopeGeometry(elements, size, storeys), ...buildingUse, lengthScale: scale, gross: grossArea(elements, size, floors),
       aboveHeight_m, aboveHeightBasis: aboveHeight_m == null ? null : "ifc-geometry",
       volumeCheck: volumeCheck(elements) };
   } finally {
