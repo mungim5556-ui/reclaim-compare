@@ -52,6 +52,23 @@ export const STRUCT_METHODS = [
 export const FLOOR_STRUCT_METHODS = Object.freeze(["crush", "mech", "cut"]);
 const STRUCT_GROUP_BY_KEY = new Map(STRUCT_GROUPS.map(group => [group.key, group]));
 export const structMethodLabel = (key) => STRUCT_METHODS.find(m => m.key === key)?.label ?? key;
+// 압쇄 대비 구조체 공법 작업비 (원/t). 철근콘크리트 2.4t/㎥.
+//  기계·특수: 브레이커 표준시장단가(두께별) − 압쇄 표준시장단가. '선별 범위 맞춤'이면 브레이커 단가에 든 분리선별을 뺀다.
+//  절단: 와이어쏘 ㎡ 단가 × 톤당 절단면적 + 크레인 임대료 ÷ 하루 인양 물량 − 압쇄 단가.
+export const RC_T_PER_M3 = 2.4;
+export const SORT_SCOPES = { matched: "선별 범위 맞춤", raw: "단가 그대로" };
+export function structMethodDcost(p, method, groupKey, q) {
+  const crush = (p?.crush_ssp_per_m3 ?? 0) / RC_T_PER_M3;
+  if (method === "mech" && p?.breaker_thin_per_m3 != null) {
+    const breaker = (groupKey === "frame" ? p.breaker_thick_per_m3 ?? p.breaker_thin_per_m3 : p.breaker_thin_per_m3) / RC_T_PER_M3;
+    const sort = q?.sortScope === "raw" ? 0 : (p.ssp_sort_per_m3 ?? 0) / RC_T_PER_M3;
+    return breaker - sort - crush;
+  }
+  if (method === "cut" && p?.wire_saw_per_m2 != null) {
+    return p.wire_saw_per_m2 * (p.cut_m2_per_t ?? 0) + (p.crane_per_day ?? 0) / Math.max(1, p.cut_lift_t_per_day ?? 100) - crush;
+  }
+  return p?.[`sm_${method}_dcost`] ?? 0;
+}
 // 대지가 협소·진입 제한이면 전도·발파는 적용하지 않는다
 // 전도는 저층(기본 5층 이하), 발파는 중고층(기본 6층 이상)에서만 쓴다 (시연용 가정, 단가 탭의 sm_topple_max_floors)
 export const TOPPLE_MAX_FLOORS = 5, BLAST_MIN_FLOORS = 6;
@@ -337,7 +354,15 @@ export function costScenario(q, p, mode) {
     equipment += add("장비비", "구조체 기본 장비 패키지 (굴착기·크레인 견적)", 1, "식", workInput.equipmentQuote);
   } else {
     for (const segment of segments) {
-      equipment += add("장비비", segment.label, segment.days * p.hours_per_day, "h", segment.price ?? p.excavator_per_h);
+      // 기본 산정(견적·가동시간 입력 없음)이면 압쇄 표준시장단가 × 해체 부피. 가동시간은 공기 계산에만 쓴다.
+      const volume = segment.days * segment.production;
+      if (estimateExcavator && p.crush_ssp_per_m3 > 0 && Number.isFinite(volume) && segment.production > 0) {
+        // 표준시장단가는 대형 장비(양호) 기준. 소형·탑재 장비 구간은 해체량 비율만큼 할증한다.
+        const factor = Math.max(1, (p.crush_m3_per_day ?? segment.production) / segment.production);
+        equipment += add("장비비", `${segment.label} · 압쇄 표준시장단가${factor > 1 ? ` ×${factor.toFixed(2)}` : ""}`, volume, "㎥", p.crush_ssp_per_m3 * factor);
+      } else {
+        equipment += add("장비비", segment.label, segment.days * p.hours_per_day, "h", segment.price ?? p.excavator_per_h);
+      }
     }
   }
   if (workInput.equipmentQuote == null && equipmentMode(q) === "mounted") {
@@ -531,7 +556,7 @@ export function costScenario(q, p, mode) {
       const label = `${segment.label ?? group.label} ${structMethodLabel(m)}`;
       structure.tons[group.key] = (structure.tons[group.key] ?? 0) + T;
       methodCarbon += T * (p[`co2_sm_${m}_kgpt`] ?? 0) / 1000;
-      const dc = p[`sm_${m}_dcost`] ?? 0;
+      const dc = structMethodDcost(p, m, group.key, q);
       equipment += dc >= 0 ? add("장비비", `${label} (압쇄 대비 추가 작업비)`, T, "t", dc)
         : add("장비비", `${label} (압쇄 대비 절감)`, T, "t", -dc, -1);
       structure.cost += dc * T;

@@ -218,15 +218,16 @@ test("비주거 RC 면적 모드: 1,000㎡의 폐금속 추정량은 73t", () =>
 
 test("대지 협소·진입 제한: 소형 장비로 장비 시간이 늘고 크레인이 붙으며 구조체 공기가 길어진다", () => {
   const base = { ...q, floors: 5 };
-  const hours = (s) => s.rows.filter((r) => r.group === "장비비" && r.unit === "h").reduce((a, r) => a + r.qty, 0);
+  const hours = (s) => s.excavatorHours;
   const n = costScenario({ ...base, site: "normal" }, p, "crush");
   // 소형 지상 장비: 전체 부피를 소형 장비 해체량으로
   const small = costScenario({ ...base, equipment: "small" }, p, "crush");
   assert.ok(Math.abs(hours(small) / hours(n) - p.crush_m3_per_day / p.crush_m3_per_day_small) < 1e-9);
   for (const site of ["tight", "restricted"]) {
     const t = costScenario({ ...base, site }, p, "crush");
-    for (const r of t.rows.filter((r) => r.unit === "h")) assert.equal(r.price, p.excavator_per_h);
-    assert.ok(Math.abs(t.excavatorHours - hours(t)) < 1e-9);
+    // 장비비는 압쇄 표준시장단가 × 부피, 소형 장비 구간은 해체량 비율만큼 할증
+    for (const r of t.rows.filter((r) => r.unit === "㎥")) assert.ok(r.price >= p.crush_ssp_per_m3);
+    assert.ok(t.rows.some((r) => r.unit === "㎥" && Math.abs(r.price - p.crush_ssp_per_m3 * p.crush_m3_per_day / p.crush_m3_per_day_small) < 1e-6));
     // 탑재: 위층은 소형 장비, 지상 장비가 닿는 하부 층은 대형 장비
     const share = p.mounted_ground_floors / base.floors, V = base.concrete_m3;
     const expected = (V * (1 - share) / p.crush_m3_per_day_small + V * share / p.crush_m3_per_day) * p.hours_per_day;

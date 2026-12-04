@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compare, costScenario, paramValues, quantitiesFromArea, planOptions, planLabel, streamTons, FULL_PLAN, NO_PLAN, PLAN_GROUPS, PRESS_FINISH_BASELINE } from "../assets/js/scenario.js";
+import { compare, costScenario, structMethodDcost, paramValues, quantitiesFromArea, planOptions, planLabel, streamTons, FULL_PLAN, NO_PLAN, PLAN_GROUPS, PRESS_FINISH_BASELINE } from "../assets/js/scenario.js";
 import { ifcServiceInventory } from "../assets/js/service-salvage.js";
 
 const rates = JSON.parse(readFileSync(new URL("../assets/data/rates.json", import.meta.url)));
@@ -96,7 +96,7 @@ test("층별 공법: 선택한 층의 물량만 조정하고 같은 공법의 �
   const cutTons = concreteTons * 0.5;
   const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7);
   near(mixed.structure.tons.wall, cutTons);
-  near(mixed.structure.cost, cutTons * rates.sm_cut_dcost);
+  near(mixed.structure.cost, cutTons * structMethodDcost(rates, "cut", "wall", q));
   near(mixed.structure.days, (cutTons / 1000) * rates.sm_cut_ddays + rates.sm_cut_fixed_days);
   near(mixed.carbon.method, cutTons * rates.co2_sm_cut_kgpt / 1000);
   const preparation = mixed.rows.filter(row => row.item.startsWith("절단 준비"));
