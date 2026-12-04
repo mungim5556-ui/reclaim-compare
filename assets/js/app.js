@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=blast-20261205";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=blastsite-20261205";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=service-recovery-20261123";
 import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=insight-20261203";
 import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=insight2-20261204";
@@ -18,7 +18,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=blast-20261205"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=blastsite-20261205"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
@@ -72,14 +72,14 @@ const workFields = concreteCutModes.flatMap(([, , suffix]) => Object.keys(workSc
 const caseFields = ["scopeConfirmed", "basementCapOwner", "includeFoundation", "asbestosStatus", ...workFields, ...cutProjectFields, "selectiveEquipmentQuote", "selectiveEquipmentHours", "height", "equipment", "scope", "structure", "scaffold", "equipmentCrewPeriod", "craneDays", "parallelGain", "overlap", "mixedMineral", "mixedCombustible",
   "cleanCrush", "cleanSel", "cleanPrice", "transportCrush", "transportSel", "cableCrush", "cableSel", "cablePrice", "cableCommon", "copperPipeSold", "pipeInstalled", "cableInstalled", "officeMaterials", "estimateServiceArea", ...frameFields, ...disposalFields, "glassPdPerM2", "mountedBucket", "mountedLarge", "carpenterShare", "boardM2", "tileM2", "pvcM2", "alM2", "generalFinishPd", "panelTons", "groundFloors", "mountedProduction", "smallHours", "largeHours", "smallPrice", "largePrice", "concurrentHours", "cutSel", "cutCrush", "cutCommon", "steelTons", ...concreteCutFields, "openSteelCrushQuote", "openSteelSelectiveQuote", "openSteelCrushDays", "openSteelSelectiveDays"];
 const defaultSiteInputs = { equipment: "auto", scope: "unknown", structure: "rc", scaffold: "yes", site: "normal", equipmentCrewPeriod: "structure" };
-const settings = ["area", "floors", "usage", "site", "labor", "sortScope", ...caseFields];
+const settings = ["area", "floors", "usage", "site", "labor", "sortScope", "blastAllowed", ...caseFields];
 const projectFields = [...settings, "areaConfirmed", "areaBasis", "overrides", "supplement", "seed", "caseId", "useCalibration", "calibrationType"];
 const state = {
   tab: "model", objective: "balance", source: null, fileName: "", model: null, elements: [], overrides: {},
   manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "balance",
   area: saved.area || 2400, floors: saved.floors || 5, usage: saved.usage || "공동주택", supplement: false,
   site: saved.site in SITES ? saved.site : "normal", labor: saved.labor in LABOR_METHODS ? saved.labor : "paper",
-  sortScope: saved.sortScope in SORT_SCOPES ? saved.sortScope : "matched",
+  sortScope: saved.sortScope in SORT_SCOPES ? saved.sortScope : "matched", blastAllowed: saved.blastAllowed === true,
   equipment: "auto", scope: "unknown", structure: "rc", scaffold: "yes", equipmentCrewPeriod: "structure",
   ...Object.fromEntries(caseFields.filter(key => saved[key] != null && !workFields.includes(key) && !cutProjectFields.includes(key) && !["scopeConfirmed","basementCapOwner","includeFoundation","asbestosStatus"].includes(key)).map(key => [key, saved[key]])),
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
@@ -303,7 +303,7 @@ function derive() {
     q.raw = raw;
     q.supplemented = state.supplement && !openSteelFrame;
   } else q = { ...quantitiesFromArea(state.area, state.usage, rates), added: {} };
-  Object.assign(q, projectInputs(), { fixedComparison: true, officeRecovery: officeRecoveryEnabled(), sortScope: state.sortScope });
+  Object.assign(q, projectInputs(), { fixedComparison: true, officeRecovery: officeRecoveryEnabled(), sortScope: state.sortScope, blastAllowed: state.blastAllowed === true });
   if (state.model?.basementCapCount > 0) q.basementCapOwner = basementCapOwner;
   q.serviceInventory = ifcServiceInventory(scopedServices);
   const planBuilding = state.reference?.plan?.building;
@@ -718,6 +718,7 @@ function modelTab(d) {
         <div class="field"><label>지상 층수 (공기 계산용)</label><input class="input" type="number" min="0" step="1" data-set="floors" value="${state.floors}"></div>
         <div class="field"><label>용도·구조 (원단위 기준)</label><select class="select" data-set="usage">${Object.keys(rates.wasteUnits).map((u) => `<option ${u === state.usage ? "selected" : ""}>${u}</option>`).join("")}</select></div>
         <div class="field"><label>대지 조건 (장비 구성)</label><select class="select" data-set="site">${Object.entries(SITES).map(([k, v]) => `<option value="${k}" ${k === state.site ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        <div class="field"><label>발파 해체 검토</label><label class="row"><input type="checkbox" data-set="blastAllowed" ${state.blastAllowed ? "checked" : ""} ${state.site === "tight" || state.site === "restricted" ? "disabled" : ""}> 주변 이격·진동 허용 여건이 확인된 현장</label><span class="caption muted">인접 건물이 가깝거나 유동인구가 많은 도심은 발파를 쓰지 않으므로 기본은 꺼 둡니다.</span></div>
         ${state.source === "ifc" ? `<div class="field"><label>모델에 없는 내장재</label><label class="row"><input type="checkbox" data-set="supplement" ${d?.openSteelFrame ? "disabled" : state.supplement ? "checked" : ""}> ${d?.openSteelFrame ? "개방형 철골 · 보충 생략" : "원단위로 보충한다"}</label></div>` : ""}
       </div>
       <details id="site-details" style="margin-top:14px"><summary>현장 조건·자재 면적 입력</summary>
@@ -1281,6 +1282,7 @@ function methodsTab(d) {
   const rows = options.map(({ key, label }) => {
     const result = variants.get(key);
     const reason = structure && key === "topple" && group.key === "slab" ? "수직부재(벽·기둥)에만 적용"
+      : structure && key === "blast" && q.blastAllowed === false && q.site !== "tight" && q.site !== "restricted" && Number(q.floors) >= (state.p.sm_blast_min_floors ?? 8) ? "주변 여건상 제외 (발파 미허용)"
       : structure && !structMethodAllowed(q, key, state.p) ? (q.site !== "tight" && q.site !== "restricted" ? "층수 조건상 제외" : "대지 조건상 제외") : "해당 물량 없음";
     const checked = key === selectedKey;
     const status = checked ? "selected" : result ? "" : "unavailable";
@@ -1380,7 +1382,9 @@ function recommendationAudit(d) {
   }
   const otherScope = q.sortScope === "raw" ? "matched" : "raw";
   const scopeBest = planOptions({ ...q, sortScope: otherScope }, state.p, state.objective).best;
-  const value = { best, verified, methods, assumed, flips, otherScope, scopeBest };
+  const blastPossible = q.blastAllowed === false && q.site !== "tight" && q.site !== "restricted" && Number(q.floors) >= (state.p.sm_blast_min_floors ?? 8);
+  const blastBest = blastPossible ? planOptions({ ...q, blastAllowed: true }, state.p, state.objective).best : null;
+  const value = { best, verified, methods, assumed, flips, otherScope, scopeBest, blastBest };
   auditCache = { key, value };
   return value;
 }
@@ -1398,8 +1402,9 @@ function auditPanel(d) {
         <span class="muted">${same ? "현재 1위와 같습니다." : a.verified ? `현재 1위보다 ${won(a.verified.delta - a.best.delta)} (압쇄 대비 ${won(a.verified.delta)})` : ""}</span></div>
     </div>
     ${a.flips.length ? `<p class="audit-warn"><b>이 값에 따라 1위가 달라짐</b> — 가정값을 범위 끝으로 옮겼을 때:</p>${flipList}` : a.assumed.length ? `<p class="muted">가정값 ${num(a.assumed.length)}개를 범위 끝으로 옮겨도 1위는 바뀌지 않습니다.</p>` : ""}
+    ${a.blastBest ? `<p class="${a.blastBest.label !== a.best.label ? "audit-warn" : "muted"}">발파가 가능한 현장(주변 이격·진동 허용 확인)이라면 1위: <b>${esc(a.blastBest.label)}</b>${a.blastBest.label === a.best.label ? " (같음)" : ` · 현재 1위보다 ${won(a.blastBest.delta - a.best.delta)}`} <span class="muted">— 건물·부재 화면의 '발파 해체 검토'를 켜면 반영됩니다.</span></p>` : ""}
     <p class="${a.scopeBest.label !== a.best.label ? "audit-warn" : "muted"}">선별 범위를 '${esc(SORT_SCOPES[a.otherScope])}'${(SORT_SCOPES[a.otherScope].charCodeAt(SORT_SCOPES[a.otherScope].length - 1) - 0xAC00) % 28 ? "으로" : "로"} 두면 1위: <b>${esc(a.scopeBest.label)}</b>${a.scopeBest.label === a.best.label ? " (같음)" : ""}</p>
-    <p class="caption muted">선별 범위 맞춤 = 브레이커 표준시장단가(철근 분리·선별 포함)에서 그 안의 분리·선별분(2024·2026 단가 차이로 추정 ${num(state.p.breaker_sort_part_per_m3 ?? 0)}원/㎥)을 빼고 압쇄(선별 미포함)와 비교. 단가 그대로 = 두 표준시장단가를 그대로 비교. 브레이커는 토목 참고단가이고, 벽체·슬래브는 두께 30cm 미만, 기둥·보는 30cm 이상 단가를 씁니다. 절단은 와이어쏘 2023년 설계단가 사례에 톤당 절단면적(가정)과 크레인 공개요금을 곱해 계산합니다. 적용 조건: 전도는 벽·기둥 같은 수직부재에만, 발파는 8층 이상에서 구조체 전체에 함께 적용합니다.</p>
+    <p class="caption muted">선별 범위 맞춤 = 브레이커 표준시장단가(철근 분리·선별 포함)에서 그 안의 분리·선별분(2024·2026 단가 차이로 추정 ${num(state.p.breaker_sort_part_per_m3 ?? 0)}원/㎥)을 빼고 압쇄(선별 미포함)와 비교. 단가 그대로 = 두 표준시장단가를 그대로 비교. 브레이커는 토목 참고단가이고, 벽체·슬래브는 두께 30cm 미만, 기둥·보는 30cm 이상 단가를 씁니다. 절단은 와이어쏘 2023년 설계단가 사례에 톤당 절단면적(가정)과 크레인 공개요금을 곱해 계산합니다. 적용 조건: 전도는 벽·기둥 같은 수직부재에만, 발파는 8층 이상이면서 주변 이격·진동 여건이 확인된 현장(사용자 선택)에서 구조체 전체에 함께 적용합니다. 협소·진입 제한 대지에서는 전도·발파를 쓰지 않습니다.</p>
   </section>`;
 }
 
@@ -2782,6 +2787,7 @@ document.addEventListener("change", async (e) => {
   }
   else if (t.dataset.set === "asbestosStatus") state.asbestosStatus = t.value;
   else if (t.dataset.set === "supplement") state.supplement = t.checked;
+  else if (t.dataset.set === "blastAllowed") state.blastAllowed = t.checked;
   else if (t.dataset.set === "caseId") state.caseId = t.value;
   else if (t.dataset.set === "calibrationType") state.calibrationType = t.value;
   else if (t.dataset.set === "scope" && state.model) {

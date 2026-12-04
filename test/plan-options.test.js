@@ -131,3 +131,9 @@ test("발파 작업비: 5·10·15층 비교 공사비 차이를 층수로 보간
   assert.ok(Math.abs(at(8) - (p.sm_blast_d5 + (p.sm_blast_d10 - p.sm_blast_d5) * 0.6)) < 1e-9);
   assert.equal(p.sm_blast_fixed, 0);
 });
+
+test("발파는 주변 여건이 허용된 현장에서만 조합에 넣는다", () => {
+  const q = { ...job(), floors: 12 };
+  assert.ok(!planOptions({ ...q, blastAllowed: false }, p, "cost").methods.includes("blast"));
+  assert.ok(planOptions({ ...q, blastAllowed: true }, p, "cost").methods.includes("blast"));
+});

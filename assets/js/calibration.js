@@ -1,4 +1,4 @@
-import { equipmentMode, schedule, SITES } from "./scenario.js?v=blast-20261205";
+import { equipmentMode, schedule, SITES } from "./scenario.js?v=blastsite-20261205";
 
 export const VALIDATION_SCHEMA = "reclaim-validation/1";
 export const MIN_CASES = 5;

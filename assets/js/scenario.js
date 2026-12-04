@@ -90,7 +90,9 @@ const structComboRealistic = combo => {
 };
 export const structMethodAllowed = (q, key, p) => !((key === "topple" || key === "blast") && (q.site === "tight" || q.site === "restricted"))
   && !(key === "topple" && Number(q.floors) > (p?.sm_topple_max_floors ?? TOPPLE_MAX_FLOORS))
-  && !(key === "blast" && Number(q.floors) < (p?.sm_blast_min_floors ?? BLAST_MIN_FLOORS));
+  && !(key === "blast" && Number(q.floors) < (p?.sm_blast_min_floors ?? BLAST_MIN_FLOORS))
+  // 발파는 주변 이격·진동 허용 여건이 확인된 현장에서만 쓴다 (사이트에서는 사용자가 허용해야 함)
+  && !(key === "blast" && q.blastAllowed === false);
 export const structureShares = (q) => q.structureShares ?? Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, g.share]));
 
 export const FULL_PLAN = Object.freeze(Object.fromEntries(PLAN_GROUPS.map(({ key }) => [key, true])));
