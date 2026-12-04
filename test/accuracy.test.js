@@ -248,10 +248,14 @@ test("별도 반출 비용 미입력과 무상 처리를 구분한다", () => {
 test("공법별 운반 견적은 각 순비용에 한 번만 반영하고 0원과 미입력을 구분한다", () => {
   const q = { area_m2: 100, t: { concrete: 10 } };
   const base = compare(q, p);
+  // 견적이 없으면 처리비를 내고 반출하는 톤수 × (상차 + 운반) 계약단가를 양쪽에 적용한다.
+  near(base.crush.transport, base.crush.haulTons * (p.load_per_t + p.haul_per_t));
+  near(base.selective.transport, base.selective.haulTons * (p.load_per_t + p.haul_per_t));
+  assert.ok(base.crush.haulTons > 0);
   const quoted = compare({ ...q, transportCrush: 1200000, transportSel: 800000 }, p);
-  near(quoted.crush.total - base.crush.total, 1200000);
-  near(quoted.selective.total - base.selective.total, 800000);
-  near(quoted.delta - base.delta, -400000);
+  near(quoted.crush.total - base.crush.total, 1200000 - base.crush.transport);
+  near(quoted.selective.total - base.selective.total, 800000 - base.selective.transport);
+  near(quoted.delta - base.delta, -400000 - (base.selective.transport - base.crush.transport));
   assert.equal(base.crush.transportQuote, undefined);
   const partial = compare({ ...q, transportCrush: 1200000 }, p);
   assert.equal(partial.crush.transportQuote, 1200000);
@@ -259,7 +263,7 @@ test("공법별 운반 견적은 각 순비용에 한 번만 반영하고 0원�
   near(partial.delta, base.delta);
   const free = compare({ ...q, transportCrush: 0, transportSel: 800000 }, p);
   assert.equal(free.partialTransport, false);
-  near(free.delta, base.delta + 800000);
+  near(free.delta, base.delta + 800000 - (base.selective.transport - base.crush.transport));
   assert.equal(quoted.crush.rows.find(row => row.item === "가설 설치 비계공").price, 284440);
 });
 

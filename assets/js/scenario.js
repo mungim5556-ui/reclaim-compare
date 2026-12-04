@@ -498,7 +498,15 @@ export function costScenario(q, p, mode) {
   }
 
   const transportQuote = anyGroup ? q.transportSel : q.transportCrush;
-  const transport = q.transportCrush == null || q.transportSel == null ? 0 : add("운반비", "현장 수집·운반", 1, "식", transportQuote);
+  // 두 공법 견적이 모두 있으면 견적을, 아니면 처리장으로 나가는 톤수 × (상차 + 운반) 계약단가를 양쪽에 같이 적용한다.
+  // 처리비를 내고 반출하는 물량만 센다 (매각·무상 인수는 인수자가 가져감).
+  const haulTons = rows.filter(row => row.group === "처리비" && row.price > 0)
+    .reduce((sum, row) => sum + (row.unit === "t" ? row.qty : row.unit === "kg" ? row.qty / 1000 : 0), 0)
+    + unpricedDisposal.reduce((sum, row) => sum + (row.tons ?? 0), 0);
+  const haulRate = (p.load_per_t ?? 0) + (p.haul_per_t ?? 0);
+  const transport = q.transportCrush == null || q.transportSel == null
+    ? (haulRate > 0 && haulTons > 0 ? add("운반비", "상차·운반 (톤당 계약단가)", haulTons, "t", haulRate) : 0)
+    : add("운반비", "현장 수집·운반", 1, "식", transportQuote);
 
   // 구조 부재 해체 공법 (압쇄 대비 조정)
   const structure = { tons: {}, dPure: 0, days: 0, cost: 0 };
@@ -575,7 +583,7 @@ export function costScenario(q, p, mode) {
   };
   const creditTotal = credit.steel + credit.aluminum + credit.copper + credit.concrete;
   const carbon = { ops, method, residue, credit, creditTotal, emitted: ops + method + residue, net: ops + method + residue - creditTotal, residueTons: mix?.tons ?? 0 };
-  return { mode, plan, structure, carbon, recovery, labor, equipment, disposal, transport, transportQuote, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
+  return { mode, plan, structure, carbon, recovery, labor, equipment, disposal, transport, transportQuote, haulTons, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
 }
 
 function finishSeparations(q, t, p, selective) {

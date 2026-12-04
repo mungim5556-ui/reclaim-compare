@@ -82,15 +82,15 @@ test("상시 유도·감시와 굴착기 연동 인원은 투입일수에 맞게
   for (const site of ["normal", "tight", "restricted", undefined]) assert.equal(excavators({ ...wide, site }, p), 1);
 });
 
-test("일당 간접비 70만원과 50~90만원 탐색 범위가 계산에 들어간다", () => {
+test("일당 간접비 70만원과 60~190만원 탐색 범위(천마산 원가계산서 요율)가 계산에 들어간다", () => {
   assert.equal(p.indirect_per_day, 700000);
   assert.equal(rates.params.indirect_per_day.assumed, true);
   const v = vars.find((v) => v.key === "indirect_per_day");
-  assert.deepEqual([v.min, v.max], [500000, 900000]);
+  assert.deepEqual([v.min, v.max], [600000, 1900000]);
   const r = compare(q, p);
   assert.equal(r.selective.indirect, r.selective.days * p.indirect_per_day);
   const [effect] = tornado(q, p, [v]);
-  assert.ok(Math.abs(effect.span - r.deltaDays * 400000) < 1e-6);
+  assert.ok(Math.abs(effect.span - r.deltaDays * 1300000) < 1e-6);
   assert.notEqual(simulate(q, p, [v], { n: 50 }).p10, simulate(q, p, [v], { n: 50 }).p90);
 });
 

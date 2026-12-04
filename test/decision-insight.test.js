@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { paramValues, quantitiesFromArea, planOptions, PRESS_FINISH_BASELINE } from "../assets/js/scenario.js?v=insight-20261203";
+import { paramValues, quantitiesFromArea, planOptions, PRESS_FINISH_BASELINE } from "../assets/js/scenario.js?v=cheonmasan-20261204";
 import { variables } from "../assets/js/sensitivity.js?v=insight-20261203";
 import { ifcServiceInventory } from "../assets/js/service-salvage.js";
 import { abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "../assets/js/decision-insight.js";
