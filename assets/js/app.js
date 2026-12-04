@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=ssp-20261205";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=real-20261205";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=service-recovery-20261123";
 import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=insight-20261203";
 import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=insight2-20261204";
@@ -18,7 +18,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=ssp-20261205"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=real-20261205"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
@@ -1280,7 +1280,8 @@ function methodsTab(d) {
   const baseline = variants.get(baseKey);
   const rows = options.map(({ key, label }) => {
     const result = variants.get(key);
-    const reason = structure && !structMethodAllowed(q, key, state.p) ? (q.site !== "tight" && q.site !== "restricted" ? "층수 조건상 제외" : "대지 조건상 제외") : "해당 물량 없음";
+    const reason = structure && key === "topple" && group.key === "slab" ? "수직부재(벽·기둥)에만 적용"
+      : structure && !structMethodAllowed(q, key, state.p) ? (q.site !== "tight" && q.site !== "restricted" ? "층수 조건상 제외" : "대지 조건상 제외") : "해당 물량 없음";
     const checked = key === selectedKey;
     const status = checked ? "selected" : result ? "" : "unavailable";
     const input = `<input type="radio" name="manual-method" value="${key}" ${checked ? "checked" : ""} ${result ? "" : "disabled"}>`;
@@ -1398,7 +1399,7 @@ function auditPanel(d) {
     </div>
     ${a.flips.length ? `<p class="audit-warn"><b>이 값에 따라 1위가 달라짐</b> — 가정값을 범위 끝으로 옮겼을 때:</p>${flipList}` : a.assumed.length ? `<p class="muted">가정값 ${num(a.assumed.length)}개를 범위 끝으로 옮겨도 1위는 바뀌지 않습니다.</p>` : ""}
     <p class="${a.scopeBest.label !== a.best.label ? "audit-warn" : "muted"}">선별 범위를 '${esc(SORT_SCOPES[a.otherScope])}'${(SORT_SCOPES[a.otherScope].charCodeAt(SORT_SCOPES[a.otherScope].length - 1) - 0xAC00) % 28 ? "으로" : "로"} 두면 1위: <b>${esc(a.scopeBest.label)}</b>${a.scopeBest.label === a.best.label ? " (같음)" : ""}</p>
-    <p class="caption muted">선별 범위 맞춤 = 브레이커 표준시장단가(분리·선별 포함)에서 분리선별 단가를 빼고 압쇄(선별 미포함)와 비교 — 브레이커 비용의 하한 성격입니다. 단가 그대로 = 두 표준시장단가를 그대로 비교. 브레이커는 토목 참고단가이고, 벽체·슬래브는 두께 30cm 미만, 기둥·보는 30cm 이상 단가를 씁니다. 절단은 와이어쏘 2023년 설계단가 사례에 톤당 절단면적(가정)과 크레인 공개요금을 곱해 계산합니다.</p>
+    <p class="caption muted">선별 범위 맞춤 = 브레이커 표준시장단가(철근 분리·선별 포함)에서 그 안의 분리·선별분(2024·2026 단가 차이로 추정 ${num(state.p.breaker_sort_part_per_m3 ?? 0)}원/㎥)을 빼고 압쇄(선별 미포함)와 비교. 단가 그대로 = 두 표준시장단가를 그대로 비교. 브레이커는 토목 참고단가이고, 벽체·슬래브는 두께 30cm 미만, 기둥·보는 30cm 이상 단가를 씁니다. 절단은 와이어쏘 2023년 설계단가 사례에 톤당 절단면적(가정)과 크레인 공개요금을 곱해 계산합니다. 적용 조건: 전도는 벽·기둥 같은 수직부재에만, 발파는 8층 이상에서 구조체 전체에 함께 적용합니다.</p>
   </section>`;
 }
 

@@ -27,7 +27,12 @@ test("조합: 계획을 지정하지 않으면 모든 그룹을 분리한다 (�
 
 test("조합: 비구조 2^n × 구조 공법 m^3 조합을 모두 계산하고 기준에 맞는 조합을 추천한다", () => {
   const result = planOptions(job(), p, "cost");
-  assert.equal(result.all.length, (1 << result.keys.length) * result.methods.length ** 3);
+  // 전도는 슬래브에 쓰지 않고, 발파는 구조체 전체에만 쓴다.
+  const perGroup = g => result.methods.filter(m => !(m === "topple" && g === "slab") && m !== "blast").length;
+  const structCombos = perGroup("wall") * perGroup("slab") * perGroup("frame") + (result.methods.includes("blast") ? 1 : 0);
+  assert.equal(result.all.length, (1 << result.keys.length) * structCombos);
+  assert.ok(result.all.every(o => o.plan.structure.slab !== "topple"));
+  assert.ok(result.all.every(o => { const b = Object.values(o.plan.structure).filter(m => m === "blast").length; return b === 0 || b === 3; }));
   assert.equal(result.options.length, result.all.length - 1);
   assert.equal(result.best.total, Math.min(...result.options.map(option => option.total)));
   const rec = planOptions(job(), p, "recovery");
@@ -105,4 +110,15 @@ test("층별 공법: 선택한 층의 물량만 조정하고 같은 공법의 �
   const fallback = calculate({ "wall:1": "cut", "wall:2": "cut" });
   near(fallback.structure.tons.wall, concreteTons * 0.6);
   near(fallback.carbon.method, mixed.carbon.method + concreteTons * 0.1 * rates.co2_sm_mech_kgpt / 1000);
+});
+
+test("조합: 8층 이상에서만 발파를 쓰고, 발파는 구조체 전체에 함께 적용한다", () => {
+  assert.ok(!planOptions({ ...job(), floors: 7 }, p, "cost").methods.includes("blast"));
+  const high = planOptions({ ...job(), floors: 10 }, p, "cost");
+  assert.ok(high.methods.includes("blast"));
+  const blastPlans = high.all.filter(o => Object.values(o.plan.structure).includes("blast"));
+  assert.ok(blastPlans.length > 0 && blastPlans.every(o => Object.values(o.plan.structure).every(m => m === "blast")));
+  // 한 그룹만 발파한 조합은 수동 선택용으로만 계산하고 추천 후보에는 넣지 않는다.
+  assert.equal(high.structSingle.wall.blast.outsideCandidates, true);
+  assert.ok(!high.options.includes(high.structSingle.wall.blast));
 });

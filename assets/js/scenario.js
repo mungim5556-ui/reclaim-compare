@@ -61,7 +61,8 @@ export function structMethodDcost(p, method, groupKey, q) {
   const crush = (p?.crush_ssp_per_m3 ?? 0) / RC_T_PER_M3;
   if (method === "mech" && p?.breaker_thin_per_m3 != null) {
     const breaker = (groupKey === "frame" ? p.breaker_thick_per_m3 ?? p.breaker_thin_per_m3 : p.breaker_thin_per_m3) / RC_T_PER_M3;
-    const sort = q?.sortScope === "raw" ? 0 : (p.ssp_sort_per_m3 ?? 0) / RC_T_PER_M3;
+    // 선별 범위 맞춤: 브레이커 단가 속 분리·선별분(추정)을 빼서 압쇄(선별 미포함)와 범위를 맞춘다.
+    const sort = q?.sortScope === "raw" ? 0 : (p.breaker_sort_part_per_m3 ?? p.ssp_sort_per_m3 ?? 0) / RC_T_PER_M3;
     return breaker - sort - crush;
   }
   if (method === "cut" && p?.wire_saw_per_m2 != null) {
@@ -71,7 +72,13 @@ export function structMethodDcost(p, method, groupKey, q) {
 }
 // 대지가 협소·진입 제한이면 전도·발파는 적용하지 않는다
 // 전도는 저층(기본 5층 이하), 발파는 중고층(기본 6층 이상)에서만 쓴다 (시연용 가정, 단가 탭의 sm_topple_max_floors)
-export const TOPPLE_MAX_FLOORS = 5, BLAST_MIN_FLOORS = 6;
+export const TOPPLE_MAX_FLOORS = 5, BLAST_MIN_FLOORS = 8;
+// 전도는 벽·기둥 같은 수직부재에만 쓴다 (슬래브 제외). 발파는 구조체 전체에 함께 적용한다.
+export const structMethodFitsGroup = (method, groupKey) => !(method === "topple" && groupKey === "slab");
+const structComboRealistic = combo => {
+  const blast = Object.values(combo).filter(m => m === "blast").length;
+  return blast === 0 || blast === STRUCT_GROUPS.length;
+};
 export const structMethodAllowed = (q, key, p) => !((key === "topple" || key === "blast") && (q.site === "tight" || q.site === "restricted"))
   && !(key === "topple" && Number(q.floors) > (p?.sm_topple_max_floors ?? TOPPLE_MAX_FLOORS))
   && !(key === "blast" && Number(q.floors) < (p?.sm_blast_min_floors ?? BLAST_MIN_FLOORS));
@@ -896,7 +903,8 @@ export function planOptions(q, p, objective = "balance") {
   const keys = PLAN_GROUPS.map(({ key }) => key).filter(key => available[key]);
   const methods = STRUCT_METHODS.map(m => m.key).filter(key => structMethodAllowed(q, key, p));
   const structCombos = (t.concrete || 0) > 0
-    ? STRUCT_GROUPS.reduce((acc, g) => acc.flatMap(c => methods.map(m => ({ ...c, [g.key]: m }))), [{}])
+    ? STRUCT_GROUPS.reduce((acc, g) => acc.flatMap(c => methods.filter(m => structMethodFitsGroup(m, g.key)).map(m => ({ ...c, [g.key]: m }))), [{}])
+      .filter(structComboRealistic)
     : [Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, "crush"]))];
   const base = { ...q, plan: undefined };
   const crush = costScenario(base, p, "crush");
@@ -925,8 +933,14 @@ export function planOptions(q, p, objective = "balance") {
   const isOnly = (option, key) => Object.entries(option.plan).every(([k, v]) => k === "structure"
     ? Object.values(v).every(m => m === "crush") : v === (k === key));
   const single = Object.fromEntries(keys.map(key => [key, options.find(option => isOnly(option, key))]));
-  const structSingle = Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, Object.fromEntries(methods.filter(m => m !== "crush").map(m => [m,
-    options.find(o => PLAN_GROUPS.every(pg => !o.plan[pg.key]) && STRUCT_GROUPS.every(h => o.plan.structure[h.key] === (h.key === g.key ? m : "crush")))]))]));
+  // 한 그룹만 바꾼 조합 (수동 선택·감축 곡선용). 추천 후보에 없는 조합(발파 일부 적용)은 따로 계산하되 추천에는 넣지 않는다.
+  const structSingle = Object.fromEntries(STRUCT_GROUPS.map(g => [g.key, Object.fromEntries(methods.filter(m => m !== "crush" && structMethodFitsGroup(m, g.key)).map(m => {
+    const structure = Object.fromEntries(STRUCT_GROUPS.map(h => [h.key, h.key === g.key ? m : "crush"]));
+    const found = options.find(o => PLAN_GROUPS.every(pg => !o.plan[pg.key]) && STRUCT_GROUPS.every(h => o.plan.structure[h.key] === structure[h.key]));
+    if (found || (t.concrete || 0) <= 0) return [m, found];
+    const plan = { ...NO_PLAN, structure };
+    return [m, { ...make(plan, costScenario({ ...q, plan }, p, "selective")), outsideCandidates: true }];
+  }))]));
   return { crush, baseline, options, all, best, single, structSingle, methods, available, keys, objective };
 }
 
