@@ -68,6 +68,15 @@ export function structMethodDcost(p, method, groupKey, q) {
   if (method === "cut" && p?.wire_saw_per_m2 != null) {
     return p.wire_saw_per_m2 * (p.cut_m2_per_t ?? 0) + (p.crane_per_day ?? 0) / Math.max(1, p.cut_lift_t_per_day ?? 100) - crush;
   }
+  if (method === "blast" && p?.sm_blast_d10 != null) {
+    // 층수별 비교 공사비 차이(5·10·15층)를 선형 보간한다.
+    const points = [[5, p.sm_blast_d5 ?? p.sm_blast_d10], [10, p.sm_blast_d10], [15, p.sm_blast_d15 ?? p.sm_blast_d10]];
+    const floors = Number(q?.floors) || 10;
+    if (floors <= 5) return points[0][1];
+    if (floors >= 15) return points[2][1];
+    const [[f0, v0], [f1, v1]] = floors <= 10 ? [points[0], points[1]] : [points[1], points[2]];
+    return v0 + (v1 - v0) * (floors - f0) / (f1 - f0);
+  }
   return p?.[`sm_${method}_dcost`] ?? 0;
 }
 // 대지가 협소·진입 제한이면 전도·발파는 적용하지 않는다

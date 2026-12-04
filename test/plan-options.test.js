@@ -122,3 +122,12 @@ test("조합: 8층 이상에서만 발파를 쓰고, 발파는 구조체 전체�
   assert.equal(high.structSingle.wall.blast.outsideCandidates, true);
   assert.ok(!high.options.includes(high.structSingle.wall.blast));
 });
+
+test("발파 작업비: 5·10·15층 비교 공사비 차이를 층수로 보간하고 범위 밖은 끝값을 쓴다", () => {
+  const at = floors => structMethodDcost(p, "blast", "wall", { floors });
+  assert.equal(at(3), p.sm_blast_d5);
+  assert.equal(at(10), p.sm_blast_d10);
+  assert.equal(at(30), p.sm_blast_d15);
+  assert.ok(Math.abs(at(8) - (p.sm_blast_d5 + (p.sm_blast_d10 - p.sm_blast_d5) * 0.6)) < 1e-9);
+  assert.equal(p.sm_blast_fixed, 0);
+});

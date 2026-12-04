@@ -1,7 +1,7 @@
 // 데이터 인사이트용 가상 건물 데이터셋 생성.
 // 건물 조건(용도·연면적·층수·대지·품 산정 방식)과 불확실 단가를 무작위로 바꿔 가며
 // 건물마다 부재별 공법 1,000개 조합을 최적화하고, 그 결과(최적 조합)를 한 행으로 남긴다.
-import { planOptions, quantitiesFromArea, paramValues, PRESS_FINISH_BASELINE, STRUCT_GROUPS, PLAN_GROUPS } from "./scenario.js?v=real-20261205";
+import { planOptions, quantitiesFromArea, paramValues, PRESS_FINISH_BASELINE, STRUCT_GROUPS, PLAN_GROUPS } from "./scenario.js?v=blast-20261205";
 import { ifcServiceInventory } from "./service-salvage.js?v=service-recovery-20261123";
 import { variables, mulberry32 } from "./sensitivity.js?v=insight-20261203";
 
@@ -10,7 +10,7 @@ export const USAGE_FLOORS = {
 };
 // 데이터셋에 남기는 단가 (학습 특성). 나머지 단가도 무작위로 바꾸지만 저장하지 않는다.
 export const INSIGHT_PARAMS = ["sel_extra_carpenter", "sel_service_pd_per_t", "sel_metal_pd_per_t", "breaker_thin_per_m3", "wire_saw_per_m2", "sm_cut_dpure",
-  "sm_topple_dcost", "sm_topple_fixed", "sm_blast_dcost", "sm_blast_fixed", "price_scrap", "int_board_ratio", "int_board_m2_per_day",
+  "sm_topple_dcost", "sm_topple_fixed", "sm_blast_d10", "sm_blast_fixed", "price_scrap", "int_board_ratio", "int_board_m2_per_day",
   "int_tile_ratio", "crew_size", "indirect_per_day", "rebar_kg_per_m3", "sched_struct_m2_per_day", "excavator_per_h", "co2_mixed_residue"];
 const triangular = (u, a, c, b) => {
   if (b <= a) return a;
