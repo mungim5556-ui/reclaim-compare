@@ -18,7 +18,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=cheonmasan-20261204"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=smcost-20261205"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
@@ -1667,7 +1667,7 @@ function insightTab(d) {
     <details class="card ins-method"><summary>분석 방법과 한계</summary>
       <p><b>A.</b> 선택지마다 (조합 순비용 − 일괄 압쇄 순비용) ÷ (압쇄 순배출 − 조합 순배출)을 계산합니다. 탄소 가격 분석은 0 ~ ${num(300000)}원/t 범위에서 1,000원 간격으로 최적 조합을 찾고, 조합이 바뀌는 지점은 두 조합의 비용이 같아지는 가격으로 정확히 계산합니다.</p>
       <p><b>B.</b> 단가 탭에서 최소·최대 범위가 있는 단가 ${num(variables(rates).length)}종을 현재 값을 최빈값으로 하는 삼각분포에서 ${num(ROBUST_DRAWS)}번 뽑고, 매번 조합 ${num(plans.options.length)}개를 '${esc(OBJECTIVES[plans.objective])}' 기준으로 다시 최적화합니다. 정보 가치는 단가 하나만 최소·최대로 옮겼을 때 지금 추천을 따를 때의 손해(재활용 가치를 포함한 점수 차이)입니다.</p>
-      <p>한계: 구조체 공법 단가 등 시연용 가정값이 많아 숫자 자체보다 <b>결정의 구조</b>(무엇이 단단하고 무엇이 흔들리는지, 무엇을 먼저 조사해야 하는지)를 읽어야 합니다. 팀이 모은 실측 단가로 범위를 좁히면 같은 분석이 그대로 더 정확해집니다. 탄소 참고 가격은 2026년 4월 보도 기준입니다.</p>
+      <p>한계: 기계·특수 공법(표준시장단가)과 발파(보도·논문 역산)는 근거가 있지만 전도 공법 단가, 절단의 크레인 인양비, 발파 고정비의 바닥면적 가정 등은 아직 가정값이라 숫자 자체보다 <b>결정의 구조</b>(무엇이 단단하고 무엇이 흔들리는지, 무엇을 먼저 조사해야 하는지)를 읽어야 합니다. 팀이 모은 실측 단가로 범위를 좁히면 같은 분석이 그대로 더 정확해집니다. 탄소 참고 가격은 2026년 4월 보도 기준입니다.</p>
     </details>`;
 }
 
