@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ifcScopeElements } from "../assets/js/ifc.js";
 import { reportHtml, steelScheduleBasis } from "../assets/js/report.js";
-import { compare, paramValues, workScheduleIssues } from "../assets/js/scenario.js";
+import { compare, methodScheduleResearch, paramValues, workScheduleIssues } from "../assets/js/scenario.js";
 
 const p = paramValues(JSON.parse(readFileSync(new URL("../assets/data/rates.json", import.meta.url))));
 const q = {
@@ -11,6 +11,42 @@ const q = {
   concrete_m3: 500, t: { concrete: 1200 }, finishAreas: { board: 1500, tile: 0 },
   finishBaseline: { board: 0.6, tile: 1 }, windowMode: "both", windowArea: 0,
 };
+
+test("조사 공기는 고정기간에 연면적·장비조에 따른 변동기간을 더한다", () => {
+  const one = methodScheduleResearch(1000, p);
+  assert.equal(one.production, 50);
+  assert.equal(one.volumePerM2, 0.58);
+  assert.deepEqual(one.methods, {
+    crush: { fixedDays: 22, variableDaysPer1000m2: 11.6, totalDays: 33.6 },
+    topple: { fixedDays: 14, variableDaysPer1000m2: 11.6, totalDays: 25.6 },
+    blast: { fixedDays: 40, variableDaysPer1000m2: 6.7, totalDays: 46.7 },
+  });
+  assert.equal(Math.round(one.crossoverM2), 3673);
+  assert.equal(one.blastFasterAboveCrossover, true);
+  const atCrossover = methodScheduleResearch(one.crossoverM2, p).methods;
+  assert.ok(Math.abs(atCrossover.crush.totalDays - atCrossover.blast.totalDays) < 1e-10);
+
+  const two = methodScheduleResearch(1000, p, { crews: 2, rebarCut: true });
+  assert.equal(two.production, 45);
+  assert.equal(two.methods.crush.totalDays, 22 + 580 / (45 * 2));
+  assert.equal(two.methods.topple.totalDays, 14 + 580 / (45 * 2));
+  assert.equal(two.methods.blast.totalDays, 40 + 6.7 / 2);
+  const atTwoCrewCrossover = methodScheduleResearch(two.crossoverM2, p, { crews: 2, rebarCut: true }).methods;
+  assert.ok(Math.abs(atTwoCrewCrossover.crush.totalDays - atTwoCrewCrossover.blast.totalDays) < 1e-10);
+});
+
+test("조사 공기 교차점은 양의 연면적에서만 표시한다", () => {
+  const defaults = methodScheduleResearch(1000, p);
+  const sameSlope = { ...p, research_blast_days_per_1000m2: defaults.methods.crush.variableDaysPer1000m2 };
+  assert.equal(methodScheduleResearch(1000, sameSlope).crossoverM2, null);
+  assert.equal(methodScheduleResearch(1000, { ...p, research_blast_fixed_days: 10 }).crossoverM2, null);
+  const reverse = methodScheduleResearch(1000, { ...p, research_blast_fixed_days: 10, research_blast_days_per_1000m2: 20 });
+  assert.ok(reverse.crossoverM2 > 0);
+  assert.equal(reverse.blastFasterAboveCrossover, false);
+  assert.equal(methodScheduleResearch(1000, p, { crews: 0 }), null);
+  assert.equal(methodScheduleResearch(1000, { ...p, crush_m3_per_day: 0 }), null);
+  assert.equal(methodScheduleResearch(0, p), null);
+});
 
 test("철골 기간의 공법별 공정표 출처와 포함 확인 상태를 보고서에도 공유한다", () => {
   const steel = { ...q, steelWork: true };

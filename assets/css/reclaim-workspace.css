@@ -583,14 +583,15 @@
 }
 #content .impact-photo-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 #content .impact-photo-card {
   --impact-photo-accent: var(--workspace-blue);
   min-width: 0;
 }
 #content .impact-photo-card + .impact-photo-card { border-inline-start: 1px solid var(--workspace-rule); }
-#content .impact-photo-forest { --impact-photo-accent: #226554; }
+#content .impact-photo-area { --impact-photo-accent: #226554; }
+#content .impact-photo-cost { --impact-photo-accent: #6a4c93; }
 #content .impact-photo-truck { --impact-photo-accent: #a6482b; }
 #content .impact-photo {
   margin: 0;
@@ -792,6 +793,11 @@
   #content .hero-stats > div { padding-inline: 6px; }
   #content :is(.eco-bar, .impact-comparison .eco-bar) { grid-template-columns: 71px minmax(0, 1fr) 65px; gap: 5px; }
   #content .eco-bar > :nth-child(4) { grid-column: 3; }
+}
+@media (max-width: 1100px) {
+  #content .impact-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #content .impact-photo-card:nth-child(n + 3) { border-top: 1px solid var(--workspace-rule); }
+  #content .impact-photo-card:nth-child(3) { border-inline-start: 0; }
 }
 @media (max-width: 560px) {
   #content .impact-photo-grid { grid-template-columns: minmax(0, 1fr); }

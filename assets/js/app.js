@@ -1,9 +1,9 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=blastsite-20261205";
-import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=service-recovery-20261123";
-import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=insight-20261203";
-import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=insight2-20261204";
-import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=service-recovery-20261123";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=research-20261207";
+import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=research-20261207";
+import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=research-20261207";
+import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=research-20261207";
+import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=research-20261207";
 import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=reclaim-workspace-20261203";
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=floors-20261203";
 import { structureLevels } from "./structure-levels.js?v=floors-20261203";
@@ -18,7 +18,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=blastsite-20261205"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=research-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
@@ -239,9 +239,10 @@ async function sha256(buffer) {
 
 function validRate(key, value) {
   const meta = rates.params[key];
-  const signed = key === "net_wood" || key === "net_resin";
+  const signed = key === "net_wood" || key === "net_resin" || (key.startsWith("co2_") && meta.min < 0);
   const nonzero = /per_day$|per_1000m2$/.test(key) && !key.startsWith("sched_") && key !== "indirect_per_day" && key !== "crane_per_day"
-    || ["crew_size", "area_per_excavator", "hours_per_day", "crush_m3_per_day_small", "sched_struct_m2_per_day"].includes(key);
+    || ["crew_size", "area_per_excavator", "hours_per_day", "crush_m3_per_day_small", "sched_struct_m2_per_day",
+      "rc_concrete_m3_per_m2", "crush_m3_per_day_with_rebar_cut"].includes(key);
   return Number.isFinite(value) && (signed || value >= 0) && (!nonzero || value > 0) && (meta.unit !== "비율" || value <= 1);
 }
 
@@ -669,6 +670,37 @@ function scheduleInputs(d) {
   </fieldset>`;
 }
 
+function researchSchedulePanel(q) {
+  if (q?.openSteelFrame || q?.steelWork || state.structure === "steel" || state.scope === "below") return "";
+  const p = state.p;
+  const estimate = methodScheduleResearch(state.area, p);
+  const withRebar = methodScheduleResearch(state.area, p, { rebarCut: true });
+  if (!estimate || !withRebar) return "";
+
+  const { crush, topple, blast } = estimate.methods;
+  const rows = [
+    ["압쇄 · 철근 절단 제외", crush, "표준품셈 · 천마산 1건"],
+    ["압쇄 · 철근 절단 포함", withRebar.methods.crush, "표준품셈 · 천마산 1건"],
+    ["전도 후 지상 파쇄", topple, "잠정 가정"],
+    ["발파 후 잔재 처리", blast, "남산 1건에서 환산"],
+  ];
+  const crossover = estimate.crossoverM2 == null
+    ? "현재 계수에서 두 공기가 같아지는 양의 연면적은 없습니다."
+    : `철근 절단 제외 압쇄와 발파의 공기가 같아지는 연면적은 약 <b>${num(estimate.crossoverM2)}㎡</b>입니다. 이보다 ${estimate.blastFasterAboveCrossover ? "넓으면" : "좁으면"} 참고식에서 발파 공기가 더 짧습니다.`;
+  return `<section class="card workspace-panel" aria-labelledby="schedule-research-title">
+    <h2 id="schedule-research-title">공법별 공기 조사</h2>
+    <p class="lead">연면적 ${num(estimate.area)}㎡ · 장비 1조 기준. 고정 공기에 연면적에 비례하는 작업기간을 더합니다.</p>
+    <div class="table-wrap"><table class="tbl">
+      <thead><tr><th scope="col">공법</th><th scope="col" class="r">고정 (일)</th><th scope="col" class="r">변동 (일/1,000㎡)</th><th scope="col" class="r">합계 (일)</th><th scope="col">근거</th></tr></thead>
+      <tbody>${rows.map(([label, value, basis]) => `<tr><th scope="row">${label}</th><td class="r">${num(value.fixedDays, 1)}</td>
+        <td class="r">${num(value.variableDaysPer1000m2, 1)}</td><td class="r">${num(value.totalDays, 1)}</td><td>${basis}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <p>${crossover}</p>
+    <p class="caption muted">압쇄 생산성 ${num(estimate.production, 1)}㎥/일(철근 절단 포함 ${num(withRebar.production, 1)}㎥/일)과 잠정 콘크리트 원단위 ${num(estimate.volumePerM2, 3)}㎥/㎡를 사용합니다. 전도 변동 공기는 기본 압쇄와 같습니다. 계수는 ‘단가’에서 수정할 수 있습니다.</p>
+    <p class="caption muted">허가 이후 착수부터 비교합니다. 표준품셈 생산성의 상차·운반은 별도이며 사례의 작업일·달력일과 공정 범위는 추가 확인이 필요합니다. 조사 사례 최저 ${p.research_blast_min_case_floors}층은 관측값입니다. 현장 공정표와 공법 추천에는 기존 현장 입력 및 적용 조건을 사용합니다.</p>
+  </section>`;
+}
+
 function modelWorkbench(d) {
   const inventory = [["벽체", ["wall"]], ["슬래브", ["slab"]], ["기둥·보", ["column", "beam"]],
     ["내장 마감재", ["covering"]], ["설비 배관", ["pipe"]], ["철근", ["rebar"]]];
@@ -783,7 +815,8 @@ function modelTab(d) {
       ${state.source === "ifc" ? `<p class="caption muted" style="margin-top:8px">연면적과 층수는 모델에서 읽어 넣어 두었습니다. 연면적은 ${state.model?.gross?.basis === "slab" ? "바닥 슬래브 면적의 합" : "모델에 바닥 슬래브가 없어 외곽 크기 × 층수로 잡은 값(실제보다 클 수 있음)"}, 층수는 층 이름에서 식별한 지하·옥상 레벨을 제외해 추정합니다. 실제 값과 다르면 고치세요.${state.model?.lengthScale && state.model.lengthScale !== 1 ? ` 이 파일의 길이 단위는 ${state.model.lengthScale === 0.001 ? "mm" : `${state.model.lengthScale} m`}이며 m로 바꿔 계산했습니다.` : ""}</p>` : ""}
       ${state.planNotes?.length ? `<p class="caption muted">계획서에서 가져온 현장 조건: ${esc(state.planNotes.map(note => note.replace(/\.+$/, "")).join(" · "))}. 실제와 다르면 현장 조건·자재 면적 입력에서 고치세요.</p>` : ""}
       ${state.source === "ifc" && state.model?.volumeCheck ? (({ qto, mesh, medianDiff, over10 }) => `<p class="caption muted">부재 부피: IFC 수량(Qto) ${num(qto)}개 · 형상 계산 ${num(mesh)}개.${qto && medianDiff != null ? ` Qto와 형상 부피 차이 중앙값 ${num(medianDiff * 100, 1)}%${over10 ? `, 10% 넘게 다른 부재 ${num(over10)}개 (Qto 값을 사용)` : ""}.` : ""}${!qto ? " Revit 내보내기에서 \"기본 수량 내보내기(Export base quantities)\"를 켜면 Revit이 계산한 부피를 씁니다." : ""}</p>`)(state.model.volumeCheck) : ""}
-    </section>`;
+    </section>
+    ${researchSchedulePanel(d?.q)}`;
   if (!d) return input;
 
   const { q, classified } = d;
@@ -1510,25 +1543,43 @@ function scenarioVisibility(scope, id) {
 
 const IMPACT_TRUCK_LOAD_TONS = 10;
 const IMPACT_PHOTOS = [
-  ["forest", "울창한 소나무 숲"],
-  ["concrete", "콘크리트 건물 골조와 회수한 건설 자재"],
-  ["truck", "회수 자재를 실은 건설 현장의 덤프트럭"],
+  ["area", "reclaim-model", "해체 대상 건물 모델"],
+  ["cost", "reclaim-detail", "층별로 표시한 건물 구조 모델"],
+  ["concrete", "reclaim-impact-concrete", "콘크리트 건물 골조와 회수한 건설 자재"],
+  ["truck", "reclaim-impact-truck", "회수 자재를 실은 건설 현장의 덤프트럭"],
 ];
 
-function impactEquivalences(crush, scenarios, concreteTons, annualTreeUptake) {
+// 환경 효과를 건물 규모·비용 기준으로 환산: 연면적당 감축량, 감축 1t당 비용, 폐콘크리트 회수, 혼합 폐기물 감소.
+function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUptake) {
+  const kets = CARBON_REFS[0].value;
   const rows = scenarios.map(({ key, result }) => {
     const saved = crush.carbon.net - result.carbon.net;
+    const cost = result.total - crush.total;
     const recovered = result.recovery.concrete - crush.recovery.concrete;
     const avoided = crush.carbon.residueTons - result.carbon.residueTons;
     const recoveredShare = concreteTons > 0 ? Math.abs(recovered) / concreteTons * 100 : null;
-    const treeCaption = saved < 0 ? "늘어난 배출량을 30년생 소나무의 1년 흡수량으로 환산" : "30년생 소나무가 1년 동안 흡수하는 양";
+    const perArea = area > 0 ? Math.abs(saved) * 1000 / area : null;
+    const treeNote = annualTreeUptake > 0 && Math.abs(saved) > 0 ? ` · 소나무 ${num(Math.abs(saved) / annualTreeUptake)}그루의 1년 흡수량` : "";
+    const abates = saved >= 1;
+    const perTon = abates ? cost / saved : null;
+    const costCaption = saved <= 1e-6 ? "일괄 압쇄보다 탄소가 줄지 않는 조합입니다."
+      : !abates ? "감축량이 1t 미만이라 1t당 비용은 계산하지 않습니다."
+      : perTon < 0 ? "비용과 탄소를 함께 줄이는 조합입니다 (음수 = 절감)."
+      : `K-ETS 배출권 2026년 4월 참고값(약 ${num(kets / 10000, 1)}만 원/t)의 ${num(perTon / kets, 1)}배입니다.`;
     return { key, metrics: [
       {
-        label: saved < 0 ? "예상 탄소 증가" : "예상 탄소 감축",
+        label: saved < 0 ? "연면적당 탄소 증가" : "연면적당 탄소 감축",
         total: `${num(Math.abs(saved), 1)} tCO₂`,
-        value: annualTreeUptake > 0 ? num(Math.abs(saved) / annualTreeUptake) : num(Math.abs(saved), 1),
-        unit: annualTreeUptake > 0 ? "그루" : "tCO₂",
-        caption: annualTreeUptake > 0 ? treeCaption : "일괄 압쇄 대비 예상 순배출 변화",
+        value: perArea == null ? num(Math.abs(saved), 1) : num(perArea, 1),
+        unit: perArea == null ? "tCO₂" : "kgCO₂/㎡",
+        caption: perArea == null ? "일괄 압쇄 대비 예상 순배출 변화" : `연면적 ${num(area)}㎡ 기준${treeNote}`,
+      },
+      {
+        label: "탄소 감축 1t당 비용",
+        total: `순비용 ${won(cost)}`,
+        value: perTon == null ? "—" : `${perTon < 0 ? "−" : ""}${num(Math.abs(perTon) / 10000, 1)}`,
+        unit: perTon == null ? "" : "만 원/tCO₂",
+        caption: costCaption,
       },
       {
         label: recovered < 0 ? "덜 회수하는 폐콘크리트" : "더 회수하는 폐콘크리트",
@@ -1550,14 +1601,14 @@ function impactEquivalences(crush, scenarios, concreteTons, annualTreeUptake) {
     const { label, total, value, unit, caption } = metrics[i];
     return `<div class="impact-photo-metrics" data-scenario="${key}">
       <p class="impact-photo-kicker">${label}<b>${total}</b></p>
-      <div class="impact-photo-value">${value}<small>${unit}</small></div>
+      <div class="impact-photo-value">${value}${unit ? `<small>${unit}</small>` : ""}</div>
       <p class="impact-photo-caption">${caption}</p>
     </div>`;
   }).join("");
   return `<section class="impact-equivalences" aria-labelledby="impact-equivalences-title">
-    <header class="impact-equivalences-heading"><h2 id="impact-equivalences-title">이만큼 아꼈어요</h2><p>일괄 압쇄 대비 · 예상 효과</p></header>
-    <div class="impact-photo-grid">${IMPACT_PHOTOS.map(([key, alt], i) => `<article class="impact-photo-card impact-photo-${key}">
-      <figure class="impact-photo"><img src="assets/img/reclaim-impact-${key}.webp" alt="${alt}"></figure>
+    <header class="impact-equivalences-heading"><h2 id="impact-equivalences-title">일괄 압쇄 대비 효과</h2><p>건물 규모와 비용 기준으로 환산한 예상값</p></header>
+    <div class="impact-photo-grid">${IMPACT_PHOTOS.map(([key, file, alt], i) => `<article class="impact-photo-card impact-photo-${key}">
+      <figure class="impact-photo"><img src="assets/img/${file}.webp" alt="${alt}"></figure>
       ${renderMetrics(i)}
     </article>`).join("")}</div>
   </section>`;
@@ -1786,20 +1837,24 @@ function impactTab(d) {
     </div>
     <h2>탄소 계산 내역 (tCO₂)</h2>
         <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th class="r">일괄 압쇄</th><th class="r">${esc(label)}</th><th class="r">차이</th></tr></thead><tbody>
+          <tr><td colspan="4"><b>해체·처리 단계 (C1–C4 중 산정 항목)</b></td></tr>
           ${row("장비 연료 (굴착기)", cc.ops, bc.ops, -1)}
           ${row("구조체 공법 차이", cc.method, bc.method, -1)}
-          ${row("혼합잔재 소각·매립", cc.residue, bc.residue, -1)}
+          ${row("혼합잔재 처리 (기본: 매립 장비 연료)", cc.residue, bc.residue, -1)}
+          ${row("소계 (C)", cc.emitted, bc.emitted, -1)}
+          <tr><td colspan="4"><b>재활용 효과 (모듈 D · 시스템 경계 밖 이득, 별도 표기)</b></td></tr>
           ${row("철 재활용으로 피한 배출", -cc.credit.steel, -bc.credit.steel, -1)}
           ${row("알루미늄 재활용", -cc.credit.aluminum, -bc.credit.aluminum, -1)}
           ${row("구리 재활용", -cc.credit.copper, -bc.credit.copper, -1)}
           ${row("순환골재 (천연골재 대체)", -cc.credit.concrete, -bc.credit.concrete, -1)}
-        </tbody><tfoot>${row("순배출", cc.net, bc.net, -1)}</tfoot></table></div>
+          ${row("소계 (D)", -cc.creditTotal, -bc.creditTotal, -1)}
+        </tbody><tfoot>${row("순배출 (C + D)", cc.net, bc.net, -1)}</tfoot></table></div>
     </div>`;
   }).join("");
   return `<style>${visibility}</style><div class="impact-view">
     <div class="workspace-heading"><div><h1>환경 효과</h1><p class="lead">일괄 압쇄와 비교해 탄소 배출과 자재 회수율이 얼마나 달라지는지 확인합니다.</p></div></div>
     <div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택">${tiles}</div>
-    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, p.co2_tree_per_year)}
+    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year)}
     <div class="impact-comparison grid-2">
       <section class="card workspace-panel"><h2>조합별 탄소 감축량</h2><p class="caption muted">일괄 압쇄 대비 · 음수는 탄소 배출이 늘어난 경우입니다.</p>${barGroup(chartRows)}</section>
       <section class="card workspace-panel"><h2>고품질 자재 회수율</h2>${scenarios.map(recoveryShare).join("")}</section>
@@ -1814,7 +1869,7 @@ function impactTab(d) {
       </section>
       <section class="card">${basis}</section>
     </div>
-    <p class="caption muted">계산 방법: 장비 연료(굴착기 가동 시간 × ${num(p.co2_excavator_lph)}L/h × ${num(p.co2_diesel_kg_per_l, 1)}kgCO₂/L) + 구조체 공법 차이 + 혼합잔재 × ${num(p.co2_mixed_residue, 3)}t/t − 재활용으로 피한 1차 생산(철 ${num(p.co2_scrap_steel, 2)}, 알루미늄 ${num(p.co2_scrap_al, 1)}, 구리 ${num(p.co2_scrap_cu, 2)} tCO₂/t). 환산 기준은 소나무 1그루의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg과 트럭 1대의 적재량 ${IMPACT_TRUCK_LOAD_TONS} t입니다. 탄소 계수 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
+    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t)입니다. C2 운반 배출과 매립 메탄은 제외합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
     </details></div>`;
 }
 

@@ -760,6 +760,38 @@ export function selExtra(q, p) {
     gross, baseline, persons, issues };
 }
 
+// 현장별 공정표와 별도로, 조사 원단위로 착수부터 반출 완료까지의 공기를 비교한다.
+export function methodScheduleResearch(area, p, { rebarCut = false, crews = 1 } = {}) {
+  const production = rebarCut ? p.crush_m3_per_day_with_rebar_cut : p.crush_m3_per_day;
+  const volumePerM2 = p.rc_concrete_m3_per_m2;
+  const blastVariable = p.research_blast_days_per_1000m2;
+  const fixedDays = {
+    crush: p.research_crush_fixed_days,
+    topple: p.research_topple_fixed_days,
+    blast: p.research_blast_fixed_days,
+  };
+  if (![area, production, volumePerM2, blastVariable].every(v => Number.isFinite(v) && v > 0)
+    || !Object.values(fixedDays).every(v => Number.isFinite(v) && v >= 0)
+    || !Number.isInteger(crews) || crews < 1) return null;
+
+  const crushVariable = 1000 * volumePerM2 / production;
+  const variableDays = { crush: crushVariable, topple: crushVariable, blast: blastVariable };
+  const methods = Object.fromEntries(Object.entries(fixedDays).map(([key, days]) => [key, {
+    fixedDays: days,
+    variableDaysPer1000m2: variableDays[key],
+    totalDays: days + variableDays[key] * area / (1000 * crews),
+  }]));
+
+  const fixedDifference = fixedDays.blast - fixedDays.crush;
+  const variableDifference = crushVariable - blastVariable;
+  const intersection = variableDifference === 0 ? null : 1000 * crews * fixedDifference / variableDifference;
+  const crossoverM2 = Number.isFinite(intersection) && intersection > 0 ? intersection : null;
+  return {
+    area, crews, production, volumePerM2, methods, crossoverM2,
+    blastFasterAboveCrossover: crossoverM2 === null ? null : variableDifference > 0,
+  };
+}
+
 // 공기(작업일). 압쇄안은 해체계획서 4건의 예정공정표에서 뽑은 규칙:
 //   가설 + 내부 철거 + 구조체 해체 + 마무리 (폐기물 반출은 구조체 해체와 겹쳐서 공기를 늘리지 않는다)
 // 분별안은 계획서 자료가 없어서, 압쇄안 공기에 "분별로 늘어나는 인원 ÷ 작업조"를 더한다.

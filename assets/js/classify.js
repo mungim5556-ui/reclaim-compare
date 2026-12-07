@@ -1,5 +1,5 @@
 // IFC 부재(종류·재료 층·부피·면적) → 폐기물 성상별 톤수. DOM·web-ifc를 쓰지 않는다.
-import { SEPARATED, STREAMS, EXCLUDED, separation, concreteGrades, pvcFrameRecovery, rebarTons, streamTons } from "./scenario.js?v=blastsite-20261205";
+import { SEPARATED, STREAMS, EXCLUDED, separation, concreteGrades, pvcFrameRecovery, rebarTons, streamTons } from "./scenario.js?v=research-20261207";
 
 export const CATEGORY_LABEL = {
   wall: "벽", slab: "슬래브", beam: "보", column: "기둥", footing: "기초", stair: "계단", roof: "지붕",
