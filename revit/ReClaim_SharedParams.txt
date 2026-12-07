@@ -16,3 +16,4 @@ PARAM	2f94ade7-8d40-4bd9-9ad2-cc43660a47ff	RC_CrushMethod	TEXT		1	1	일괄 압�
 PARAM	c8a991ed-79ec-42c6-889d-6120ae201c1d	RC_CrushDisposalCost	NUMBER		1	1	일괄 압쇄 부재별 처리비	1
 PARAM	8fd190fe-c57d-408f-91e4-fe60ccaa78d9	RC_CrushRevenue	NUMBER		1	1	일괄 압쇄 부재별 매각수익	1
 PARAM	903979d5-b9df-534d-aacb-691a853e5034	RC_PlanMethod	TEXT		1	1	부재별 공법 조합에서 적용하는 해체 공법	1
+PARAM	9d02c308-5d2a-4d4a-9c84-5a5d75a2ec1a	RC_PlanRun	TEXT		1	1	공법 색상 뷰에 표시할 결과 실행 ID	0

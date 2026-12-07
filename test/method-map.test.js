@@ -21,6 +21,14 @@ test("부재마다 조합의 공법을 배정한다", () => {
   assert.deepEqual(totals.get("cut"), { count: 2, tons: 20 });
 });
 
+test("층별 기둥·보의 독립 선택을 우선하고 기존 층별 묶음도 적용한다", () => {
+  const split = { ...plan, structureBySegment: { "frame:1": "mech", "column:1": "cut", "beam:1": "crush", "frame:2": "cut" } };
+  assert.equal(elementMethod(concrete("column", 1), split), "cut");
+  assert.equal(elementMethod(concrete("beam", 1), split), "crush");
+  assert.equal(elementMethod(concrete("beam", 2), split), "cut");
+  assert.equal(elementMethod(concrete("column", 3), split), "crush");
+});
+
 test("층별 평면도는 위에서 본 부재 형상을 공법 색으로 그린다", () => {
   // 1층 바닥 슬래브(10×8 m, 두께 0.2 m) 위에 벽 하나.
   const box = (id, [x0, y0, z0], [x1, y1, z1]) => {

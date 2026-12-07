@@ -124,6 +124,41 @@ test("콘크리트 성상 배분의 기본값은 두 공법 동일: 근거 없�
   assert.ok(compare({ ...q, concreteCase: "good" }, p).delta < cmp.delta); // 사용자가 고르면 반영된다
 });
 
+test("조사 B안: 공법별 성상을 실물량 비중으로 합치고 별도 견적을 우선한다", () => {
+  const q = {
+    ...quantitiesFromArea(2400, "공동주택", rates), floors: 5, concreteCase: "studyB",
+    structureShares: { wall: 0.45, slab: 0.40, frame: 0.15 },
+    cleanCrush: 25, cleanSel: 25, cleanPrice: 41000,
+  };
+  const { crush, selective } = compare(q, p);
+  assert.deepEqual(crush.concreteGrades.map(grade => grade.share), [0.62, 0.26, 0.12]);
+  assert.deepEqual(selective.concreteGrades.map(grade => grade.share), [0.8, 0.18, 0.02]);
+
+  const plan = { finish: false, services: false, metal: false, structure: { wall: "cut", slab: "crush", frame: "topple" } };
+  const adjusted = costScenario({ ...q, plan }, p, "selective");
+  [0.731, 0.191, 0.078].forEach((share, index) => near(adjusted.concreteGrades[index].share, share));
+  const tons = streamTons(q, p).t.concrete;
+  const quoted = adjusted.rows.find(row => row.item === "별도 반입 콘크리트 (현장 견적)");
+  near(quoted.qty, tons * 0.25);
+  near(quoted.price, q.cleanPrice);
+  const applied = adjusted.rows.filter(row => adjusted.concreteGrades.some(grade => grade.name === row.item));
+  near(applied.reduce((sum, row) => sum + row.qty, 0), tons - quoted.qty);
+  near(adjusted.recovery.concrete, (tons - quoted.qty) * 0.731 + quoted.qty);
+  assert.equal(adjusted.rows.some(row => row.item.includes("성상 변화")), false);
+  const independentCost = (tons - quoted.qty) * (0.731 * 31142 + 0.191 * 49571 + 0.078 * 72721);
+  near(applied.reduce((sum, row) => sum + row.amount, 0), independentCost, 1e-6);
+});
+
+test("조사 B안: 구조 전체에 적용하는 성상 가정은 해당 구조 물량만 바꾼다", () => {
+  const q = {
+    ...quantitiesFromArea(12000, "공동주택", rates), floors: 8, site: "normal", blastAllowed: true, concreteCase: "studyB",
+    structureShares: { wall: 0.50, slab: 0.30, frame: 0 },
+    plan: { finish: false, services: false, metal: false, structure: { wall: "blast", slab: "blast", frame: "crush" } },
+  };
+  const option = costScenario(q, p, "selective");
+  [0.524, 0.324, 0.152].forEach((share, index) => near(option.concreteGrades[index].share, share));
+});
+
 test("섬유 유리 배팅과 유리·프레임 합성 창호를 별도로 분류한다", () => {
   assert.equal(materialClass("섬유 유리 배팅"), "insulation");
   assert.equal(materialClass("폴리염화비닐, 리지드"), "resin");

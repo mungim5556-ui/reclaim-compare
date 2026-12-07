@@ -1,12 +1,12 @@
 // 데이터 인사이트: "이 건물의 정답 하나" 대신, 조합 전체와 단가 불확실성을 돌려봐야 보이는 결론.
 //  A. 해체 탄소 감축 비용 곡선 — 공법 선택지마다 탄소 1t을 줄이는 비용, 탄소 가격에 따른 최적 조합의 전환점
 //  B. 결정 강건성과 정보 가치 — 단가가 흔들려도 같은 결정과 뒤집히는 결정, 결론을 가장 많이 바꾸는 데이터
-import { STRUCT_GROUPS, PLAN_GROUPS, costScenario, planScore, structMethodLabel } from "./scenario.js?v=research-20261207";
-import { mulberry32, triangular } from "./sensitivity.js?v=research-20261207";
+import { STRUCT_GROUPS, PLAN_GROUPS, evaluatePlanOption, planScore, compareScoredPlans, structMethodLabel } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { mulberry32, triangular } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 
-// 참고 탄소 가격 (원/tCO₂). 비교용 표시이며 계산에는 쓰지 않는다.
+// 통일된 시점의 참고 탄소 가격 (원/tCO₂). KAU25 월평균은 국회예산정책처 자료.
 export const CARBON_REFS = [
-  { key: "kets", label: "K-ETS 배출권", value: 17000, note: "2026년 4월 현물 약 1.7만 원/t" },
+  { key: "kets", label: "K-ETS 배출권", value: 16632, note: "KAU25 2026년 4월 평균 16,632원/t" },
   { key: "euets", label: "EU ETS 배출권", value: 120000, note: "2026년 4월 약 75유로/t ≈ 12만 원/t" },
 ];
 
@@ -25,7 +25,8 @@ export function abatementOptions(plans) {
     if (!option) return;
     const cost = option.total - crush.total;
     const abated = crush.carbon.net - option.co2;
-    rows.push({ group, method, label: optionLabel(group, method), cost, abated,
+    const referenceOnly = option.recommendable === false;
+    rows.push({ group, method, label: optionLabel(group, method) + (referenceOnly ? " · 참고" : ""), cost, abated, referenceOnly,
       perTon: abated > 1e-6 ? cost / abated : null, rate: option.rate - crush.recovery.rate });
   };
   for (const g of STRUCT_GROUPS) {
@@ -40,7 +41,7 @@ export function abatementOptions(plans) {
 export function abatementCurve(rows) {
   const best = new Map();
   for (const row of rows) {
-    if (row.perTon == null) continue;
+    if (row.perTon == null || row.referenceOnly) continue;
     const current = best.get(row.group);
     if (!current || row.perTon < current.perTon) best.set(row.group, row);
   }
@@ -54,9 +55,9 @@ export function abatementCurve(rows) {
 
 // A-3. 탄소 가격 λ(원/t)를 비용에 더했을 때 모든 조합 가운데 최적 조합이 바뀌는 지점.
 export function carbonPriceSweep(plans, maxPrice = 300000, step = 1000) {
-  const all = plans.all;
+  const candidates = plans.candidates;
   const cost = (option, price) => option.total + price * option.co2;
-  const bestAt = price => all.reduce((a, b) => (cost(b, price) < cost(a, price) - 1e-6 ? b : a));
+  const bestAt = price => candidates.reduce((a, b) => (cost(b, price) < cost(a, price) - 1e-6 ? b : a));
   const segments = [];
   let current = bestAt(0), from = 0;
   for (let price = step; price <= maxPrice; price += step) {
@@ -85,22 +86,27 @@ export const decisionOf = (plan, key) => STRUCT_GROUPS.some(g => g.key === key)
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
 
 function evaluateAll(q, s, candidates, objective) {
-  let best = null, bestScore = Infinity;
+  let best = null, bestScore = null;
   const scores = new Float64Array(candidates.length);
   for (let i = 0; i < candidates.length; i++) {
-    const result = costScenario({ ...q, plan: candidates[i] }, s, "selective");
-    const score = planScore({ total: result.total, rate: result.recovery.rate }, objective, s);
+    const result = evaluatePlanOption(q, s, candidates[i]);
+    const score = planScore({ total: result.total, rate: result.recovery.rate, tons: result.recovery.tons }, objective, s);
     scores[i] = score;
-    if (score < bestScore - 1e-6) { bestScore = score; best = i; }
+    const scored = { score, total: result.total };
+    if (!bestScore || compareScoredPlans(scored, bestScore, objective) < 0) {
+      bestScore = scored;
+      best = i;
+    }
   }
   return { best, scores };
 }
 
 // 단가를 삼각분포로 흔들어 매번 모든 조합을 다시 최적화하고, 변수를 하나씩 범위 끝으로 옮겨 추천이 얼마나 손해를 보는지 잰다.
 export async function decisionRobustness(q, p, plans, vars, { draws = 120, seed = 7, onProgress, isCancelled } = {}) {
-  const candidates = plans.options.map(option => option.plan);
-  const recommended = plans.options.indexOf(plans.best);
+  const candidates = plans.candidates;
+  const recommended = candidates.indexOf(plans.best);
   const objective = plans.objective;
+  const groupsInScope = DECISION_GROUPS.filter(g => g.structure ? plans.activeGroups.includes(g.key) : plans.keys.includes(g.key));
   const regretOf = ({ best, scores }) => objective === "recovery" ? null : Math.max(0, scores[recommended] - scores[best]);
   const total = draws + vars.length * 2;
   let done = 0;
@@ -112,15 +118,15 @@ export async function decisionRobustness(q, p, plans, vars, { draws = 120, seed 
   };
 
   const rnd = mulberry32(seed);
-  const counts = Object.fromEntries(DECISION_GROUPS.map(g => [g.key, new Map()]));
+  const counts = Object.fromEntries(groupsInScope.map(g => [g.key, new Map()]));
   const planWins = new Map();
   let recommendedWins = 0, regretSum = 0;
   for (let i = 0; i < draws; i++) {
     const s = { ...p };
     for (const v of vars) s[v.key] = triangular(rnd(), v.min, Math.min(v.max, Math.max(v.min, p[v.key])), v.max);
     const run = evaluateAll(q, s, candidates, objective);
-    const plan = candidates[run.best];
-    for (const g of DECISION_GROUPS) {
+    const plan = candidates[run.best].plan;
+    for (const g of groupsInScope) {
       const value = decisionOf(plan, g.key);
       counts[g.key].set(value, (counts[g.key].get(value) ?? 0) + 1);
     }
@@ -130,7 +136,7 @@ export async function decisionRobustness(q, p, plans, vars, { draws = 120, seed 
     await tick();
   }
 
-  const groups = DECISION_GROUPS.filter(g => g.structure || (plans.keys ?? []).includes(g.key)).map(g => {
+  const groups = groupsInScope.map(g => {
     const base = decisionOf(plans.best.plan, g.key);
     const shares = [...counts[g.key].entries()].map(([value, count]) => ({ value, share: count / draws }))
       .sort((a, b) => b.share - a.share);
@@ -138,7 +144,7 @@ export async function decisionRobustness(q, p, plans, vars, { draws = 120, seed 
     return { ...g, base, shares, agree, verdict: agree >= 0.9 ? "robust" : agree >= 0.6 ? "mostly" : "sensitive" };
   });
   const topPlans = [...planWins.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
-    .map(([index, count]) => ({ option: plans.options[index], share: count / draws, recommended: index === recommended }));
+    .map(([index, count]) => ({ option: candidates[index], share: count / draws, recommended: index === recommended }));
 
   // 정보 가치: 변수 하나만 최소·최대로 옮겼을 때
   const information = [];
@@ -146,8 +152,8 @@ export async function decisionRobustness(q, p, plans, vars, { draws = 120, seed 
     const ends = [];
     for (const value of [v.min, v.max]) {
       const run = evaluateAll(q, { ...p, [v.key]: value }, candidates, objective);
-      const plan = candidates[run.best];
-      ends.push({ value, regret: regretOf(run), flipped: DECISION_GROUPS.filter(g => decisionOf(plan, g.key) !== decisionOf(plans.best.plan, g.key)).map(g => g.key), plan });
+      const plan = candidates[run.best].plan;
+      ends.push({ value, regret: regretOf(run), flipped: groupsInScope.filter(g => decisionOf(plan, g.key) !== decisionOf(plans.best.plan, g.key)).map(g => g.key), plan });
       await tick();
     }
     const regret = Math.max(...ends.map(end => end.regret ?? 0));

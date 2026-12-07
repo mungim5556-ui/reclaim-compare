@@ -1,24 +1,35 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planScore, selectiveEquipmentHoursPerDay, costScenario, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=research-20261207";
-import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=research-20261207";
-import { variables, tornado, breakEven, simulate, histogram } from "./sensitivity.js?v=research-20261207";
-import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=research-20261207";
-import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=research-20261207";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=ifc-assigned-input-20261207";
+import { variables, tornado, breakEven, simulate, histogram, costVerdict } from "./sensitivity.js?v=ifc-assigned-input-20261207";
+import { trainTree, predict, evaluate, rules } from "./insight.js?v=tree-20261207";
+import { applyAreaMaterialQuantities, insightSnapshotMatches, isStructurePredictionEligible, mainStructuralMethod } from "./insight-data.js?v=ifc-assigned-input-20261207";
+import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=ifc-assigned-input-20261207";
+import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=ifc-assigned-input-20261207";
 import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=reclaim-workspace-20261203";
-import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=floors-20261203";
-import { structureLevels } from "./structure-levels.js?v=floors-20261203";
+import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-20261207";
+import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
-import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=revit-methods-20261204";
-import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=steel-schedule-20261123";
+import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=ifc-assigned-input-20261207";
+import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
+import { uploadedPlanCase, validationPlan } from "./ifc-plan-links.js?v=ifc-plan-alternatives-20261207";
+import { environmentalPlan, environmentalPlanDeltas, ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT, ENVIRONMENTAL_PLAN_MIN_CO2, ENVIRONMENTAL_PLAN_RECOVERY_RETENTION } from "./environmental-plan.js?v=abatement-efficiency-20261207";
+import { environmentalValue } from "./environmental-value.js?v=constrained-recovery-20261207";
+import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
+import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
+import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input-20261207";
+import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-20261207";
+import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
+import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases] = await Promise.all([
-  json("rates.json?v=research-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=environmental-value-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
 ]);
 const sampleCases = validationCases(validationDoc);
@@ -69,17 +80,24 @@ const workScheduleFields = {
 };
 const workKey = (field, suffix) => "work" + field[0].toUpperCase() + field.slice(1) + suffix;
 const workFields = concreteCutModes.flatMap(([, , suffix]) => Object.keys(workScheduleFields).map(field => workKey(field, suffix)));
-const caseFields = ["scopeConfirmed", "basementCapOwner", "includeFoundation", "asbestosStatus", ...workFields, ...cutProjectFields, "selectiveEquipmentQuote", "selectiveEquipmentHours", "height", "equipment", "scope", "structure", "scaffold", "equipmentCrewPeriod", "craneDays", "parallelGain", "overlap", "mixedMineral", "mixedCombustible",
-  "cleanCrush", "cleanSel", "cleanPrice", "transportCrush", "transportSel", "cableCrush", "cableSel", "cablePrice", "cableCommon", "copperPipeSold", "pipeInstalled", "cableInstalled", "officeMaterials", "estimateServiceArea", ...frameFields, ...disposalFields, "glassPdPerM2", "mountedBucket", "mountedLarge", "carpenterShare", "boardM2", "tileM2", "pvcM2", "alM2", "generalFinishPd", "panelTons", "groundFloors", "mountedProduction", "smallHours", "largeHours", "smallPrice", "largePrice", "concurrentHours", "cutSel", "cutCrush", "cutCommon", "steelTons", ...concreteCutFields, "openSteelCrushQuote", "openSteelSelectiveQuote", "openSteelCrushDays", "openSteelSelectiveDays"];
+const separationLaborFields = ["serviceSeparationPd", "metalSeparationPd", "woodFloorM2", "pvcFloorM2"];
+const concreteCaseFor = key => Object.hasOwn(CONCRETE_CASES, key) ? key : "same";
+const caseFields = ["scopeConfirmed", "basementCapOwner", "includeFoundation", "asbestosStatus", ...workFields, ...cutProjectFields, ...separationLaborFields, "selectiveEquipmentQuote", "selectiveEquipmentHours", "height", "equipment", "scope", "structure", "scaffold", "equipmentCrewPeriod", "craneDays", "parallelGain", "overlap", "mixedMineral", "mixedCombustible",
+  "cleanCrush", "cleanSel", "cleanPrice", "transportCrush", "transportSel", "haulDistanceKm", "cableCrush", "cableSel", "cablePrice", "cableCommon", "copperPipeSold", "pipeInstalled", "cableInstalled", "officeMaterials", "estimateServiceArea", ...frameFields, ...disposalFields, "glassPdPerM2", "mountedBucket", "mountedLarge", "carpenterShare", "boardM2", "tileM2", "pvcM2", "alM2", "generalFinishPd", "panelTons", "groundFloors", "mountedProduction", "smallHours", "largeHours", "smallPrice", "largePrice", "concurrentHours", "cutSel", "cutCrush", "cutCommon", "steelTons", ...concreteCutFields, "openSteelCrushQuote", "openSteelSelectiveQuote", "openSteelCrushDays", "openSteelSelectiveDays"];
 const defaultSiteInputs = { equipment: "auto", scope: "unknown", structure: "rc", scaffold: "yes", site: "normal", equipmentCrewPeriod: "structure" };
-const settings = ["area", "floors", "usage", "site", "labor", "sortScope", "blastAllowed", ...caseFields];
+const settings = ["area", "floors", "usage", "site", "labor", "sortScope", "blastAllowed", "concreteCase", ...caseFields];
 const projectFields = [...settings, "areaConfirmed", "areaBasis", "overrides", "supplement", "seed", "caseId", "useCalibration", "calibrationType"];
+const defaultCarbonPrice = CARBON_REFS[0].value;
+const SCENARIO_METHODS = ["crush", "cut", "mech"];
 const state = {
-  tab: "model", objective: "balance", source: null, fileName: "", model: null, elements: [], overrides: {},
-  manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "balance",
+  tab: "model", objective: "cost", source: null, fileName: "", model: null, elements: [], overrides: {},
+  manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "cost", scenarioFloor: "", scenarioMethod: "", reportUsesManual: false,
+  environmentalBudgetPct: ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT,
+  insightCarbonPrice: defaultCarbonPrice,
   area: saved.area || 2400, floors: saved.floors || 5, usage: saved.usage || "공동주택", supplement: false,
   site: saved.site in SITES ? saved.site : "normal", labor: saved.labor in LABOR_METHODS ? saved.labor : "paper",
-  sortScope: saved.sortScope in SORT_SCOPES ? saved.sortScope : "matched", blastAllowed: saved.blastAllowed === true,
+  sortScope: saved.sortScopeRevision === 1 && Object.hasOwn(SORT_SCOPES, saved.sortScope) ? saved.sortScope : "raw", blastAllowed: saved.blastAllowed === true,
+  concreteCase: concreteCaseFor(saved.concreteCase),
   equipment: "auto", scope: "unknown", structure: "rc", scaffold: "yes", equipmentCrewPeriod: "structure",
   ...Object.fromEntries(caseFields.filter(key => saved[key] != null && !workFields.includes(key) && !cutProjectFields.includes(key) && !["scopeConfirmed","basementCapOwner","includeFoundation","asbestosStatus"].includes(key)).map(key => [key, saved[key]])),
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
@@ -100,18 +118,21 @@ function normalizeManualPlan(plans, structureSegments, selection) {
     return segment.floor && FLOOR_STRUCT_METHODS.includes(method) && method !== structure[segment.group]
       ? [[segment.key, method]] : [];
   }));
-  return { ...byGroup, structure, ...(Object.keys(structureBySegment).length ? { structureBySegment } : {}) };
+  return { ...byGroup, structure, ...(Object.keys(structureBySegment).length ? { structureBySegment } : {}),
+    ...(selection.structureByElement ? { structureByElement: selection.structureByElement } : {}) };
 }
 
-function priceManualPlan(plans, q, structureSegments, plan) {
+function priceManualPlan(plans, q, structureSegments, plan, classified) {
+  if (plan.structureByElement) return priceAssignedPlan(q, state.p, classified, plan);
   if (!plan.structureBySegment) {
-    return plans.all.find(({ plan: candidate }) => PLAN_GROUPS.every(({ key }) => candidate[key] === plan[key])
+    return plans.all.find(({ plan: candidate }) => !candidate.structureBySegment && PLAN_GROUPS.every(({ key }) => candidate[key] === plan[key])
       && STRUCT_GROUPS.every(({ key }) => candidate.structure[key] === plan.structure[key]))?.result ?? plans.crush;
   }
 
   // IFC 물량비로 층을 나누고, 프로젝트에서 사용하던 그룹별 물량은 유지한다.
   const shares = structureShares(q);
   const allocation = STRUCT_GROUPS.flatMap(({ key }) => {
+    if (!(shares[key] > 0)) return [];
     const rows = structureSegments.filter(segment => segment.group === key);
     const modeled = rows.reduce((sum, row) => sum + row.share, 0);
     return modeled > 0
@@ -142,6 +163,7 @@ function manualMethodVariants(d, key, floor) {
   const hasGroup = STRUCT_GROUPS.some(group => group.key === key);
   let methods;
   if (hasGroup) {
+    if (!plans.activeGroups.includes(key)) return new Map();
     if (floor && !structureSegments.some(segment => segment.floor === floor && segment.group === key)) return new Map();
     methods = floor ? FLOOR_STRUCT_METHODS : plans.methods;
     methods = methods.filter(method => method === "crush" || plans.structSingle[key]?.[method]);
@@ -150,12 +172,17 @@ function manualMethodVariants(d, key, floor) {
   }
   return new Map(methods.map(method => {
     const plan = manualPlanWithMethod(d, key, floor, method);
-    return [method, priceManualPlan(plans, q, structureSegments, plan)];
+    return [method, priceManualPlan(plans, q, structureSegments, plan, d.classified)];
   }));
 }
 
 function manualStructureLabel(d, key) {
   const base = d.manualPlan.structure[key];
+  if (d.manualPlan.structureByElement) {
+    const methods = new Set(d.classified.filter(el => Object.hasOwn(d.manualPlan.structureByElement, el.expressID) && assignedStructureGroup(el) === key)
+      .map(el => elementMethod(el, d.manualPlan)).filter(Boolean));
+    if (methods.size) return methods.size === 1 ? structMethodLabel(methods.values().next().value) : "부재별 혼합 배치";
+  }
   const byFloor = d.manualPlan.structureBySegment ?? {};
   const methods = new Set(d.structureSegments.filter(segment => segment.group === key)
     .map(segment => byFloor[segment.key] ?? base));
@@ -164,6 +191,19 @@ function manualStructureLabel(d, key) {
 }
 
 function manualFloorOverrides(d) {
+  if (d.manualPlan.structureByElement) {
+    const labels = new Map(mapLevels(d.classified, state.model?.storeys).map(({ key, label }) => [key, label]));
+    const groups = new Map();
+    for (const el of d.classified) {
+      const method = d.manualPlan.structureByElement[el.expressID];
+      if (!method) continue;
+      const name = `${labels.get(String(el.storeyIndex)) ?? "층 미지정"} · ${CATEGORY_LABEL[el.category] ?? el.category}`;
+      if (!groups.has(name)) groups.set(name, new Map());
+      const counts = groups.get(name);
+      counts.set(method, (counts.get(method) ?? 0) + 1);
+    }
+    return [...groups].map(([name, counts]) => [name, [...counts].map(([method, count]) => `${MAP_LABEL[method]} ${num(count)}개`).join(" · ")]);
+  }
   const overrides = d.manualPlan.structureBySegment ?? {};
   return d.structureSegments.filter(segment => Object.hasOwn(overrides, segment.key))
     .map(segment => [segment.label, structMethodLabel(overrides[segment.key])]);
@@ -172,25 +212,50 @@ function manualFloorOverrides(d) {
 function recommendationsByObjective(plans, params) {
   return Object.fromEntries(Object.keys(OBJECTIVES).map(objective => {
     if (objective === plans.objective) return [objective, plans.best];
-    let best = plans.options[0], bestScore = Infinity;
-    for (const option of plans.options) {
-      const score = planScore(option, objective, params);
-      if (score < bestScore - 1e-6) {
-        best = option;
-        bestScore = score;
-      }
+    const pool = plans.candidates;
+    const scored = option => ({ score: planScore(option, objective, params, plans.baseline.tons), total: option.total });
+    let best = pool[0], bestScore = scored(best);
+    for (const option of pool.slice(1)) {
+      const score = scored(option);
+      if (compareScoredPlans(score, bestScore, objective) >= 0) continue;
+      best = option;
+      bestScore = score;
     }
     return [objective, best];
   }));
 }
 
-let recommendationCache;
-function projectRecommendations(q) {
+function addFloorOptions(plans, extraOptions, p) {
+  if (!extraOptions.length) return plans;
+  const extras = extraOptions.map(option => ({ ...option, score: planScore(option, plans.objective, p, plans.baseline.tons) }));
+  const candidates = [...plans.candidates, ...extras];
+  const sorted = [...candidates].sort((a, b) => a.total - b.total || b.rate - a.rate);
+  let bestRate = -Infinity;
+  for (const option of sorted) {
+    option.pareto = option.rate > bestRate + 1e-9;
+    if (option.pareto) bestRate = option.rate;
+  }
+  const best = candidates.reduce((a, b) => compareScoredPlans(b, a, plans.objective) < 0 ? b : a);
+  const carbonMinimum = candidates.reduce((a, b) => compareCarbonPlans(b, a) < 0 ? b : a);
+  return { ...plans, candidates, best, carbonMinimum, all: [...plans.all, ...extras], options: [...plans.options, ...extras] };
+}
+
+let recommendationCache, floorSearchCache;
+function projectRecommendations(q, floorSegments) {
   // 화면 이동·층 선택·내 공법 변경에서는 추천 조합을 다시 계산할 필요가 없다.
-  const key = JSON.stringify([q, state.p, state.objective]);
+  const searchKey = JSON.stringify([q, state.p, floorSegments]);
+  const key = `${searchKey}:${state.objective}`;
   if (recommendationCache?.key === key) return recommendationCache;
-  const plans = planOptions(q, state.p, state.objective);
-  recommendationCache = { key, plans, recommendations: recommendationsByObjective(plans, state.p) };
+  const groupPlans = planOptions(q, state.p, state.objective);
+  if (floorSearchCache?.key !== searchKey) {
+    const search = floorSegments.some(segment => segment.floor && segment.group)
+      ? searchFloorPlans(q, state.p, groupPlans, floorSegments) : null;
+    floorSearchCache = { key: searchKey, search };
+  }
+  const floorSearch = floorSearchCache.search;
+  const plans = addFloorOptions(groupPlans, floorSearch?.extraCandidates ?? [], state.p);
+  recommendationCache = { key, plans, groupBest: groupPlans.best, floorSearch,
+    recommendations: { ...recommendationsByObjective(plans, state.p), carbon: plans.carbonMinimum } };
   return recommendationCache;
 }
 const save = () => {
@@ -200,36 +265,12 @@ const save = () => {
   const p = Object.fromEntries(Object.entries(personalRates).filter(([key, value]) => value !== defaults[key]));
   try {
     if (state.plan && state.fileKey) {
-      const project = { ...Object.fromEntries(projectFields.map(k => [k, state[k]])), supplementSelected: true, planApplied: true, planEquipmentRevision: 2, planConditionsRevision: 1 };
+      const project = { ...Object.fromEntries(projectFields.map(k => [k, state[k]])), supplementSelected: true, planApplied: true, planEquipmentRevision: 2, planConditionsRevision: 1, sortScopeRevision: 1 };
       store.setItem(state.fileKey, JSON.stringify(project));
     }
     for (const field of cutProjectFields) delete values[field];
-    store.setItem("rc.state", JSON.stringify({ ...values, p, rateRevision: 3 })); }
+    store.setItem("rc.state", JSON.stringify({ ...values, p, rateRevision: 3, sortScopeRevision: 1 })); }
   catch { /* 저장 불가여도 계산은 된다 */ }
-};
-
-// Exact uploads from the plan validation set. Partial scopes require a scoped IFC.
-const uploadedPlanScopes = {
-  "5149423472c717fc72e4db992187cc7a3f9650164a097389a0d8adfb8a45fea9": { usage: "비주거 RC" }, // 서대신동 474-47
-  "932494c18be9ca9681ac97b101b9a1c172f1efd7a976a5d73d68dc77e49d986a": { caseFile: "01-house.json" },
-  "de0ee7556962d356f80a317b79999a7ba21808488b606bf5769ffde48df54e0e": { caseFile: "02-shops.json" },
-  "9955b8c35f7769961e315c49ceb6fc3d808df810237e2d744d312a93e91c9f51": { caseFile: "03-multifamily-transfer.json" },
-  "7183f1414672ee0c8bb7f3aad2f07ca4fe31f00c722099531d36b45868cd25ce": { caseFile: "04-apartment.json" },
-  "751394708fd409fd752605514aabf4e49b1eac1b3a337d3a71aa8cdf334dcc97": { caseFile: "05-office-above.json" },
-  "38391477cec44a75adc05399b68c22e76cea1ab49a35f5a340804cc42d0081cc": { caseFile: "06-office-below.json" },
-  "3978b62f946ea890f42872a89f95d2a280da1473ebf45aaa013174f756022fc3": { area: 102.3, scope: "above", usage: "비주거 RC" }, // 노량진 지상 해체 범위
-  db1384a717b94437e38e4d544447fc94f7dd76d0835ea30d19ba6d3e6aba3073: { area: 23191.57, usage: "비주거 철골", finishFallbackDisabled: true, serviceAreaExcluded: true,
-    planReference: {
-      wasteTons: { concrete: 25000, mixed: 100, wood: 150, resin: 10 },
-      wasteScope: "주1동·부속동 포함 범위 미확인",
-      wastePage: 17,
-      asbestosArea: { roof: 26752, ceiling: 18750 },
-      asbestosPage: 147,
-    },
-  },
-  "5082779404a13f81a1a1cf5a12d0bdb8074e2e43adcdeb8155cbb31a75f6f8a8": { area: 965.04, scope: "above", equipment: "mounted", site: "tight", validationId: "nonhyeon-124-1" },
-  "1018a28b042f0d3f92c5c9c4e3ca688c7f3dfd68f9d639c000a72c3ea5d2ce16": { partialArea: 350 },
-  e3f77ea809a0dcb4b5fe738638fbdf54919a8eb00e14718f1213d7a8d9bdb513: { partialArea: 266.08 },
 };
 
 async function sha256(buffer) {
@@ -239,7 +280,7 @@ async function sha256(buffer) {
 
 function validRate(key, value) {
   const meta = rates.params[key];
-  const signed = key === "net_wood" || key === "net_resin" || (key.startsWith("co2_") && meta.min < 0);
+  const signed = key === "net_wood" || key === "net_resin" || meta.min < 0;
   const nonzero = /per_day$|per_1000m2$/.test(key) && !key.startsWith("sched_") && key !== "indirect_per_day" && key !== "crane_per_day"
     || ["crew_size", "area_per_excavator", "hours_per_day", "crush_m3_per_day_small", "sched_struct_m2_per_day",
       "rc_concrete_m3_per_m2", "crush_m3_per_day_with_rebar_cut"].includes(key);
@@ -271,7 +312,8 @@ function projectInputs() {
     smallHours: state.smallHours, largeHours: state.largeHours, smallPrice: state.smallPrice, largePrice: state.largePrice, concurrentHours: state.concurrentHours, cutSel: state.cutSel, cutCrush: state.cutCrush, cutCommon: state.cutCommon,
     craneDays: state.craneDays, groundFloors: state.groundFloors, mountedProduction: state.mountedProduction, parallelGain: (state.parallelGain ?? 0) / 100, overlap: (state.overlap ?? 0) / 100,
     mixedMineral: (state.mixedMineral ?? 0) / 100, mixedCombustible: (state.mixedCombustible ?? 0) / 100,
-    transportCrush: state.transportCrush, transportSel: state.transportSel,
+    transportCrush: state.transportCrush, transportSel: state.transportSel, haulDistanceKm: state.haulDistanceKm,
+    serviceSeparationPd: state.serviceSeparationPd, metalSeparationPd: state.metalSeparationPd,
     selectiveEquipmentQuote: state.selectiveEquipmentQuote, selectiveEquipmentHours: state.selectiveEquipmentHours,
     workSchedule: Object.fromEntries(concreteCutModes.map(([mode, , suffix]) => [mode,
       Object.fromEntries(Object.keys(workScheduleFields).map(field => [field, state[workKey(field, suffix)]])),
@@ -280,7 +322,7 @@ function projectInputs() {
       volume: state["rcCutVolume" + suffix], cost: state["rcCutCost" + suffix], days: state["rcCutDays" + suffix],
     }])),
     cleanCrush: state.cleanCrush, cleanSel: state.cleanSel, cleanPrice: state.cleanPrice, cableCrush: state.cableCrush, cableSel: state.cableSel, cablePrice: state.cablePrice, cableCommon: state.cableCommon, copperPipeSold: state.copperPipeSold, pipeInstalled: state.pipeInstalled, cableInstalled: state.cableInstalled, ...Object.fromEntries([...frameFields, ...disposalFields, "glassPdPerM2", "mountedBucket", "mountedLarge"].map(key => [key, state[key]])), carpenterShare: state.carpenterShare,
-    generalFinishPd: state.generalFinishPd, concreteCase: "good", caseId: state.caseId || state.plan?.source?.validation_id,
+    generalFinishPd: state.generalFinishPd, concreteCase: concreteCaseFor(state.concreteCase), caseId: state.caseId || state.reference?.plan.source?.validation_id,
   };
 }
 
@@ -331,17 +373,14 @@ function derive() {
   if (q.copperPipeSold != null) q.t.copper = Math.max(q.t.copper, q.copperPipeSold);
   if (q.boardWeight != null) q.t.board = q.boardWeight;
   if (q.tileWeight != null) q.t.tile = q.tileWeight;
-  q.steelWork = q.structure === "steel" || (state.source === "area" && /철골|SRC/.test(state.usage))
-    || classified.some(el => ["beam", "column"].includes(el.category) && el.stream === "metal");
-  if (state.steelTons != null && q.steelWork && state.source === "area") q.t.metal = state.steelTons;
-  if (q.steelWork) {
-    q.structuralSteelTons = state.source === "ifc"
-      ? classified.reduce((weight, el) => weight + el.parts.reduce((sum, part) =>
-        sum + (isStructuralSteelPart(el, part) ? part.tons : 0), 0), 0)
-      : state.steelTons ?? (q.rebarFromConcrete ? 0 : q.t.metal);
-  }
-  q.windowMode = "both";
   if (state.source === "ifc") {
+    q.steelWork = q.structure === "steel"
+      || classified.some(el => ["beam", "column"].includes(el.category) && el.stream === "metal");
+    if (q.steelWork) {
+      q.structuralSteelTons = classified.reduce((weight, el) => weight + el.parts.reduce((sum, part) =>
+        sum + (isStructuralSteelPart(el, part) ? part.tons : 0), 0), 0);
+    }
+    q.windowMode = "both";
     const stairBodies = classified.filter(el => el.category === "stair" && el.bounds);
     q.overlappingTreads = classified.filter(el => el.guessedConcreteTread && el.bounds && stairBodies.some(stair =>
       stair.bounds.min.every((min, axis) => min <= el.bounds.min[axis] + 0.005
@@ -357,15 +396,9 @@ function derive() {
       if (part.stream === "resin") q.pvcFrameTons += part.tons;
     }
   } else {
-    q.windowArea = state.alM2 != null || state.pvcM2 != null
-      ? (state.alM2 ?? 0) + (state.pvcM2 ?? 0) : state.area * state.p.window_ratio;
-    const residential = /^(단독|공동)주택$/.test(state.usage);
-    q.pvcFrameTons = (state.pvcM2 ?? (state.alM2 == null && residential ? q.windowArea : 0)) * rates.perArea.window_frame;
-    q.alFrameTons = (state.alM2 ?? (state.pvcM2 == null && !residential ? q.windowArea : 0)) * rates.perArea.window_frame;
-    q.windowGlassTons = q.windowArea * rates.perArea.window_glass;
-    q.t.glass = Math.max(q.t.glass, q.windowGlassTons);
-    q.t.aluminum = Math.max(q.t.aluminum, q.alFrameTons);
-    q.t.resin = Math.max(q.t.resin, q.pvcFrameTons);
+    applyAreaMaterialQuantities(q, state.p, rates, state.usage, {
+      steelTons: state.steelTons, alM2: state.alM2, pvcM2: state.pvcM2,
+    });
   }
   const frameAdjustments = [];
   let frameLimit = "";
@@ -397,7 +430,8 @@ function derive() {
       disposal: difference * Math.max(0, -pricePerTon), revenue: difference * Math.max(0, pricePerTon),
     });
   }
-  const manualAreas = { board: state.boardM2, tile: state.tileM2, pvc: state.pvcM2, aluminum: state.alM2 };
+  const manualAreas = { board: state.boardM2, tile: state.tileM2, pvc: state.pvcM2, aluminum: state.alM2,
+    woodFloor: state.woodFloorM2, pvcFloor: state.pvcFloorM2 };
   if (state.plan?.rebar_kg_per_m3?.value && state.p.rebar_kg_per_m3 === defaults.rebar_kg_per_m3) q.rebarKgPerM3 = state.plan.rebar_kg_per_m3.value;
   q.finishAreas = { ...q.finishAreas, ...Object.fromEntries(Object.entries(manualAreas).filter(([, value]) => value != null)) };
   if (state.source === "ifc" && !openSteelFrame && q.labor === "quantity") {
@@ -411,15 +445,20 @@ function derive() {
   }
   q.panelWeightMissing = state.panelTons == null && classified.some(el => el.parts.some(part => part.stream === "panel" && !(part.tons > 0)));
   q.t.panel = state.panelTons ?? q.t.panel;
+  const ifcInput = state.model?.scenario;
+  const ifcInputBasis = applyIfcInputBasis(q, { scenario: ifcInput, openSteelFrame,
+    sourceLink: ifcInput ? uploadedPlanCase(ifcInput.sourceSha256) : null });
   if (state.useCalibration) {
     const cal = calibrateStructure(state.cases, q, state.p, state.calibrationType);
     if (cal.ready) q.structureFactor = cal.factor;
   }
   const incompleteCut = concreteCutModes.find(([mode]) => !concreteCut(q, mode).ready);
-  const partialArea = state.source === "ifc" ? state.uploadedPlanScope?.partialArea : undefined;
-  const areaLimit = partialArea
-    ? `계획서의 부분 해체 범위는 ${num(partialArea, 2)}㎡입니다. 대상 부재만 포함한 IFC를 올려 주세요.`
-    : state.source === "ifc" && !openSteelFrame && state.areaBasis === "bbox" && !state.areaConfirmed
+  const partialCase = state.source === "ifc" && state.uploadedPlanScope?.restrictPartial
+    ? sampleCases.find(row => row.id === state.uploadedPlanScope.validationId) : null;
+  const partialLimit = partialCase && (partialCase.area_m2 > 0
+    ? `계획서의 부분 해체 범위는 ${num(partialCase.area_m2, 2)}㎡입니다. 대상 부재만 포함한 IFC를 올려 주세요.`
+    : "계획서는 외벽 일부 해체를 대상으로 합니다. 해체 면적을 확인하고 대상 부재만 포함한 IFC를 올려 주세요.");
+  const areaLimit = state.source === "ifc" && !openSteelFrame && state.areaBasis === "bbox" && !state.areaConfirmed
       ? "IFC의 외곽 치수로 면적을 추정했습니다. 모델 탭에서 해체 대상 면적을 확인해 입력하세요."
       : "";
   const scopeLimit = state.source === "ifc" && ["below", "partial"].includes(q.scope) && !state.scopeConfirmed
@@ -429,28 +468,46 @@ function derive() {
       || (q.workSchedule[mode].equipmentQuote == null && q.workSchedule[mode].excavatorHours == null && q.equipment !== "mixed"))
     ? "지하부는 양 공법의 전체·구조체 작업일, 구조체 장비비 또는 가동시간, 흙막이·되메우기 등 별도 공종 견적이 필요합니다." : "";
   const scheduleIssue = workScheduleIssues(q)[0];
-  const comparisonLimit = frameLimit || state.planExample?.comparisonLimit || state.reference?.example?.comparisonLimit || areaLimit || scopeLimit
+  const sourceLimit = !ifcInputBasis && (state.linkedPlanError || partialLimit || state.uploadedPlanScope?.comparisonLimit);
+  const comparisonLimit = sourceLimit || frameLimit || state.planExample?.comparisonLimit || state.reference?.example?.comparisonLimit
+    || (!ifcInputBasis && (areaLimit || scopeLimit))
     || (state.source === "ifc" && !classified.length ? "선택한 범위에 계산할 IFC 부재가 없습니다." : "")
     || (q.scope === "below" && state.source === "ifc" && !(state.model.basementFloors > 0) ? "IFC에서 지하층을 식별할 수 없습니다. 대상 부재만 포함한 IFC는 부분해체를 선택해 범위를 확인하세요." : "")
-    || basementLimit || cutPlan.issues[0] || scheduleIssue
+    || (!ifcInputBasis && basementLimit) || cutPlan.issues[0] || scheduleIssue
     || (incompleteCut && (usesCutPlan ? `${incompleteCut[1]}안 절단면적과 견적의 입력 범위를 확인하세요.`
       : `${incompleteCut[1]}안 콘크리트 절단·인양 부피는 전체 콘크리트 부피 이하로 입력하고, 작업일수를 함께 입력하세요.`))
     || (q.structure === "unknown" && "현장 조건에서 계획서의 구조형식을 확인하세요.")
     || (q.equipment === "mixed" && (!(q.smallHours > 0 && q.largeHours > 0) || q.smallPrice == null || q.largePrice == null || (q.concurrentHours ?? 0) > Math.min(q.smallHours, q.largeHours)) && "두 굴착기의 가동시간과 시간당 단가를 입력하세요. 동시 작업시간은 짧은 쪽 가동시간 이하여야 합니다.");
-  // 부재별 처리 방식 조합을 모두 계산하고, 순비용이 가장 낮은 조합을 비교 기준(추천 조합)으로 둔다.
-  const { plans, recommendations } = openSteelFrame || comparisonLimit
-    ? { plans: null, recommendations: null } : projectRecommendations(q);
-  const { levels: structureLevelsList, segments: structureSegments } = structureLevels(classified, state.model?.storeys);
-  const manualPlan = plans && normalizeManualPlan(plans, structureSegments, state.manualPlan);
-  const manualResult = plans && priceManualPlan(plans, q, structureSegments, manualPlan);
-  if (plans) q.plan = plans.best.plan;
+  const { levels: structureLevelsList, segments: structureSegments, floorSegments } = structureLevels(
+    classified.filter(el => el.serviceKind !== "cable"), state.model?.storeys);
+  if (state.source === "ifc") {
+    const ifcShares = groupShares(structureSegments, q.t.concrete);
+    if (ifcShares) {
+      const { other, ...shares } = ifcShares;
+      q.structureShares = shares;
+      q.structureOther = other;
+    }
+  }
+  const steelNotice = openSteelFrame && !ifcInputBasis;
+  const { plans, recommendations, floorSearch, groupBest } = steelNotice || comparisonLimit
+    ? { plans: null, recommendations: null, floorSearch: null, groupBest: null } : projectRecommendations(q, floorSegments);
+  if (floorSearch?.pricingSegments.length) q.structureSegments = floorSearch.pricingSegments;
+  const environmental = plans ? environmentalPlan(plans.candidates, state.environmentalBudgetPct) : null;
+  const selection = state.manualPlan ?? (plans && ifcInput ? { ...plans.baseline.plan, structureByElement: ifcInput.assignments } : null);
+  const manualPlan = plans && normalizeManualPlan(plans, structureSegments, selection);
+  const manualResult = plans && priceManualPlan(plans, q, structureSegments, manualPlan, classified);
+  if (plans) {
+    q.plan = plans.best.plan;
+    if (plans.best.baseline) q.baselinePlan = q.plan;
+  }
   const cmp = plans ? compare(q, state.p) : null;
   const planReference = state.source === "ifc" ? state.uploadedPlanScope?.planReference : undefined;
   const finishUnverified = Object.values(q.finishTakeoff ?? {}).some(item => item.unverified);
-  const includedCostResult = !cmp ? null : cmp.delta === 0 ? "tie" : cmp.delta < 0 ? "selective" : "crush";
-  const scopeLabel = SCOPES[q.scope] ?? SCOPES.unknown;
+  const includedCostResult = !cmp ? null : plans.best.baseline || cmp.delta > 0 ? "crush" : cmp.delta < 0 ? "selective" : "tie";
+  const scopeLabel = ifcInputBasis && ["unknown", "partial"].includes(q.scope) ? "IFC 포함 부재" : SCOPES[q.scope] ?? SCOPES.unknown;
   const comparisonScope = scopeLabel + " · " + num(q.area_m2, 2) + "㎡" + (state.scope !== "below" ? " · 지상 " + num(q.floors) + "층" : "");
-  const review = [];
+  const review = [...(ifcInputBasis?.notes ?? [])];
+  if (manualResult?.assignedStructure?.unpricedElements > 0) review.push(`지정된 구조 부재 ${num(manualResult.assignedStructure.unpricedElements)}개의 공법별 추가 작업비는 견적 확인이 필요합니다.`);
   const serviceEstimate = serviceSalvage(q, state.p);
   if (Object.values(serviceEstimate).some(item => item.source === "area" && Object.values(item.methods).some(result => !result.confirmed))) {
     review.push("동관·폐전선 매각에 연면적 원단위를 사용했습니다. 설치량과 인수 견적을 확인하세요.");
@@ -470,7 +527,7 @@ function derive() {
   if (finishUnverified) review.push("일부 마감재의 물량 및 분별 작업이 미산정입니다.");
   if (steelDismantling(q).excluded) review.push("구조용 철골 절단·인양 도급비가 누락됐습니다.");
   if (q.steelWork && concreteCutModes.some(([mode]) => q.workSchedule[mode].totalDays == null)) review.push("철골 절단·인양 범위가 반영된 공법별 전체 작업일을 공정표에서 확인하세요.");
-  if (cmp && (cmp.crush.transportQuote == null || cmp.selective.transportQuote == null)) review.push("공법별 운반 견적이 모두 입력되기 전까지 운반비는 양쪽 소계에서 제외됩니다.");
+  if (cmp && !ifcInputBasis?.materialsOnly && (q.transportCrush == null || q.transportSel == null)) review.push("운반 견적이 양쪽에 입력되지 않아 상차비와 처리장 거리로 운반비를 추정했습니다.");
   if (q.cutPlanningStatus === "절단 범위 미확인") review.push("콘크리트 절단 대상 범위가 미확인입니다.");
   if (cmp?.unpricedCuts.length) review.push("콘크리트 절단 견적 또는 인양비 적용 조건이 미확정입니다.");
   if (concreteCutModes.some(([mode]) => concreteCut(q, mode).daysMissing)) review.push("절단·인양으로 늘어나는 작업일이 미확인입니다.");
@@ -500,8 +557,8 @@ function derive() {
   }
   const basis = cmp && review.length ? "포함 항목 기준" : null;
   const recommended = cmp && !review.length ? includedCostResult : null;
-  return { classified, q, cutCandidates, cutPlan, openSteelFrame, comparisonLimit, comparisonScope, cmp, plans, recommended, includedCostResult, review, basis, frameAdjustments, finishUnverified, planReference,
-    manualPlan, manualResult, recommendations, structureLevels: structureLevelsList, structureSegments };
+  return { classified, scopedServices, q, cutCandidates, cutPlan, openSteelFrame: steelNotice, ifcInputBasis, comparisonLimit, comparisonScope, partialCase, cmp, plans, recommended, includedCostResult, review, basis, frameAdjustments, finishUnverified, planReference,
+    manualPlan, manualResult, recommendations, environmental, floorSearch, groupBest, floorSegments, structureLevels: structureLevelsList, structureSegments };
 }
 
 /* ---------------- 모델 ---------------- */
@@ -509,7 +566,7 @@ function derive() {
 async function loadPlan(plan, name, planExample = null) {
   try {
     if (plan.schema !== "reclaim-plan/1") throw new Error('schema가 "reclaim-plan/1"이 아닙니다');
-    const { planToIfc, planConditions } = await import("./plan.js?v=scope-height-20261123");
+    const { planToIfc, planConditions } = await import("./plan.js?v=ifc-assigned-input-20261207");
     const b = plan.building || {};
     const conditions = planConditions(plan, { sites: SITES, equipments: EQUIPMENT });
     Object.assign(conditions.values, planExample?.inputs);
@@ -537,6 +594,15 @@ function referenceFor(plan, example, conditions) {
   return plan ? { plan, example, scope: conditions?.values.scope ?? "unknown", basementCapOwner: conditions?.values.basementCapOwner } : null;
 }
 
+function planUsage(building, fallback) {
+  return building?.wasteUnit in rates.wasteUnits ? building.wasteUnit
+    : ifcBuildingUse(building?.usage, building?.name).usage ?? fallback;
+}
+
+function planAsbestosStatus(plan) {
+  return plan?.hazards?.asbestos === true ? "present" : plan?.hazards?.asbestos === false ? "clear" : "unknown";
+}
+
 function workReference() {
   const ref = state.reference;
   const input = ref?.plan.demolition?.work_schedule;
@@ -547,9 +613,19 @@ function workReference() {
     }));
     if (Object.keys(configured).length) return configured;
   }
-  const row = sampleCases.find(item => item.id === state.uploadedPlanScope?.validationId);
+  const id = state.uploadedPlanScope?.validationId;
+  const row = id && ref?.plan.source?.validation_id === id ? sampleCases.find(item => item.id === id) : null;
   if (!row || state.scope !== row.scope || !row.total_days) return null;
   return { crush: { totalDays: row.total_days, structureDays: row.structure_days } };
+}
+
+function applyReferenceSchedule(preserveInputs = false) {
+  const reference = workReference();
+  for (const [mode, , suffix] of concreteCutModes) for (const field of Object.keys(workScheduleFields)) {
+    const value = reference?.[mode]?.[field];
+    const key = workKey(field, suffix);
+    if (Number.isFinite(value) && value >= 0 && (!preserveInputs || state[key] == null)) state[key] = value;
+  }
 }
 
 function usesBasement(scope, model) {
@@ -561,29 +637,43 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
   const version = ++loadVersion;
   state.busy = "IFC를 읽는 중입니다…"; state.error = ""; state.formError = ""; render();
   try {
-    const { parseIfc } = await import("./ifc.js?v=floors-20261203");
+    const { parseIfc } = await import("./ifc.js?v=ifc-scenario-20261207");
     const model = await parseIfc(buffer);
     if (!model.elements.some(e => e.category !== "other" && e.volume > 0)) throw new Error("비용 산정에 사용할 건축 부재 물량을 찾지 못했습니다.");
     const digest = globalThis.crypto?.subtle ? await sha256(buffer) : null;
-    const uploadedPlanScope = !plan && digest ? uploadedPlanScopes[digest] : undefined;
+    const uploadedPlanScope = !plan && !model.scenario ? uploadedPlanCase(digest) : undefined;
     let sourcePlan = plan, sourceExample = planExample;
-    if (uploadedPlanScope?.caseFile) {
-      sourceExample = kalisCases.find(item => item.file.endsWith("/" + uploadedPlanScope.caseFile));
+    let linkedPlanError = "";
+    if (uploadedPlanScope) {
       try {
-        sourcePlan = await json("plans/kalis/" + uploadedPlanScope.caseFile + "?v=scope-height-20261123");
-        const { planConditions } = await import("./plan.js?v=scope-height-20261123");
+        const { caseFile, validationId, materialsOnly, planReference } = uploadedPlanScope;
+        const row = sampleCases.find(item => item.id === validationId);
+        sourceExample = caseFile ? kalisCases.find(item => item.file.endsWith("/" + caseFile)) : null;
+        sourcePlan = caseFile ? await json("plans/kalis/" + caseFile + "?v=scope-height-20261123") : row && validationPlan(row, uploadedPlanScope);
+        if (!sourcePlan?.building) throw new Error("연결된 계획서 데이터가 없습니다.");
+        if (planReference?.asbestosArea) {
+          sourcePlan.hazards = { ...sourcePlan.hazards, asbestos: true, affected_m2: planReference.asbestosArea,
+            source: `석면조사 결과서 p.${planReference.asbestosPage}` };
+        }
+        const { planConditions } = await import("./plan.js?v=ifc-assigned-input-20261207");
         conditions = planConditions(sourcePlan, { sites: SITES, equipments: EQUIPMENT });
         Object.assign(conditions.values, sourceExample?.inputs);
+        if (row?.structure) conditions.values.structure = row.structure;
         if (!/탑재/.test(sourcePlan.demolition?.method ?? "") && conditions.values.equipment === "mounted") delete conditions.values.equipment;
+        if (materialsOnly) conditions.notes = ["계획서가 연결됐습니다. 자재 집계와 현장 순견적을 비교하는 개방형 철골 구조입니다."];
       } catch {
         sourcePlan = null;
+        conditions = null;
+        linkedPlanError = "이 IFC에 해당하는 계획서 데이터를 읽지 못했습니다. 계획서 JSON을 연결하거나 다시 불러오세요.";
       }
     }
     const b = sourcePlan?.building;
     const reference = referenceFor(sourcePlan, sourceExample, conditions);
-    const initialScope = uploadedPlanScope?.scope ?? reference?.scope ?? (model.basementOnlyCandidate ? "below" : "unknown");
+    const initialScope = model.scenario?.scope ?? (uploadedPlanScope?.materialsOnly ? "unknown"
+      : reference?.scope ?? (model.basementOnlyCandidate ? "below" : "unknown"));
+    const appliedConditions = uploadedPlanScope?.materialsOnly ? {} : conditions?.values;
     const referenceArea = planAreaFor(sourcePlan, initialScope, reference?.scope);
-    const resolvedArea = area || referenceArea || uploadedPlanScope?.area;
+    const resolvedArea = area || referenceArea;
     const detectedArea = modelAreaFor(model, initialScope);
     const fileKey = plan && digest ? "rc.ifc." + digest + JSON.stringify(plan.building) : null;
     if (version !== loadVersion) return;
@@ -592,6 +682,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
       try { previous = JSON.parse(store.getItem(fileKey)); } catch {}
     }
     if (previous && !previous.supplementSelected) previous.supplement = false;
+    if (previous && previous.sortScopeRevision !== 1) delete previous.sortScope;
     if (previous && previous.basementCapOwner == null && previous.includeBasementCap === false) previous.basementCapOwner = "above";
     if (previous && previous.height === b?.height_m) delete previous.height;
     if (previous && previous.planEquipmentRevision !== 2 && /탑재|크레인/.test(plan?.demolition?.method || "")) {
@@ -599,32 +690,35 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
       if (previous.site === "tight" && !plan.demolition.site) delete previous.site;
     }
     const previousInputs = Object.fromEntries(projectFields.filter(key => previous?.[key] != null).map(key => [key, previous[key]]));
-    Object.assign(state, { fileKey, plan, planExample, source: "ifc", model, elements: model.elements, fileName: name, overrides: {}, caseId: "", manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "balance",
+    Object.assign(state, { fileKey, plan, planExample, source: "ifc", model, elements: model.elements,
+      fileName: model.scenario ? name.replace(/_가상공법(?=\.ifc$)/i, "_공법배치") : name,
+      overrides: {}, caseId: "", manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: model.scenario ? "manual" : "cost", objective: "cost",
       p: plan ? personalRates : { ...defaults },
       ...Object.fromEntries(caseFields.map((key) => [key, undefined])),
-      uploadedPlanScope, reference, scopeConfirmed: Boolean(plan || sourcePlan || uploadedPlanScope?.scope),
+      uploadedPlanScope, reference, linkedPlanError, scopeConfirmed: Boolean(sourcePlan && !uploadedPlanScope?.materialsOnly && !uploadedPlanScope?.restrictPartial && initialScope !== "unknown"),
       includeFoundation: true,
-      asbestosStatus: sourcePlan?.hazards?.asbestos === true ? "present" : sourcePlan?.hazards?.asbestos === false ? "clear" : "unknown",
+      asbestosStatus: planAsbestosStatus(sourcePlan),
       areaBasis: resolvedArea ? "plan" : detectedArea.basis,
       areaConfirmed: Boolean(resolvedArea),
       area: resolvedArea || Math.round((detectedArea.area || model.gross.area) * 100) / 100,
       floors: initialScope === "below" ? 0 : (Number.isInteger(b?.floors_above) && b.floors_above >= 0 ? b.floors_above : model.aboveFloors ?? model.floors) });
-    const usage = b?.wasteUnit in rates.wasteUnits ? b.wasteUnit
-      : ifcBuildingUse(b?.usage, b?.name).usage ?? model.usage ?? "공동주택";
+    const usage = planUsage(b, model.usage ?? "공동주택");
     Object.assign(state, { ...defaultSiteInputs, scope: initialScope, structure: plan ? "unknown" : defaultSiteInputs.structure, usage,
       labor: "quantity", supplement: false, seed: 1, useCalibration: false, calibrationType: "plan" },
       // 계획서의 현장·장비 조건은, 이 기능 이전에 저장된 값(기본값 "보통")보다 우선한다. 이후 사용자가 고친 값은 유지한다.
-      conditions?.values, previousInputs,
-      Object.fromEntries(["usage", "scope", "equipment", "site"].filter(key => uploadedPlanScope?.[key] != null).map(key => [key, uploadedPlanScope[key]])));
-    if (conditions && !previous?.planApplied) Object.assign(state, conditions.values);
+      appliedConditions, previousInputs);
+    if (appliedConditions && !previous?.planApplied) Object.assign(state, appliedConditions);
     if (previous && !previous.planConditionsRevision) {
       for (const key of ["structure", "scope"]) {
-        if (previous[key] === defaultSiteInputs[key]) state[key] = conditions?.values[key] ?? "unknown";
+        if (previous[key] === defaultSiteInputs[key]) state[key] = appliedConditions?.[key] ?? "unknown";
       }
     }
+    if (sourcePlan?.demolition?.work_schedule || uploadedPlanScope?.applyWorkSchedule) applyReferenceSchedule(true);
     state.needsMountedProduction = conditions?.needsMountedProduction ?? false;
     state.planNotes = conditions?.notes ?? [];
-    state.tab = "model"; state.colorMode = "stream";
+    state.scenarioFloor = ""; state.scenarioMethod = "";
+    state.reportUsesManual = Boolean(model.scenario);
+    state.tab = model.scenario ? "compare" : "model"; state.colorMode = "stream";
   } catch (e) {
     if (version !== loadVersion) return;
     state.tab = "model";
@@ -647,7 +741,7 @@ function scopeInputs(d) {
         <p class="caption muted">지상·지하를 따로 계산할 때 선택한 범위에 한 번만 집계합니다. 실제 철거 대상은 해체계획서에서 확인하세요.</p>` : ""}
       ${state.scope === "below" ? `<label><input type="checkbox" data-set="includeFoundation" ${state.includeFoundation !== false ? "checked" : ""}> 기초 포함</label>` : ""}
       ${state.scope !== "unknown" ? `<label><input type="checkbox" data-set="scopeConfirmed" ${state.scopeConfirmed ? "checked" : ""}> 선택한 IFC 부재가 해체 대상 범위와 일치함을 확인</label>` : ""}
-      ${reference ? `<p>연결된 계획서 · ${esc(reference.plan.source?.document ?? reference.plan.building?.name ?? "현장 계획서")}</p>` : ""}
+      ${reference ? `<p>연결된 계획서 · ${esc(reference.plan.source?.document ?? reference.plan.building?.name ?? "현장 계획서")}${SCOPES[reference.scope] ? " · " + SCOPES[reference.scope] : ""}</p>` : ""}
       ${uploadedIfc() ? '<label class="btn btn-outline">현재 IFC에 계획서 JSON 연결<input type="file" id="scope-plan" accept=".json" hidden></label>' : ""}` : ""}
     ${workingPlan ? `<p>계획서 ${concreteCutModes.filter(([mode]) => workingPlan[mode]).map(([mode, label]) =>
       label + " " + (workingPlan[mode].totalDays ?? "–") + "작업일 / 구조체 " + (workingPlan[mode].structureDays ?? "–") + "일").join(" · ")}
@@ -670,11 +764,14 @@ function scheduleInputs(d) {
   </fieldset>`;
 }
 
-function researchSchedulePanel(q) {
+function researchSchedulePanel(d) {
+  const q = d?.q;
   if (q?.openSteelFrame || q?.steelWork || state.structure === "steel" || state.scope === "below") return "";
   const p = state.p;
-  const estimate = methodScheduleResearch(state.area, p);
-  const withRebar = methodScheduleResearch(state.area, p, { rebarCut: true });
+  const applied = d?.cmp?.crush.schedule.research;
+  const crewInputs = { crews: applied?.crews ?? 1, parallelGain: q?.parallelGain ?? 0 };
+  const estimate = methodScheduleResearch(state.area, p, crewInputs);
+  const withRebar = methodScheduleResearch(state.area, p, { ...crewInputs, rebarCut: true });
   if (!estimate || !withRebar) return "";
 
   const { crush, topple, blast } = estimate.methods;
@@ -689,7 +786,8 @@ function researchSchedulePanel(q) {
     : `철근 절단 제외 압쇄와 발파의 공기가 같아지는 연면적은 약 <b>${num(estimate.crossoverM2)}㎡</b>입니다. 이보다 ${estimate.blastFasterAboveCrossover ? "넓으면" : "좁으면"} 참고식에서 발파 공기가 더 짧습니다.`;
   return `<section class="card workspace-panel" aria-labelledby="schedule-research-title">
     <h2 id="schedule-research-title">공법별 공기 조사</h2>
-    <p class="lead">연면적 ${num(estimate.area)}㎡ · 장비 1조 기준. 고정 공기에 연면적에 비례하는 작업기간을 더합니다.</p>
+    <p class="lead">연면적 ${num(estimate.area)}㎡ · 장비 ${num(estimate.crews)}조 기준. 고정 공기에 연면적에 비례하는 작업기간을 더합니다.</p>
+    ${d?.cmp ? `<p>${applied ? `압쇄 조사 공기 <b>${num(d.cmp.crush.days, 1)}일</b>을 결과와 비용에 반영했습니다. 추천안의 전체 공기는 <b>${num(d.cmp.selective.days, 1)}일</b>입니다.` : `현재 입력의 압쇄 공기는 <b>${num(d.cmp.crush.days, 1)}일</b> (${esc(scheduleBasisLabel(d.cmp.crush.schedule))}). 아래 표는 장비 1조의 조사 참고치입니다.`}</p>` : ""}
     <div class="table-wrap"><table class="tbl">
       <thead><tr><th scope="col">공법</th><th scope="col" class="r">고정 (일)</th><th scope="col" class="r">변동 (일/1,000㎡)</th><th scope="col" class="r">합계 (일)</th><th scope="col">근거</th></tr></thead>
       <tbody>${rows.map(([label, value, basis]) => `<tr><th scope="row">${label}</th><td class="r">${num(value.fixedDays, 1)}</td>
@@ -697,7 +795,7 @@ function researchSchedulePanel(q) {
     </table></div>
     <p>${crossover}</p>
     <p class="caption muted">압쇄 생산성 ${num(estimate.production, 1)}㎥/일(철근 절단 포함 ${num(withRebar.production, 1)}㎥/일)과 잠정 콘크리트 원단위 ${num(estimate.volumePerM2, 3)}㎥/㎡를 사용합니다. 전도 변동 공기는 기본 압쇄와 같습니다. 계수는 ‘단가’에서 수정할 수 있습니다.</p>
-    <p class="caption muted">허가 이후 착수부터 비교합니다. 표준품셈 생산성의 상차·운반은 별도이며 사례의 작업일·달력일과 공정 범위는 추가 확인이 필요합니다. 조사 사례 최저 ${p.research_blast_min_case_floors}층은 관측값입니다. 현장 공정표와 공법 추천에는 기존 현장 입력 및 적용 조건을 사용합니다.</p>
+    <p class="caption muted">조사 공기는 허가 이후 착수부터 비교합니다. 압쇄 생산성은 높이 10m 이하의 지상 대형장비 표준품셈을 참고했습니다. 높이가 미확인인 면적 기반 RC는 이 조건으로 추정합니다. IFC 물량, 현장 공정표, 지하·탑재·복합 공정에는 해당 입력과 장비 산정을 사용합니다. 발파 ${num(p.research_blast_min_case_floors)}층은 조사 사례의 관측 하한이고, ${num(p.sm_blast_min_floors)}층은 모델의 경제성 비교 기준입니다.</p>
   </section>`;
 }
 
@@ -705,6 +803,8 @@ function modelWorkbench(d) {
   const inventory = [["벽체", ["wall"]], ["슬래브", ["slab"]], ["기둥·보", ["column", "beam"]],
     ["내장 마감재", ["covering"]], ["설비 배관", ["pipe"]], ["철근", ["rebar"]]];
   const isIfc = state.source === "ifc";
+  const scenario = state.model?.scenario;
+  const showIfcResults = isIfc && Boolean(d?.comparisonLimit || d?.openSteelFrame);
   return `<div class="model-workspace workspace-panel">
     <section class="model-info">
       <h2>모델 정보</h2>
@@ -716,7 +816,7 @@ function modelWorkbench(d) {
         ${state.busy ? `<p role="status" class="badge badge-info">${esc(state.busy)}</p>` : ""}
         ${state.error ? `<p role="alert" class="badge badge-danger">${esc(state.error)}</p>` : ""}
       </div>
-      <dl class="model-meta"><dt>건물 용도</dt><dd>${d ? esc(state.usage) : "—"}</dd><dt>해체 대상 면적</dt><dd>${d ? num(state.area, 2) + " m²" : "—"}</dd><dt>지상 층수</dt><dd>${d ? num(state.floors) + "층" : "—"}</dd></dl>
+      <dl class="model-meta"><dt>건물 용도</dt><dd>${d ? esc(state.usage) : "—"}</dd><dt>${scenario ? "IFC 모델 면적" : "해체 대상 면적"}</dt><dd>${d ? num(state.area, 2) + " m²" + (state.areaBasis === "plan" ? " · 계획서" : "") : "—"}</dd><dt>지상 층수</dt><dd>${d ? num(state.floors) + "층" : "—"}</dd>${isIfc ? `<dt>${scenario ? "공법 입력" : "계획서"}</dt><dd>${scenario ? "IFC 부재별 공법" : state.reference ? esc(state.reference.plan.source?.document ?? state.reference.plan.building?.name ?? "현장 계획서") : state.linkedPlanError ? "연결 확인 필요" : "연결 없음"}</dd>` : ""}</dl>
     </section>
     <div class="model-preview">${isIfc ? viewerBox() : `<figure class="model-placeholder"><img src="assets/img/reclaim-model.webp" alt=""><figcaption>예시 모델</figcaption></figure>`}</div>
     <section class="model-members">
@@ -726,8 +826,8 @@ function modelWorkbench(d) {
       : `<p class="muted">${d ? "IFC를 불러오면 모델 부재를 확인할 수 있습니다." : "IFC를 불러오면 인식된 부재가 여기에 표시됩니다."}</p>`}
     </section>
   </div>
-  <div class="workspace-actions model-next"><span>${isIfc ? "현장 조건과 인식된 부재를 확인하세요." : "IFC 또는 연면적으로 분석을 시작하세요."}</span>
-    <button class="btn btn-primary" data-tab="methods" ${!d ? "disabled" : ""}>부재별 공법 선택 <span aria-hidden="true">↗</span></button></div>`;
+  <div class="workspace-actions model-next"><span>${scenario ? "3D 모델과 층별 평면도에서 부재의 적용 공법을 확인하세요." : isIfc ? "현장 조건과 인식된 부재를 확인하세요." : "IFC 또는 연면적으로 분석을 시작하세요."}</span>
+    <button class="btn btn-primary" data-tab="${showIfcResults ? "compare" : "methods"}" ${!d ? "disabled" : ""}>${showIfcResults ? "결과 비교 보기" : "부재별 공법 선택"} <span aria-hidden="true">↗</span></button></div>`;
 }
 
 function modelTab(d) {
@@ -738,7 +838,7 @@ function modelTab(d) {
       <details class="plan-source"><summary>해체계획서 데이터로 모델 만들기</summary>
         <div class="row no-print">
           <label class="btn btn-outline">계획서 데이터(JSON) 고르기<input type="file" id="planfile" accept=".json" hidden></label>
-          <button class="btn btn-outline" data-act="plan-sample">계획서 예시 (가상 건물)</button>
+          <button class="btn btn-outline" data-act="plan-sample">계획서 예시 불러오기</button>
           ${kalisCases.length ? `<select class="select" id="plancase" aria-label="국토안전관리원 해체계획서 사례">
             <option value="">국토안전관리원 사례 ${kalisCases.length}건</option>
             ${kalisCases.map(c => `<option value="${esc(c.file)}">${esc(c.label)} · ${esc(c.floors)} · ${num(c.area_m2)}㎡</option>`).join("")}
@@ -748,6 +848,9 @@ function modelTab(d) {
       <div class="form-grid" style="margin-top:16px">
         <div class="field"><label>해체 대상 면적 (㎡)</label><input class="input" type="number" min="1" step="any" data-set="area" value="${state.area}">${state.source === "ifc" && !d?.openSteelFrame && !state.areaConfirmed ? '<button class="btn" data-act="confirm-area">현재 면적 확인</button>' : ""}</div>
         <div class="field"><label>지상 층수 (공기 계산용)</label><input class="input" type="number" min="0" step="1" data-set="floors" value="${state.floors}"></div>
+        <label class="field">폐콘크리트 성상 가정 <select class="select" data-set="concreteCase">${opts(
+          Object.fromEntries(Object.entries(CONCRETE_CASES).map(([key, item]) => [key, item.label])),
+          concreteCaseFor(state.concreteCase))}</select><span class="caption muted">기본은 양쪽 순수 비율 66%. 중간·양호와 조사 B안은 선택형 가정입니다. 조사 B안의 공법별 비율은 ‘근거·민감도’에서 확인할 수 있습니다.</span></label>
         <div class="field"><label>용도·구조 (원단위 기준)</label><select class="select" data-set="usage">${Object.keys(rates.wasteUnits).map((u) => `<option ${u === state.usage ? "selected" : ""}>${u}</option>`).join("")}</select></div>
         <div class="field"><label>대지 조건 (장비 구성)</label><select class="select" data-set="site">${Object.entries(SITES).map(([k, v]) => `<option value="${k}" ${k === state.site ? "selected" : ""}>${v}</option>`).join("")}</select></div>
         <div class="field"><label>발파 해체 검토</label><label class="row"><input type="checkbox" data-set="blastAllowed" ${state.blastAllowed ? "checked" : ""} ${state.site === "tight" || state.site === "restricted" ? "disabled" : ""}> 주변 이격·진동 허용 여건이 확인된 현장</label><span class="caption muted">인접 건물이 가깝거나 유동인구가 많은 도심은 발파를 쓰지 않으므로 기본은 꺼 둡니다.</span></div>
@@ -789,13 +892,17 @@ function modelTab(d) {
           <label><input type="checkbox" data-set="estimateServiceArea" ${state.estimateServiceArea !== false ? "checked" : ""}> IFC 설비 물량이 없으면 연면적으로 추정</label>
           </details>
           </fieldset>
+          ${numeric("serviceSeparationPd", "설비 배관·전선 추가 공수 (인·일)", { placeholder: "빈칸이면 설치 중량 × 가정 품" })}
+          ${numeric("metalSeparationPd", "금속 선별 추가 공수 (인·일)", { placeholder: "빈칸이면 금속 중량 × 가정 품" })}
+          <p class="caption muted">압쇄와 공통 작업을 제외한 추가 공수를 입력합니다. 작업 인원 × 작업시간 ÷ 8로 환산할 수 있습니다.</p>
           ${numeric("selectiveEquipmentHours", "분별 추가 보조 장비 총 가동시간 (h)", { placeholder: "미입력 시 추가 작업일로 추정" })}
           ${numeric("selectiveEquipmentQuote", "분별 선철거·선별 추가 장비 견적 (원)", { placeholder: "입력 시 가동시간 산정 대체" })}
+          ${numeric("haulDistanceKm", "현장→처리장 운반거리 (km)", { placeholder: "기본 30 km" })}
           ${numeric("transportCrush", "일괄 압쇄 수집·운반 견적 (원, VAT 별도)")}
           ${numeric("transportSel", "전면 분별 수집·운반 견적 (원, VAT 별도)")}
-          <p class="caption muted">현장에서 처리장까지 별도로 지불하는 수집·운반비만 입력하세요. 처리 견적에 포함된 운반비는 0원을 입력하고, 비용 자체를 모르면 비워두세요.</p>
+          <p class="caption muted">양쪽 견적이 있으면 현장 견적을 사용합니다. 그 외에는 상차비에 30km 계약 단가를 거리 비례로 환산한 운반비를 더합니다. 처리 견적에 운반비가 포함돼 있다면 해당 운반 견적에 0원을 입력하세요.</p>
           <fieldset><legend>창틀 회수 · 현장 확인값</legend>
-          ${d?.q.windowMode ? `<p>${WINDOW_ASSUMPTION}. 주택의 재질 미확인 창틀은 PVC, 그 외는 알루미늄으로 추정합니다. 창호 유리는 혼합 반출합니다.</p>${numeric("glassPdPerM2","유리 철거 공수 (인·일/㎡)",{placeholder:"미입력 시 프로젝트 기본 창틀 품"})}` : ""}
+          ${d?.q.windowMode ? `<p>${WINDOW_ASSUMPTION}. 주택의 재질 미확인 창틀은 PVC, 그 외는 알루미늄으로 추정합니다. 창호 유리는 혼합 반출합니다.</p>${numeric("glassPdPerM2","창짝·유리 철거 공수 (인·일/㎡)",{placeholder:"미입력 시 창짝 실측 품 참조"})}` : ""}
           <p>유리·보강철을 제외한 프레임 중량을 입력하세요. 규격이 여러 개면 전체 순중량을 총 세트 수로 나눈 값을 사용하세요. 계근한 전체 중량은 1묶음으로 입력할 수 있습니다. 공법별 회수율이 같으면 같은 %를 입력하세요.</p>
           ${frameMaterials.map(([key,label]) => `<h3>${label} 창틀</h3><div class="form-grid">${numeric(key+"Count","세트 수")}${numeric(key+"Kg","세트당 순중량 (kg)")}${d?.q.windowMode ? (key === "al" ? "<p>알루미늄 창틀은 양 공법에서 전량 매각합니다.</p>" : "<p>PVC 창틀은 인수단가 입력 시 양 공법에 전량 적용합니다.</p>") : numeric(key+"Crush","압쇄 회수율 (%)",{max:100}) + numeric(key+"Sel","분별 회수율 (%)",{max:100})}${numeric(key+"Price",key === "pvc" ? "인수단가 (원/kg, 매각 + · 무상 0 · 처리비 −)" : "매입단가 (원/kg)", key === "al" && state.source === "ifc" ? {placeholder: "미입력 시 단가 탭 알루미늄 단가"} : key === "pvc" ? { placeholder: "문헌 참고 " + num(state.p.price_pvc_reference) + "원/kg" } : {})}</div>`).join("")}
           <p>현장 물량은 식별된 IFC 창틀 물량을 대체합니다. 원단위 추정량에는 확인한 창틀이 포함된 것으로 계산합니다. 철거 공수는 작업량 방식의 창틀 면적과 일반해체 공수로 계산합니다.</p></fieldset>
@@ -805,18 +912,20 @@ function modelTab(d) {
             numeric("tileM2", "타일 면적 (㎡)", { placeholder: "IFC 또는 면적비" }),
             numeric("pvcM2", "PVC 창틀 면적 (㎡)", { placeholder: "IFC 또는 면적비" }),
             numeric("alM2", "알루미늄 창틀 면적 (㎡)", { placeholder: "IFC 또는 면적비" }),
-            numeric("carpenterShare","추가 공수 중 목공 (%)",{max:100}),
+            numeric("woodFloorM2", "분별안만 선철거하는 목재 강마루 면적 (㎡)", { placeholder: "확인한 마감 면적" }),
+            numeric("pvcFloorM2", "분별안만 선철거하는 PVC 시트 바닥재 면적 (㎡)", { placeholder: "확인한 마감 면적" }),
+            numeric("carpenterShare", "현장 직종 재지정 · 추가 공수 중 목공 (%)", { max: 100, placeholder: "기본: 표준품셈 직종 배분" }),
             numeric("generalFinishPd", "동일 범위의 일반해체 공수 (인·일)", { placeholder: "기본: 내부 철거 공수 차감" }),
           ].join("") : ""}
         </div>
         <p class="caption muted" style="margin-top:8px">비율 합계에서 남는 혼합·기타 물량은 성상 미확인으로 계산합니다. 높이는 비교 기록에 쓰입니다. 장비 방식은 현장 조건에 맞춰 지정하세요. 작업량 방식의 공란 면적은 식별된 IFC 물량 또는 면적비를 사용합니다.</p>
       </details>
       ${state.formError ? `<p class="badge badge-danger">${esc(state.formError)}</p>` : ""}
-      ${state.source === "ifc" ? `<p class="caption muted" style="margin-top:8px">연면적과 층수는 모델에서 읽어 넣어 두었습니다. 연면적은 ${state.model?.gross?.basis === "slab" ? "바닥 슬래브 면적의 합" : "모델에 바닥 슬래브가 없어 외곽 크기 × 층수로 잡은 값(실제보다 클 수 있음)"}, 층수는 층 이름에서 식별한 지하·옥상 레벨을 제외해 추정합니다. 실제 값과 다르면 고치세요.${state.model?.lengthScale && state.model.lengthScale !== 1 ? ` 이 파일의 길이 단위는 ${state.model.lengthScale === 0.001 ? "mm" : `${state.model.lengthScale} m`}이며 m로 바꿔 계산했습니다.` : ""}</p>` : ""}
+      ${state.source === "ifc" ? `<p class="caption muted" style="margin-top:8px">${state.areaBasis === "plan" ? "해체 대상 면적과 계획서에서 확인한 층수를 적용했습니다. 부재 물량은 불러온 IFC에서 집계합니다." : `IFC 면적은 ${state.model?.gross?.basis === "slab" ? "바닥 슬래브 면적의 합" : "외곽 크기 × 층수로 잡은 추정값"}이며, IFC 지상 층수는 층 이름에서 지하·옥상 레벨을 제외해 추정합니다. 실제 값과 다르면 고치세요.`}${state.model?.lengthScale && state.model.lengthScale !== 1 ? ` 이 파일의 길이 단위는 ${state.model.lengthScale === 0.001 ? "mm" : `${state.model.lengthScale} m`}이며 m로 바꿔 계산했습니다.` : ""}</p>` : ""}
       ${state.planNotes?.length ? `<p class="caption muted">계획서에서 가져온 현장 조건: ${esc(state.planNotes.map(note => note.replace(/\.+$/, "")).join(" · "))}. 실제와 다르면 현장 조건·자재 면적 입력에서 고치세요.</p>` : ""}
       ${state.source === "ifc" && state.model?.volumeCheck ? (({ qto, mesh, medianDiff, over10 }) => `<p class="caption muted">부재 부피: IFC 수량(Qto) ${num(qto)}개 · 형상 계산 ${num(mesh)}개.${qto && medianDiff != null ? ` Qto와 형상 부피 차이 중앙값 ${num(medianDiff * 100, 1)}%${over10 ? `, 10% 넘게 다른 부재 ${num(over10)}개 (Qto 값을 사용)` : ""}.` : ""}${!qto ? " Revit 내보내기에서 \"기본 수량 내보내기(Export base quantities)\"를 켜면 Revit이 계산한 부피를 씁니다." : ""}</p>`)(state.model.volumeCheck) : ""}
     </section>
-    ${researchSchedulePanel(d?.q)}`;
+    ${researchSchedulePanel(d)}`;
   if (!d) return input;
 
   const { q, classified } = d;
@@ -903,6 +1012,10 @@ function planCard(q) {
 }
 
 function viewerBox() {
+  if (state.model?.scenario) {
+    const items = SCENARIO_METHODS.map(key => [MAP_LABEL[key], MAP_COLOR[key]]);
+    return `<div class="viewer" id="viewer"><div class="pick" id="pick">부재를 누르면 적용 공법이 표시됩니다.</div></div>${legend(items)}`;
+  }
   const items = state.colorMode === "stream" ? STREAMS.map((s) => [STREAM_LABEL[s], STREAM_COLOR[s]]) : [["분별해체 대상", METHOD_COLOR.분별], ["구조체와 함께 압쇄 (반투명)", METHOD_COLOR.압쇄]];
   return `<div class="viewer" id="viewer"><div class="modes no-print">
       <button class="btn btn-sm ${state.colorMode === "stream" ? "btn-secondary" : "btn-outline"}" data-color="stream">성상별</button>
@@ -919,6 +1032,10 @@ async function mountViewer(d) {
   const color = id => {
     const e = byId.get(id);
     if (!e) return null;
+    if (model.scenario) {
+      const method = (d.manualPlan?.structureByElement ?? model.scenario.assignments)[id];
+      return method ? MAP_COLOR[method] : [MAP_COLOR.together, 0.18];
+    }
     if (state.colorMode === "stream") return STREAM_COLOR[e.stream];
     return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : [METHOD_COLOR.압쇄, 0.06];
   };
@@ -928,6 +1045,11 @@ async function mountViewer(d) {
     const pick = box.querySelector("#pick");
     viewer = createViewer(box, model, color, id => {
       const e = byId.get(id);
+      if (model.scenario) {
+        const method = (d.manualPlan?.structureByElement ?? model.scenario.assignments)[id];
+        pick.innerHTML = e ? `<strong>${esc(CATEGORY_LABEL[e.category])} #${e.expressID}</strong> · ${method ? MAP_LABEL[method] : "공법 미지정"}` : "부재를 누르면 적용 공법이 표시됩니다.";
+        return;
+      }
       pick.innerHTML = e ? `<strong>${CATEGORY_LABEL[e.category]}</strong> ${esc(e.name)} · ${e.floor}층 · ${num(e.tons, 3)} t · ${STREAM_LABEL[e.stream]}<br><span class="muted">${esc(e.layers.map(l => l.name).join(" + ") || "재료 없음")} · Revit ID ${esc(e.tag || "–")}</span>` : "부재를 누르면 정보가 나옵니다.";
     });
   } catch {
@@ -936,6 +1058,38 @@ async function mountViewer(d) {
 }
 
 /* ---------------- 단가 ---------------- */
+function researchPriceTables() {
+  const research = rates.researchReferences;
+  if (!research) return "";
+  const marketRows = research.markets.map(({ label, range, unit, basis, url }) => `<tr>
+    <th scope="row">${esc(label)}</th><td class="r">${esc(range)} ${esc(unit)}</td>
+    <td>${esc(basis)}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">가격 근거</a>` : ""}</td></tr>`).join("");
+  return `<section class="card">
+    <h2>조사 자료 4번 단가 검토</h2>
+    <details><summary>2026년 공표 중간처리단가와 반입 조건</summary>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">품목</th><th scope="col" class="r">원/t</th><th scope="col">반입 조건</th></tr></thead>
+      <tbody>${research.disposal.map(({ label, value, basis }) => `<tr><th scope="row">${esc(label)}</th><td class="r">${num(value)}</td><td>${esc(basis)}</td></tr>`).join("")}</tbody></table></div>
+      <p class="caption muted">${esc(research.disposalNote)} 폐아스콘·건설오니는 단가 조회용입니다. <a href="${esc(research.disposalUrl)}" target="_blank" rel="noopener">2026년 단가 원표</a></p>
+    </details>
+    <details><summary>금속 등급별 매입가와 순환골재 공급가</summary>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">품목</th><th scope="col" class="r">조사 값</th><th scope="col">등급·시점·검증 내용</th></tr></thead>
+      <tbody>${marketRows}</tbody></table></div>
+      <p class="caption muted">${esc(research.marketNote)}</p>
+    </details>
+  </section>`;
+}
+
+function laborResearchTable() {
+  if (!rates.laborResearch?.rows?.length) return "";
+  const rows = rates.laborResearch.rows.map(({ label, value, unit, basis, url }) => `<tr>
+    <th scope="row">${esc(label)}</th><td>${esc([value, unit].filter(x => x != null).join(" "))}</td>
+    <td>${esc(basis)}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">원문</a>` : ""}</td></tr>`).join("");
+  return `<details class="card"><summary>선행 분리 인력 품 검토</summary>
+    <p class="caption muted">인·일/㎡는 해당 자재의 철거 면적 기준입니다. 논문 표 3·4의 차이 품은 논문 공사면적에 적용합니다. 설비 회수·금속 선별의 추가 품과 작업조 인원은 현장 입력으로 보정할 수 있습니다.</p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">작업</th><th scope="col">품·인원</th><th scope="col">산정 범위와 출처</th></tr></thead><tbody>${rows}</tbody></table></div>
+  </details>`;
+}
+
 function ratesTab() {
   const r = paperMode(paper), ok = r.delta === paper.expected.delta;
   let last = "", rows = "";
@@ -949,7 +1103,8 @@ function ratesTab() {
       <td class="muted">${v.min != null ? `${num(v.min, v.min < 1 ? 5 : v.min < 10 ? 2 : 0)} ~ ${num(v.max, v.min < 1 ? 5 : v.min < 10 ? 2 : 0)}${v.sample === false ? " (대안 비교용)" : ""}` : "–"}</td>
       <td class="muted">${esc(rates.sources[v.source] || "프로젝트 기본값")}${v.date ? ` · ${v.date}` : ""}${v.ref ? `<br><small>${esc(v.ref)}</small>` : ""}</td></tr>`;
   }
-  return `<section class="card"><div class="row" style="justify-content:space-between"><h2>단가·품·회수율</h2><button class="btn btn-outline btn-sm no-print" data-act="reset">기본값으로 되돌리기</button></div>
+  return `${laborResearchTable()}${researchPriceTables()}
+    <section class="card"><div class="row" style="justify-content:space-between"><h2>단가·품·회수율</h2><button class="btn btn-outline btn-sm no-print" data-act="reset">기본값으로 되돌리기</button></div>
       <p class="lead" style="margin-bottom:12px">값을 고치면 비교 결과가 바로 다시 계산됩니다. 모의시행은 탐색 범위가 설정된 입력을 바꿔 비교합니다. 대안 비교용 값과 서로 다른 조건의 공고 단가는 별도로 비교합니다.</p>
       <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th class="r">값</th><th>단위</th><th>범위 (최소 ~ 최대)</th><th>출처 · 기준</th></tr></thead><tbody>${rows}</tbody></table></div>
     </section>
@@ -978,8 +1133,71 @@ function planExampleNotice() {
 function planLimitNotice(d) {
   return `<section class="card"><h2>경제성 산정 보류</h2><p>${esc(state.fileName)}</p>
     ${planExampleNotice()}<p>${esc(d.comparisonLimit)}</p><p class="caption muted">선택한 해체 범위 ${esc(d.comparisonScope)}</p>
-    <div class="row"><button class="btn btn-outline" data-act="scope-settings">현장 조건·모델 물량 보기</button>
+    <div class="row">${state.source === "ifc" ? '<button class="btn btn-outline" data-tab="compare">IFC 물량 결과 보기</button>' : ""}
+    <button class="btn btn-outline" data-act="scope-settings">현장 조건·모델 물량 보기</button>
     ${d.cutPlan.issues.length ? '<button class="btn btn-outline" data-act="cut-settings">절단면 입력 수정</button>' : ""}</div></section>`;
+}
+
+function ifcQuantityTable(label, rows) {
+  return `<div class="table-wrap"><table class="tbl">
+    <thead><tr><th scope="col">${label}</th><th scope="col" class="r">중량 (t)</th><th scope="col" class="r">부재 수</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><th scope="row">${esc(row.label)}</th><td class="r">${ifcTons(row.tons)}</td><td class="r">${num(row.count)}개</td></tr>`).join("")}</tbody>
+  </table></div>`;
+}
+
+function ifcTons(tons) {
+  return tons > 0 && tons < 0.005 ? "&lt;0.01" : num(tons, 2);
+}
+
+function limitedPlanReference(d) {
+  if (d.partialCase) {
+    const row = d.partialCase;
+    const items = [row.area_m2 == null ? "대상 면적 미확인" : `대상 면적 ${num(row.area_m2, 2)}㎡`];
+    if (row.period_length != null) items.push(`계획 기간 ${num(row.period_length, 1)}${PERIOD_UNITS[row.period_unit]}`);
+    else if (row.total_days != null) items.push(`계획 공기 ${num(row.total_days, 1)}일`);
+    if (row.budget_won != null) items.push(`기재 예산 ${num(row.budget_won)}원`);
+    if (row.concrete_t != null) items.push(`콘크리트·시멘트 ${num(row.concrete_t, 2)}t`);
+    return `<section class="card"><h2>부분해체 계획서 참고</h2><p>${items.join(" · ")}</p>
+      <p class="caption muted">${esc(row.source)}</p></section>`;
+  }
+  if (d.planReference) {
+    const { wasteTons, wasteScope, wastePage, asbestosArea, asbestosPage } = d.planReference;
+    return `<section class="card"><h2>해체계획서 참고</h2>
+      <p>계획 폐기물량 · ${Object.entries(wasteTons).map(([key, tons]) => `${STREAM_LABEL[key]} ${num(tons)}t`).join(" · ")}</p>
+      <p>석면 조사 면적 · 지붕 ${num(asbestosArea.roof)}㎡ · 천장 ${num(asbestosArea.ceiling)}㎡</p>
+      <p class="caption muted">폐기물량 ${num(wastePage)}쪽 · ${esc(wasteScope)}. 석면조사 결과서 ${num(asbestosPage)}쪽.</p></section>`;
+  }
+  return "";
+}
+
+function limitedIfcResultsTab(d) {
+  const { totalTons, quantifiedElements, unquantifiedElements, excludedElements, materials, categories, levels } =
+    limitedIfcResults(d.classified, state.model.storeys, d.scopedServices);
+  const restricted = Boolean(d.partialCase);
+  const retainedCount = state.model.retainedCount ?? 0;
+  const review = [...new Set(d.review.filter(note => note !== d.comparisonLimit))];
+  return `<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1><p>${esc(state.fileName)}</p></div></div>
+    ${d.comparisonLimit ? `<section class="card ifc-result-status" aria-labelledby="ifc-status-title">
+      <h2 id="ifc-status-title">전체 공사비·공기·공법 순위 산정에 필요한 자료</h2>
+      <p>${esc(d.comparisonLimit)}</p>
+      <div class="row">${restricted ? '<button class="btn btn-outline" data-tab="model">대상 IFC 다시 불러오기</button>' : '<button class="btn btn-outline" data-act="scope-settings">현장 조건 확인·입력</button>'}
+      ${d.cutPlan.issues.length ? '<button class="btn btn-outline" data-act="cut-settings">절단면 입력 수정</button>' : ""}</div>
+    </section>` : ""}
+    <section class="card" id="ifc-limited-results" aria-labelledby="ifc-limited-title">
+      <h2 id="ifc-limited-title">IFC 물량${restricted ? " · 모델 전체 참고" : ""}</h2>
+      <p>${restricted ? "계획서의 부분해체 대상 외 부재도 아래 집계에 포함될 수 있습니다." : `집계 범위 · ${esc(SCOPES[d.q.scope] ?? SCOPES.unknown)}${d.q.scope === "unknown" ? " (IFC에 포함된 부재)" : ""}`}</p>
+      <dl class="ifc-result-metrics">
+        <div><dt>집계 중량</dt><dd>${totalTons == null ? "미산정" : `${ifcTons(totalTons)} <small>t</small>`}</dd></div>
+        <div><dt>중량 산정 부재</dt><dd>${num(quantifiedElements)} <small>개</small></dd></div>
+        <div><dt>중량 미확인 부재</dt><dd>${num(unquantifiedElements)} <small>개</small></dd></div>
+      </dl>
+      ${materials.length ? ifcQuantityTable("재료", materials) : '<p>선택한 범위에서 중량을 산정할 수 있는 부재가 없습니다.</p>'}
+      ${categories.length ? `<details><summary>부재 종류별 물량</summary>${ifcQuantityTable("부재 종류", categories)}</details>` : ""}
+      ${levels.length ? `<details><summary>층별 물량</summary>${ifcQuantityTable("층", levels)}</details>` : ""}
+      <p class="caption muted">IFC의 중량 또는 형상·재료별 밀도로 산정했습니다. 복합 부재는 재료별 부재 수에 중복 집계될 수 있습니다.</p>
+      ${excludedElements || retainedCount ? `<p class="caption muted">${[retainedCount ? `IFC 존치 표시 ${num(retainedCount)}개` : "", excludedElements ? `집계 제외 분류 ${num(excludedElements)}개` : ""].filter(Boolean).join(" · ")}</p>` : ""}
+    </section>
+    ${d.comparisonLimit ? `${limitedPlanReference(d)}${review.length ? `<section class="card"><details><summary>추가 확인 항목</summary><ul>${review.map(note => `<li>${esc(note)}</li>`).join("")}</ul></details></section>` : ""}` : openSteelNotice(d)}`;
 }
 
 function openSteelNotice(d) {
@@ -987,9 +1205,11 @@ function openSteelNotice(d) {
   const ready = crush != null && selective != null;
   const delta = ready ? selective - crush : null;
   const p = state.p;
-  const crushMaterials = costScenario(d.q, p, "crush").rows.filter(row => row.group === "처리비" || row.group === "매각수익");
+  const crushScenario = costScenario(d.q, p, "crush");
+  const selectiveScenario = costScenario(d.q, p, "selective");
+  const crushMaterials = crushScenario.rows.filter(row => row.group === "처리비" || row.group === "매각수익");
   const concreteNames = new Set([...concreteGrades(p, false, d.q.concreteCase).map(grade => grade.name), "별도 반입 콘크리트 (현장 견적)"]);
-  const selectiveConcrete = costScenario(d.q, p, "selective").rows.filter(row => row.group === "처리비" && concreteNames.has(row.item));
+  const selectiveConcrete = selectiveScenario.rows.filter(row => row.group === "처리비" && concreteNames.has(row.item));
   const selectiveMaterials = [...crushMaterials.filter(row => row.group !== "처리비" || !concreteNames.has(row.item)), ...selectiveConcrete];
   const byItem = rows => new Map(rows.map(row => [row.item, row]));
   const crushRows = byItem(crushMaterials), selectiveRows = byItem(selectiveMaterials);
@@ -999,9 +1219,10 @@ function openSteelNotice(d) {
   const net = rows => rows.reduce((sum, row) => sum + row.amount, 0);
   return `<section class="card"><h2>개방형 철골 · IFC 비용 비교</h2>
     <p>${esc(state.fileName)} · IFC 강재 ${num(d.q.t.metal, 2)}t · 콘크리트 ${num(d.q.t.concrete, 2)}t · 합성수지 ${num(d.q.t.resin, 2)}t</p>
+    ${state.model?.retainedCount ? `<p class="caption muted">IFC에서 존치로 지정한 부재 ${num(state.model.retainedCount)}개를 해체 물량에서 제외했습니다.</p>` : ""}
     ${d.q.panelWeightMissing ? '<p class="caption muted">부속 샌드위치패널 중량 미확인 · 견적에 철거와 처리 범위를 확인하세요.</p>' : ""}
     <p class="verdict">IFC 물량 기준으로 폐콘크리트 처리비와 매각수익을 비교합니다.</p>
-    <p class="caption muted">폐콘크리트 성상은 압쇄 ${concreteGradeLabel(d.q, p, false)}%, 분별 ${concreteGradeLabel(d.q, p, true)}%를 적용합니다. 구조용 철골 회수율은 공통입니다. 고철 수익에는 기초 콘크리트에서 추정한 철근 회수분도 포함합니다. 철골 절단·인양비, 현장 인건비와 운반비는 아래 현장 순견적에 포함해 비교할 수 있습니다.</p>
+    <p class="caption muted">폐콘크리트 성상은 압쇄 ${gradeSharesLabel(crushScenario.concreteGrades)}%, 분별 ${gradeSharesLabel(selectiveScenario.concreteGrades)}%를 적용합니다. 구조용 철골 회수율은 공통입니다. 고철 수익에는 기초 콘크리트에서 추정한 철근 회수분도 포함합니다. 철골 절단·인양비, 현장 인건비와 운반비는 아래 현장 순견적에 포함해 비교할 수 있습니다.</p>
     <div class="table-wrap"><table class="tbl"><thead><tr><th>IFC 물량 기준</th><th class="r">일반해체</th><th class="r">분별해체</th></tr></thead><tbody>
     ${[...names].map(name => "<tr><td>" + esc(name) + "</td>" + materialCell(crushRows.get(name)) + materialCell(selectiveRows.get(name)) + "</tr>").join("")}
     </tbody><tfoot><tr><td>처리비 − 매각수익</td>${amountCell(net(crushMaterials))}${amountCell(net(selectiveMaterials))}</tr></tfoot></table></div>
@@ -1024,12 +1245,25 @@ function openSteelNotice(d) {
 }
 
 
-function concreteGradeLabel(q, p, selective) {
-  return concreteGrades(p, selective, q.concreteCase, q)
-    .map(grade => num(grade.share * 100, 1)).join(" / ");
+function gradeSharesLabel(grades) {
+  return grades.map(grade => num(grade.share * 100, 1)).join(" / ");
 }
 
-function estimateAssumptions(q, p, steelTiming) {
+function concreteStudyTable() {
+  const study = CONCRETE_CASES.studyB;
+  const rows = [
+    ["압쇄", study.crushShares], ["내장재 분리 + 압쇄", study.shares],
+    ...Object.entries(study.methodShares).map(([method, shares]) => [structMethodLabel(method), shares]),
+  ];
+  return `<details><summary>조사 B안 공법별 성상 가정</summary>
+    <p class="caption muted">첨부 조사표의 가정값을 공법별 폐콘크리트 물량에 가중해 적용합니다. 원문 통계의 재활용률·전체 폐기물 혼합 비중과 이 표의 폐콘크리트 성상은 분모가 다릅니다.</p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">공법</th><th scope="col" class="r">순수</th><th scope="col" class="r">건설폐재류</th><th scope="col" class="r">혼합</th></tr></thead>
+    <tbody>${rows.map(([label, shares]) => `<tr><th scope="row">${esc(label)}</th>${shares.map(share => `<td class="r">${num(share * 100)}%</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="caption muted">혼합 열은 전체 폐콘크리트에서 혼합으로 배분한 비율입니다. 혼합분에는 반입물의 가연성 폐기물이 중량 5% 이하인 건설폐재류 혼합 단가를 가정합니다. 별도 반입 견적을 입력한 물량에는 해당 견적이 우선합니다. <a href="https://www.codil.or.kr/filebank/original/RK/OTKCRK220622/OTKCRK220622.pdf" target="_blank" rel="noopener">건설폐기물 재활용 연구 140·150~151쪽</a></p>
+  </details>`;
+}
+
+function estimateAssumptions(q, p, steelTiming, { crush, selective }) {
   const services = serviceSalvage(q, p);
   const rows = [
     ["미회수 철근", `폐콘크리트와 함께 반출 · ${num(p.fee_concrete)}원/t`],
@@ -1039,9 +1273,10 @@ function estimateAssumptions(q, p, steelTiming) {
         concreteCutModes.map(([mode, name]) => `${name} ${serviceYield(methods[mode])}`).join(" / ")}`];
     }),
     ["미회수 기타 금속", `혼합 반출 · ${num(p.fee_mixed_unverified)}원/t`],
-    ["폐콘크리트 성상 배분", `비교용 고정 가정 · 압쇄 ${concreteGradeLabel(q, p, false)}% · 분별 ${concreteGradeLabel(q, p, true)}% (순수 / 가연물 제거 / 가연물 5% 이하). 현장 실측 성상 미확인. 별도 반입 견적 적용분은 이 배분에서 제외.`],
+    ["폐콘크리트 성상 배분", `${CONCRETE_CASES[concreteCaseFor(q.concreteCase)].label} · 압쇄 ${gradeSharesLabel(crush.concreteGrades)}% · 추천 ${gradeSharesLabel(selective.concreteGrades)}% (순수 / 건설폐재류 / 혼합). 혼합은 가연물 기준을 충족하는 건설폐재류+가연물로 가정합니다. 별도 반입 견적 적용량은 제외합니다.`],
     ["보드·타일 공통 선철거", q.labor === "quantity" ? "보드 60%, 타일 100%" : "논문 차이 품 적용"],
-    ["운반비", q.transportCrush == null || q.transportSel == null ? `톤당 ${num((state.p.load_per_t ?? 0) + (state.p.haul_per_t ?? 0))}원 (상차+30km 운반, 천마산 계약단가)` : "현장 견적 적용"],
+    ["운반비", q.transportCrush == null || q.transportSel == null
+      ? `상차비 + ${num(q.haulDistanceKm ?? 30, 1)}km 운반비 (30km 천마산 계약 단가를 거리 비례 환산)` : "양쪽 현장 견적 적용"],
     ["탑재 장비", equipmentMode(q) === "mounted"
       ? `${num((q.mountedBucket != null ? q.mountedBucket > 0.3 : q.mountedLarge) ? p.crush_m3_per_day : p.crush_m3_per_day_small, 1)}㎥/일${q.mountedBucket == null ? (q.mountedLarge ? " (32톤급, 대형 가정)" : " (프로젝트 기본 소형 장비)") : ` (버킷 ${q.mountedBucket}㎥)`}`
       : "지상 장비 적용"],
@@ -1084,7 +1319,9 @@ function estimateAssumptions(q, p, steelTiming) {
     ["창틀", WINDOW_ASSUMPTION + ` · 공통 공수 적용, 알루미늄 ${num(q.alPrice == null ? p.price_aluminum : q.alPrice * 1000)}원/t 전량 매각`],
     ["창틀 기본 재질", "단독·공동주택은 PVC, 그 외는 알루미늄. IFC 재질 정보 우선"],
     ["PVC 창틀", q.pvcPrice == null ? `혼합 반출 · 문헌 인수 참고가 ${num(p.price_pvc_reference)}원/kg` : `인수 견적 ${num(q.pvcPrice)}원/kg`],
-    ["창호 유리", `함께 선철거 후 혼합 반출 · ${num(p.fee_mixed_unverified)}원/t, 유리 공수 ${num(q.glassPdPerM2 ?? p.window_frame_pd_per_m2, 5)}인·일/㎡${q.glassPdPerM2 == null ? " (창틀 품 준용 가정)" : ""}`],
+    ["창짝·유리", `공통 선철거 · 유리 혼합 반출 ${num(p.fee_mixed_unverified)}원/t · 창짝 분리 ${q.glassPdPerM2 != null
+      ? `${num(q.glassPdPerM2, 5)}인·일/㎡ (현장 입력)`
+      : `PVC ${num(p.window_pvc_opening_pd_per_m2, 5)} / 알루미늄 ${num(p.window_al_opening_pd_per_m2, 5)}인·일/㎡ (현장 관측 반출 제외, 재질 미확인 시 평균)`}`],
     ["재료 없는 계단 디딤판", "콘크리트 추정 · 2.4t/㎥"],
   );
   return rows;
@@ -1159,18 +1396,15 @@ function concreteCutBreakEven(q, cmp) {
 
 
 function extraLaborBreakEven(q, p, cmp, work) {
-  if (cmp.unpricedCuts.length) return null;
+  if (cmp.unpricedCuts.length || !(work.persons > 0)) return null;
   const crew = cmp.selective.crews;
-  const carpenterShare = work.persons > 0
-    ? work.rows.filter(row => row.wage === "carpenter").reduce((sum, row) => sum + row.qty, 0) / work.persons
-    : q.labor === "quantity" ? (q.carpenterShare ?? 0) / 100
-      : p.sel_extra_carpenter / (p.sel_extra_carpenter + p.sel_extra_laborer || 1);
+  const wagePerPd = work.rows.reduce((sum, row) => sum + row.qty * laborWage(p, row.wage), 0) / work.persons;
   const extendedDaysPerPd = q.workSchedule?.selective?.totalDays != null ? 0 : (1 - q.overlap) / p.crew_size;
   const excavatorCrew = q.equipmentCrewPeriod === "all"
     && cmp.selective.equipmentCrewDays > 0 ? crew.structure : 0;
   const equipmentPerPd = q.selectiveEquipmentQuote == null && q.selectiveEquipmentHours == null
     ? selectiveEquipmentHoursPerDay(p) * (p.selective_equipment_per_h ?? 0) / p.crew_size : 0;
-  const costPerPd = equipmentPerPd + p.wage_laborer * (1 - carpenterShare) + p.wage_carpenter * carpenterShare
+  const costPerPd = equipmentPerPd + wagePerPd
     + extendedDaysPerPd * (p.indirect_per_day + p.wage_laborer * (crew.standing + excavatorCrew));
   const deltaWithoutExtra = cmp.delta - work.persons * costPerPd;
   return { limit: costPerPd > 0 ? -deltaWithoutExtra / costPerPd : null, deltaWithoutExtra };
@@ -1201,7 +1435,7 @@ function comparisonThresholds(q, p, cmp, work) {
   const labor = extraLaborBreakEven(q, p, cmp, work);
   const { capacity, rows, trips, totals } = wasteHauls(q, p, cmp);
   const displayCell = weight => weight ? num(weight, 2) + "t · " + num(trips(weight)) + "회" : "–";
-  let laborNote = "절단·인양 견적이 입력되면 추가 공수의 손익분기를 계산합니다.";
+  let laborNote = work.persons > 0 ? "절단·인양 견적이 입력되면 추가 공수의 손익분기를 계산합니다." : "현재 추천 조합에서는 추가 분리 공수가 0인·일입니다.";
   if (labor) {
     if (labor.deltaWithoutExtra > 0.005) {
       laborNote = "추가 공수가 0인·일이어도 압쇄가 " + num(labor.deltaWithoutExtra) + "원 저렴합니다.";
@@ -1312,7 +1546,9 @@ function methodsTab(d) {
   }
   const variants = manualMethodVariants(d, group.key, floor?.key ?? "");
   const baseline = variants.get(baseKey);
-  const rows = options.map(({ key, label }) => {
+  const breakerRecovery = (variants.get("mech")?.scrap?.extraRecovered ?? 0) - (baseline?.scrap?.extraRecovered ?? 0);
+  const breakerRecoveryLabel = Math.abs(breakerRecovery) < 0.1 ? signedMeasure(breakerRecovery * 1000, 1, "kg") : signedMeasure(breakerRecovery, 2, "t");
+  const rows = options.map(({ key, label, referenceOnly }) => {
     const result = variants.get(key);
     const reason = structure && key === "topple" && group.key === "slab" ? "수직부재(벽·기둥)에만 적용"
       : structure && key === "blast" && q.blastAllowed === false && q.site !== "tight" && q.site !== "restricted" && Number(q.floors) >= (state.p.sm_blast_min_floors ?? 8) ? "주변 여건상 제외 (발파 미허용)"
@@ -1320,11 +1556,11 @@ function methodsTab(d) {
     const checked = key === selectedKey;
     const status = checked ? "selected" : result ? "" : "unavailable";
     const input = `<input type="radio" name="manual-method" value="${key}" ${checked ? "checked" : ""} ${result ? "" : "disabled"}>`;
-    return `<tr class="${status}"><td><label>${input}<span>${esc(label)}</span></label></td>${
+    return `<tr class="${status}"><td><label>${input}<span>${esc(label)}${referenceOnly || result?.schedule.unverifiedMethods?.includes(key) ? " · 참고" : ""}</span></label></td>${
       result && baseline
         ? key === baseKey
           ? "<td>기준</td><td>기준</td>"
-          : `<td>${won(result.total - baseline.total)}</td><td>${pp(result.recovery.rate - baseline.recovery.rate)}</td>`
+          : `<td>${won(result.total - baseline.total)}</td><td>${methodRecoveryDifference(result.recovery.rate - baseline.recovery.rate)}</td>`
         : `<td colspan="2">${reason}</td>`
     }</tr>`;
   }).join("");
@@ -1357,6 +1593,8 @@ function methodsTab(d) {
         ${floor && !options.some(option => option.key === selectedKey) ? `<p class="note method-scope-note">현재 공법 · ${esc(structMethodLabel(selectedKey))} (전체 층 설정)</p>` : ""}
         <table aria-label="${esc(scopeLabel)} 공법 비교"><thead><tr><th scope="col">적용할 공법</th><th scope="col">순비용 차이</th><th scope="col">회수율 차이</th></tr></thead><tbody>${rows}</tbody></table>
         <p class="note">다른 선택을 유지하고 ${affected}만 ${structure ? "압쇄" : "기본 처리 방식"}로 바꾼 경우와 비교합니다.</p>
+        ${structure && variants.has("mech") ? `<div class="row" role="group" aria-label="브레이커의 철근 분리 범위">${sortScopeButtons()}</div>
+          <p class="note">기계·특수 공법은 대형 브레이커 기준입니다. ${state.sortScope === "raw" ? `압쇄 대비 철근 회수량 ${breakerRecoveryLabel}. ` : ""}회수율 가정은 <button type="button" class="btn-link" data-tab="rates">단가</button>에서 수정할 수 있습니다.</p>` : ""}
         ${floor ? '<p class="note">IFC에서 읽은 층별 콘크리트 물량 비율로 그룹 물량을 나눠 계산합니다.</p>' : ""}
         <div class="effect">선택 공법의 예상 탄소 감축 <b>${tco2(deltaCarbon)} tCO₂</b></div>
         ${structure ? '<p class="note">구조 부재 공법 단가는 가정값입니다. <button type="button" class="btn-link" data-tab="rates">단가 확인</button></p>' : '<p class="note">창호 선철거는 모든 조합에 공통으로 반영됩니다.</p>'}
@@ -1369,137 +1607,317 @@ function methodsTab(d) {
   </section>`;
 }
 
+const RESULT_OPTIONS = { manual: "내가 고른 기법", environmental: "환경·회수 절충 (AI 추천)",
+  cost: OBJECTIVES.cost, recovery: OBJECTIVES.recovery };
+
+function resultOption(d, key) {
+  return key === "environmental" ? d.environmental?.option : d.recommendations[key];
+}
+
 function comparisonScenarios(d) {
-  const { manualResult, recommendations } = d;
-  return [
-    { key: "manual", label: "내가 고른 공법", result: manualResult },
-    ...Object.entries(OBJECTIVES).map(([key, label]) => ({ key, label, result: recommendations[key].result })),
-  ];
+  return Object.entries(RESULT_OPTIONS).map(([key, label]) => ({
+    key, label, result: key === "manual" ? d.manualResult : resultOption(d, key)?.result,
+  }));
+}
+
+// 추천 조합의 비용 판정: 순위 대신 단가 변동 시뮬레이션에서 일괄 압쇄보다 저렴했던 비율로 말한다.
+function recommendationVerdict(d) {
+  const { best, crush } = d.plans;
+  if (best.baseline) return {
+    ...costVerdict({ delta: 0, crushTotal: crush.total, baseline: true }),
+    label: d.plans.objective === "cost" ? "일괄 압쇄가 최저 비용" : "일괄 압쇄 선택",
+  };
+  sim ||= simulate(d.q, state.p, variables(rates), { n: 5000, seed: state.seed });
+  return costVerdict({
+    delta: best.total - crush.total, crushTotal: crush.total, pBetter: sim.pSelective, p10: sim.p10, p90: sim.p90,
+  });
+}
+const verdictBadge = v => `<span class="verdict verdict-${v.key}">${esc(v.label)}</span>`;
+function verdictNote(v) {
+  if (v.key === "baseline") return "현재 기준에서 일괄 압쇄가 선택됐습니다. 결과와 상세 내역에 같은 압쇄 공정과 견적을 적용합니다.";
+  const runs = `단가 변동 ${num(sim.n)}회 중 <b>${num(v.pBetter * 100, 1)}%</b>에서`;
+  if (v.key === "better") return `${runs} 일괄 압쇄보다 저렴했습니다.`;
+  if (v.key === "tie") return `${runs} 일괄 압쇄보다 저렴했습니다. 비용 차이의 P10~P90(${won(v.p10)} ~ ${won(v.p90)})에 0이 포함돼 사실상 동률로 표시합니다.`;
+  return `${runs}만 일괄 압쇄보다 저렴했습니다. 이 단가 범위에서는 일괄 압쇄가 대체로 저렴합니다.`;
+}
+
+function signedMeasure(value, digits, unit) {
+  const rounded = Number(value.toFixed(digits));
+  return `${rounded < 0 ? "−" : rounded > 0 ? "+" : ""}${num(Math.abs(rounded), digits)}${unit}`;
+}
+
+function methodRecoveryDifference(rate) {
+  const points = rate * 100;
+  return Math.abs(points) > 1e-7 && Math.abs(points) < 0.005
+    ? `0.01%p 미만 ${points > 0 ? "증가" : "감소"}` : signedMeasure(points, 2, "%p");
+}
+
+function workdayLabel(d, value, { digits = 1, difference = false } = {}) {
+  if (d.ifcInputBasis?.materialsOnly) return "미산정";
+  return difference ? signedMeasure(value, digits, "일") : `${num(value, digits)}일`;
+}
+
+function ifcBasisNotice(d) {
+  if (!d.ifcInputBasis) return "";
+  return `<p class="caption muted ifc-input-basis">${d.ifcInputBasis.materialsOnly
+    ? "자재 처리비−매각수익과 재활용 효과를 표시합니다. 전체 공사비·공기는 철골 작업 견적과 공정표가 있어야 산정됩니다."
+    : "IFC에 포함된 범위의 물량·지정 공법과 적용 단가로 산정한 추정치입니다."}</p>`;
+}
+
+let environmentalCheckCache;
+function environmentalAssessment(d) {
+  const { reference, option, maxExtraPct } = d.environmental;
+  if (!option) return null;
+  const key = JSON.stringify([recommendationCache?.key, maxExtraPct, state.seed]);
+  if (environmentalCheckCache?.key !== key) {
+    const result = checkEnvironmentalPlan(d.q, state.p, variables(rates), reference, option, maxExtraPct, { seed: state.seed });
+    environmentalCheckCache = { key, result };
+  }
+  return environmentalCheckCache.result;
+}
+
+function environmentalStatus(evaluation) {
+  if (["no_reference", "unpriced_reference"].includes(evaluation.reason)) return "순비용 최소안의 비용·공기를 확인해야 추가 비용 상한을 적용할 수 있습니다.";
+  if (evaluation.reason === "unpriced_candidates") return "탄소를 줄이는 후보의 절단·인양비, 처리비 또는 작업일을 확인해야 합니다.";
+  if (evaluation.reason === "over_budget") return "순탄소를 줄이고 회수율을 유지하는 조합의 추가 비용이 현재 상한을 넘습니다.";
+  if (evaluation.reason === "no_recovery_preserving") return "순탄소를 줄이면서 순비용 최소안의 회수율을 유지하는 조합을 찾지 못했습니다.";
+  return `순비용 최소안보다 순탄소가 ${num(ENVIRONMENTAL_PLAN_MIN_CO2, 2)}tCO₂ 이상 낮은 비교 가능한 조합을 찾지 못했습니다.`;
+}
+
+function floorSearchNote(search) {
+  if (!search?.segmentCount) return "층이 식별된 구조 부재가 없어 건물 전체의 부재 그룹별 조합으로 비교했습니다.";
+  const added = num(search.extraCandidates.length);
+  return `IFC의 층·부재 유형 ${num(search.segmentCount)}개에서 건물 전체 공법과 별도로 층별 적용안 ${added}개를 비교했습니다. ${search.exhaustive
+    ? "압쇄·절단의 적용 가능한 층별 조합을 모두 확인했습니다."
+    : "한 구간을 바꾸는 안과 여러 구간을 함께 바꾸는 안을 포함한 제한 탐색입니다."}`;
+}
+
+function floorPlanRows(segments, plan) {
+  return segments.filter(segment => segment.group && segment.floor).map(segment => ({
+    key: segment.key, label: segment.label, group: segment.group, tons: segment.tons,
+    method: plan.structureBySegment?.[segment.key] ?? plan.structureBySegment?.[`${segment.group}:${segment.floor}`]
+      ?? plan.structure?.[segment.group] ?? "crush",
+  }));
+}
+
+function floorPlanDetails(segments, plan, open) {
+  const rows = floorPlanRows(segments, plan);
+  if (!rows.length) return "";
+  return `<details class="floor-recommendation"${open ? " open" : ""}><summary>선택한 조합의 층별 공법 (${num(rows.length)}개 구간)</summary>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">층 · 구조 부재</th><th scope="col">공법</th><th scope="col" class="r">IFC 콘크리트 (t)</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><th scope="row">${esc(row.label)}</th><td>${esc(structMethodLabel(row.method))}</td><td class="r">${num(row.tons, 2)}</td></tr>`).join("")}</tbody></table></div>
+  </details>`;
+}
+
+function environmentalBasis(d, assessment) {
+  const { option, reference, maxExtraPct, maxExtraWon, affordableCount, eligibleCount, nearest,
+    maxRecoveryGainPp, requiredRecoveryGainPp, recoveryRetainedPct } = d.environmental;
+  const stageC = option && option.result.carbon.emitted - reference.result.carbon.emitted;
+  const stageD = option && option.result.carbon.creditTotal - reference.result.carbon.creditTotal;
+  return `<details class="result-review environmental-basis"><summary>환경·회수 절충안의 선정 기준과 조건 검증</summary>
+    <p>층별 추천은 압쇄·절단을 비교합니다. 기계·특수와 전도는 참고 공법이며, 발파는 현장 조건을 충족할 때 건물 전체 후보로 비교합니다.</p>
+    <p>순비용 최소안보다 순탄소가 ${num(ENVIRONMENTAL_PLAN_MIN_CO2, 2)}tCO₂ 이상 줄고, 회수율을 유지하며, 추가 비용 상한을 지키는 후보를 비교합니다. 이 후보들이 달성할 수 있는 최대 회수율 개선 폭의 ${num(ENVIRONMENTAL_PLAN_RECOVERY_RETENTION * 100)}% 이상을 확보한 조합 중 감축 1t당 추가 순비용이 가장 낮은 안을 고릅니다.</p>
+    <p>추가 비용 상한은 기준 순비용 규모의 ${num(maxExtraPct, 2)}%${maxExtraWon == null ? "" : ` (${num(maxExtraWon)}원)`}입니다.${option ? ` 탄소·회수율·비용 조건을 충족한 ${num(affordableCount)}개 조합 중 ${num(eligibleCount)}개가 개선 폭 기준을 충족했습니다.` : ""}</p>
+    ${option && recoveryRetainedPct != null ? `<p>예산 내 최대 회수율 개선 폭은 ${num(maxRecoveryGainPp, 3)}%p, 적용 기준은 ${num(requiredRecoveryGainPp, 3)}%p입니다. 선정안은 최대 개선 폭의 ${num(recoveryRetainedPct, 1)}%를 확보합니다.</p>` : ""}
+    ${option ? `<p>순비용 최소안 대비 해체·처리 단계 배출(C) ${signedMeasure(stageC, 2, "tCO₂")} · 재활용으로 피한 배출(D) ${signedMeasure(stageD, 2, "tCO₂")}.</p>`
+      : `<p>${esc(environmentalStatus(d.environmental))}${nearest ? ` 탄소 감축과 회수율 유지를 함께 달성하는 최소 추가 비용은 ${num(nearest.deltas.extraWon)}원입니다.` : ""}</p>`}
+    ${assessment ? `<p><strong>조건 표본 ${num(assessment.n)}개 중 ${num(assessment.satisfiedCount)}개 (${num(assessment.share * 100, 1)}%)</strong>에서 선정한 조합이 탄소 감축, 회수율 유지, 추가 비용 상한을 충족했습니다.${assessment.additionalCost ? ` 비교 가능한 표본의 추가 비용 P10~P90은 ${won(assessment.additionalCost.p10)} ~ ${won(assessment.additionalCost.p90)}입니다.` : ""}</p>
+    <p class="caption muted">단가·노무 품·회수율을 조사 범위에서 바꾸고 두 안에 같은 조건을 적용했습니다. 표본 비율은 모형의 민감도를 보여줍니다. 재활용 자재가 신재 생산을 대체하는 효과까지 계산하며, 운영 기간의 비용·탄소는 별도입니다.</p>` : ""}
+  </details>`;
 }
 
 function resultCards(d, selection) {
-  return `<div class="result-cards" role="group" aria-label="조합별 예상 비용과 회수율">
-    ${comparisonScenarios(d).map(({ key, label, result }) => `<button type="button" class="result-card" data-act="result-focus" data-v="${key}" aria-pressed="${key === selection}" aria-controls="selected-result">
-      <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
-      <span class="result-card-caption">예상 순비용</span>
-      <span class="result-card-cost">${mil(result.total, 2)} <small>백만원</small></span>
-      <span class="result-card-metrics"><span>회수율 <strong>${pct(result.recovery.rate)}</strong></span><span>공기 <strong>${num(result.days, 1)}일</strong></span></span>
-    </button>`).join("")}
-  </div>`;
+  const reference = d.recommendations.cost.result;
+  const matchesRecovery = d.environmental.option === d.recommendations.recovery;
+  const focus = key => `data-act="result-focus" data-v="${key}" aria-pressed="${key === selection}" aria-controls="selected-result"`;
+  return `<section class="result-alternatives" aria-labelledby="alternative-heading">
+    <h2 id="alternative-heading">우선순위별 대안</h2>
+    <div class="result-cards" role="group" aria-label="우선순위별 네 가지 대안">
+      ${comparisonScenarios(d).map(({ key, label, result }) => {
+        if (!result) return `<button type="button" class="result-card" ${focus(key)}>
+          <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span><span class="result-card-plan">조건 충족안 없음</span>
+        </button>`;
+        const planName = key === "manual" ? (d.manualPlan.structureByElement ? "IFC 부재별 공법 배치"
+          : d.manualPlan.structureBySegment ? "직접 지정한 층별 공법" : planLabel(d.manualPlan)) : resultOption(d, key).label;
+        const abatement = key === "environmental" ? d.environmental.deltas.abatementCostPerTon : null;
+        return `<button type="button" class="result-card" ${focus(key)}>
+          <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
+          <span class="result-card-plan">${esc(planName)}</span>
+          <span class="result-card-price"><span class="result-card-caption">${d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용"}</span>
+            <span class="result-card-cost">${mil(result.total, 2)} <small>백만원</small></span></span>
+          <span class="result-card-metrics"><span>공기 <strong>${workdayLabel(d, result.days)}</strong></span><span>회수율 <strong>${pct(result.recovery.rate)}</strong></span></span>
+          <span class="result-card-changes">
+            <span>${key === "environmental" ? "추가 순비용" : "비용 차이"} <strong>${won(result.total - reference.total)}</strong></span>
+            <span>작업일 차이 <strong>${workdayLabel(d, result.days - reference.days, { digits: 2, difference: true })}</strong></span>
+            <span>순탄소 차이 <strong>${signedMeasure(result.carbon.net - reference.carbon.net, 2, "tCO₂")}</strong></span>
+            <span>회수율 차이 <strong>${signedMeasure((result.recovery.rate - reference.recovery.rate) * 100, 2, "%p")}</strong></span>
+            ${abatement == null ? "" : `<span class="result-card-abatement">감축 1t당 비용 <strong>${num(abatement)}원</strong></span>`}
+          </span>
+        </button>`;
+      }).join("")}
+    </div>
+    ${matchesRecovery ? '<p class="caption muted">절충안과 재활용 최대안에서 같은 조합이 선정됐습니다.</p>' : ""}
+  </section>`;
 }
 
-// 추천 근거 점검: 1위가 가정값에 기대는지, 가정값이나 선별 범위를 바꾸면 1위가 바뀌는지.
-// 비용 근거가 확인된 구조체 공법: 압쇄(건축 표준시장단가)·기계·특수(토목 표준시장단가 참고). 절단은 절단면적·인양 물량이 가정이라 제외.
-const VERIFIED_STRUCT = new Set(["crush", "mech"]);
-const METHOD_EXTRA_PARAMS = { cut: ["cut_m2_per_t", "cut_lift_t_per_day"] };
-const structMethodsOf = plan => [...new Set(STRUCT_GROUPS.map(g => plan.structure?.[g.key] ?? "crush"))];
-const assumedParamsOf = method => Object.entries(rates.params)
-  .filter(([key, v]) => v.assumed && (key.startsWith(`sm_${method}_`) || (METHOD_EXTRA_PARAMS[method] ?? []).includes(key)) && v.min != null && v.max != null)
-  .map(([key, v]) => ({ key, ...v }));
-let auditCache;
-function recommendationAudit(d) {
-  const { plans, q } = d;
-  const key = recommendationCache?.key;
-  if (auditCache?.key === key && key) return auditCache.value;
-  const best = plans.best;
-  const verified = plans.options.filter(o => structMethodsOf(o.plan).every(m => VERIFIED_STRUCT.has(m)))
-    .reduce((a, b) => (a && a.score <= b.score ? a : b), null);
-  const methods = structMethodsOf(best.plan).filter(m => !VERIFIED_STRUCT.has(m));
-  const assumed = methods.flatMap(m => assumedParamsOf(m).map(param => ({ ...param, method: m })));
-  const flips = [];
-  for (const param of assumed) {
-    for (const value of [param.min, param.max]) {
-      const alt = planOptions(q, { ...state.p, [param.key]: value }, state.objective).best;
-      if (alt.label !== best.label) flips.push({ label: param.label, value, unit: param.unit, best: alt.label });
-    }
-  }
-  const otherScope = q.sortScope === "raw" ? "matched" : "raw";
-  const scopeBest = planOptions({ ...q, sortScope: otherScope }, state.p, state.objective).best;
-  const blastPossible = q.blastAllowed === false && q.site !== "tight" && q.site !== "restricted" && Number(q.floors) >= (state.p.sm_blast_min_floors ?? 8);
-  const blastBest = blastPossible ? planOptions({ ...q, blastAllowed: true }, state.p, state.objective).best : null;
-  const value = { best, verified, methods, assumed, flips, otherScope, scopeBest, blastBest };
-  auditCache = { key, value };
-  return value;
-}
-function auditPanel(d) {
-  const a = recommendationAudit(d);
-  const scopeSeg = Object.entries(SORT_SCOPES).map(([k, label]) => `<button type="button" class="btn btn-sm ${state.sortScope === k ? "btn-secondary" : "btn-outline"}" data-act="sort-scope" data-v="${k}" aria-pressed="${state.sortScope === k}">${esc(label)}</button>`).join("");
-  const same = a.verified && a.verified.label === a.best.label;
-  const flipList = a.flips.length ? `<ul class="audit-flips">${a.flips.map(f => `<li><b>${esc(f.label)}</b>를 ${num(f.value, Math.abs(f.value) < 10 ? 2 : 0)} ${esc(f.unit ?? "")}로 바꾸면 → ${esc(f.best)}</li>`).join("")}</ul>` : "";
-  return `<section class="card workspace-panel audit-panel">
-    <div class="audit-head"><h2>추천 근거 점검</h2><div class="seg" role="group" aria-label="압쇄·브레이커 선별 범위">${scopeSeg}</div></div>
-    <div class="audit-grid">
-      <div><span class="audit-k">현재 입력값 기준 1위</span><b>${esc(a.best.label)}</b>
-        ${a.assumed.length ? `<span class="audit-warn">가정값 포함: ${esc(a.methods.map(m => structMethodLabel(m)).join(", "))} 공법 단가 (${num(a.assumed.length)}개 항목)</span>` : `<span class="audit-ok">구조체 공법 비용은 공개 단가 기준</span>`}</div>
-      <div><span class="audit-k">비용 근거가 확인된 조합 중 1위</span><b>${a.verified ? esc(a.verified.label) : "–"}</b>
-        <span class="muted">${same ? "현재 1위와 같습니다." : a.verified ? `현재 1위보다 ${won(a.verified.delta - a.best.delta)} (압쇄 대비 ${won(a.verified.delta)})` : ""}</span></div>
-    </div>
-    ${a.flips.length ? `<p class="audit-warn"><b>이 값에 따라 1위가 달라짐</b> — 가정값을 범위 끝으로 옮겼을 때:</p>${flipList}` : a.assumed.length ? `<p class="muted">가정값 ${num(a.assumed.length)}개를 범위 끝으로 옮겨도 1위는 바뀌지 않습니다.</p>` : ""}
-    ${a.blastBest ? `<p class="${a.blastBest.label !== a.best.label ? "audit-warn" : "muted"}">발파가 가능한 현장(주변 이격·진동 허용 확인)이라면 1위: <b>${esc(a.blastBest.label)}</b>${a.blastBest.label === a.best.label ? " (같음)" : ` · 현재 1위보다 ${won(a.blastBest.delta - a.best.delta)}`} <span class="muted">— 건물·부재 화면의 '발파 해체 검토'를 켜면 반영됩니다.</span></p>` : ""}
-    <p class="${a.scopeBest.label !== a.best.label ? "audit-warn" : "muted"}">선별 범위를 '${esc(SORT_SCOPES[a.otherScope])}'${(SORT_SCOPES[a.otherScope].charCodeAt(SORT_SCOPES[a.otherScope].length - 1) - 0xAC00) % 28 ? "으로" : "로"} 두면 1위: <b>${esc(a.scopeBest.label)}</b>${a.scopeBest.label === a.best.label ? " (같음)" : ""}</p>
-    <p class="caption muted">선별 범위 맞춤 = 브레이커 표준시장단가(철근 분리·선별 포함)에서 그 안의 분리·선별분(2024·2026 단가 차이로 추정 ${num(state.p.breaker_sort_part_per_m3 ?? 0)}원/㎥)을 빼고 압쇄(선별 미포함)와 비교. 단가 그대로 = 두 표준시장단가를 그대로 비교. 브레이커는 토목 참고단가이고, 벽체·슬래브는 두께 30cm 미만, 기둥·보는 30cm 이상 단가를 씁니다. 절단은 와이어쏘 2023년 설계단가 사례에 톤당 절단면적(가정)과 크레인 공개요금을 곱해 계산합니다. 적용 조건: 전도는 벽·기둥 같은 수직부재에만, 발파는 8층 이상이면서 주변 이격·진동 여건이 확인된 현장(사용자 선택)에서 구조체 전체에 함께 적용합니다. 협소·진입 제한 대지에서는 전도·발파를 쓰지 않습니다.</p>
+function resultBasis(d, selection, verdict, description) {
+  const assessment = environmentalAssessment(d);
+  const quoteNotes = comparisonScenarios(d).flatMap(({ label, result }) => {
+    if (!result) return [];
+    const notes = [result.cut.quoteMissing && "절단·인양 견적 미확인", result.cut.daysMissing && "절단·인양 작업일 미확인",
+      result.unpricedDisposal.length && "일부 처리비 미반영"].filter(Boolean);
+    return notes.length ? [`${label} · ${notes.join(" · ")}`] : [];
+  });
+  const review = [...new Set([...quoteNotes, ...d.review])];
+  return `<section class="card workspace-panel result-basis" aria-labelledby="result-basis-title">
+    <h2 id="result-basis-title">계산 조건과 근거</h2>
+    <label class="environmental-budget">절충안 추가 비용 상한 (%) <input class="input sm" id="environmental-budget" type="number" min="0" max="100" step="any" value="${d.environmental.maxExtraPct}"></label>
+    <p class="caption muted">카드의 비용·공기·순탄소·회수율 차이는 순비용 최소안 대비입니다.</p>
+    <p class="caption muted"><strong>층별 공법 탐색</strong> · ${esc(floorSearchNote(d.floorSearch))}</p>
+    ${description ? `<p class="caption muted">${esc(description)}</p>` : ""}
+    ${verdict ? `<p class="caption muted">${verdictBadge(verdict)} ${verdictNote(verdict)} <button class="btn-link" data-tab="evidence">분석 근거 보기 ↗</button></p>` : ""}
+    ${environmentalBasis(d, assessment)}
+    ${review.length ? `<details class="result-review"><summary>확인할 현장 조건</summary><ul>${review.map(item => `<li>${esc(item)}</li>`).join("")}</ul></details>` : ""}
+    <details class="result-review"><summary>가정별 추천 근거 점검</summary>${auditPanel(d, selection)}</details>
   </section>`;
+}
+
+let auditCache;
+function sortScopeButtons() {
+  return Object.entries(SORT_SCOPES).map(([key, label]) =>
+    `<button type="button" class="btn btn-sm ${state.sortScope === key ? "btn-secondary" : "btn-outline"}" data-act="sort-scope" data-v="${key}" aria-pressed="${state.sortScope === key}">${esc(label)}</button>`).join("");
+}
+
+function auditPanel(d, selection) {
+  const { plans, q } = d;
+  const key = recommendationCache && `${recommendationCache.key}:${selection}:${state.environmentalBudgetPct}`;
+  if (key && auditCache?.key === key) return auditCache.html;
+  const best = selection === "environmental" ? d.environmental.option : resultOption(d, selection) ?? plans.best;
+  const otherScope = q.sortScope === "raw" ? "matched" : "raw";
+  const choice = job => {
+    const alternatives = planOptions(job, state.p, plans.objective);
+    // 단가·성상 가정을 바꿀 때도 현재 탐색한 동일한 층별 배치를 다시 산정한다.
+    const repriced = d.floorSearch?.extraCandidates.map(option => {
+      const result = evaluatePlanOption(job, state.p, option);
+      return { ...option, result, total: result.total, days: result.days, rate: result.recovery.rate, tons: result.recovery.tons,
+        co2: result.carbon.net, delta: result.total - alternatives.crush.total };
+    }) ?? [];
+    const compared = addFloorOptions(alternatives, repriced, state.p);
+    if (selection === "environmental") return environmentalPlan(compared.candidates, state.environmentalBudgetPct).option;
+    return compared.best;
+  };
+  const scopeBest = choice({ ...q, sortScope: otherScope });
+  const alternateGrade = q.concreteCase === "same" ? "good" : "same";
+  const gradeBest = choice({ ...q, concreteCase: alternateGrade });
+  const referenceCount = plans.all.length - plans.candidates.length;
+  const comparison = (condition, option) => `<p class="${option?.label !== best?.label ? "audit-warn" : "muted"}">${esc(condition)} · <b>${esc(option?.label ?? "조건 충족안 없음")}</b>${option ? ` · 압쇄 대비 ${won(option.delta)}` : ""}</p>`;
+  const html = `<section class="card workspace-panel audit-panel">
+    <div class="audit-head"><h2>추천 근거 점검</h2><div class="seg" role="group" aria-label="압쇄·브레이커 선별 범위">${sortScopeButtons()}</div></div>
+    <p>현재 입력의 기준 후보 · <b>${esc(best?.label ?? "조건 충족안 없음")}</b></p>
+    ${comparison("폐콘크리트 성상 " + CONCRETE_CASES[alternateGrade].label, gradeBest)}
+    ${comparison("선별 범위 " + SORT_SCOPES[otherScope], scopeBest)}
+    <p class="caption muted">현재 성상 가정은 ${esc(CONCRETE_CASES[q.concreteCase].label)}입니다. 성상 개선 폭은 처리장 계근·반입 자료로 확인할 수 있습니다.</p>
+    ${referenceCount ? `<p class="caption muted">전도·기계·특수 또는 공기 근거가 부족한 발파 조합 ${num(referenceCount)}개는 수동 비교와 산점도에서 참고로 확인할 수 있습니다.</p>` : ""}
+    <p class="caption muted">철근 분리를 포함하면 브레이커 표준시장단가와 철근 회수율 가정을 적용합니다. 장비만 비교하면 철근 분리·선별 비용과 회수 효과를 뺍니다. 절단·인양은 톤당 절단면적과 크레인 임대 참고값을 적용합니다.</p>
+  </section>`;
+  auditCache = { key, html };
+  return html;
 }
 
 // 선택한 조합 결과와 현재 추천 기준의 검토 자료를 함께 보여준다.
 function optimizeTab(d) {
   if (!d) return empty();
+  if (state.source === "ifc" && (d.comparisonLimit || d.openSteelFrame)) return limitedIfcResultsTab(d);
   if (d.comparisonLimit) return planLimitNotice(d);
   if (d.openSteelFrame) return openSteelNotice(d);
   const { plans, q } = d, p = state.p;
+  const selection = state.resultFocus ?? plans.objective;
+  const heading = '<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div></div>';
+  if (selection === "environmental" && !d.environmental.option) {
+    return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
+      <section class="hero" id="selected-result" aria-label="환경·회수 절충안 결과">
+        <div class="hero-main"><div class="hero-k">환경·회수 절충안</div><p><strong>조건 충족안 없음</strong></p></div>
+        <p>${esc(environmentalStatus(d.environmental))}</p>
+      </section>${resultBasis(d, selection, null, "")}`;
+  }
   const { best, crush, all, available } = plans;
   const manual = d.manualResult;
-  const selection = state.resultFocus ?? plans.objective;
   const isManual = selection === "manual";
-  if (!isManual) sim ||= simulate(q, p, variables(rates), { n: 5000, seed: state.seed });
-  const detailPlan = isManual ? d.manualPlan : best.plan;
-  const detailResult = isManual ? manual : best.result;
-  const objective = OBJECTIVES[plans.objective];
+  const isEnvironmental = selection === "environmental";
+  const selectedOption = resultOption(d, selection) ?? best;
+  const detailPlan = isManual ? d.manualPlan : selectedOption.plan;
+  const detailResult = isManual ? manual : selectedOption.result;
+  const objective = isManual ? OBJECTIVES[plans.objective] : RESULT_OPTIONS[selection];
   const paretoCount = all.filter(o => o.pareto).length;
   const changed = PLAN_GROUPS.filter(g => detailPlan[g.key]).map(g => g.label);
   const byMethod = {};
+  const selectedFloors = floorPlanRows(d.floorSegments, detailPlan);
+  const selectedStructureLabel = group => {
+    const base = detailPlan.structure[group];
+    const methods = new Set(selectedFloors.filter(row => row.group === group).map(row => row.method));
+    if (d.floorSegments.some(segment => segment.group === group && !segment.floor)) methods.add(base);
+    if (methods.size > 1) return "층별 공법";
+    return structMethodLabel(methods.values().next().value ?? base);
+  };
+  const hasAssignedGroup = key => Boolean(d.manualPlan.structureByElement && d.classified.some(el =>
+    d.manualPlan.structureByElement[el.expressID] && assignedStructureGroup(el) === key));
   for (const g of STRUCT_GROUPS) {
-    const method = isManual ? manualStructureLabel(d, g.key) : structMethodLabel(detailPlan.structure[g.key]);
+    if (!plans.activeGroups.includes(g.key) && !(isManual && hasAssignedGroup(g.key))) continue;
+    const method = isManual ? manualStructureLabel(d, g.key) : selectedStructureLabel(g.key);
     (byMethod[method] ||= []).push(g.label);
   }
   const structure = Object.entries(byMethod);
-  const structureSummary = structure.length === 1
+  const structureSummary = !structure.length ? "비교에 포함된 구조 부재 그룹이 없습니다." : structure.length === 1
     ? `구조 부재 공법은 모두 ${structure[0][0]}입니다.`
     : `구조 부재 공법은 ${structure.map(([method, groups]) => `${method}(${groups.join("·")})`).join(", ")}입니다.`;
   const sentence = changed.length ? `선행 분리·회수 대상은 ${changed.join(", ")}입니다. ${structureSummary}` : structureSummary;
   const planRow = (name, chosen, recommended) => `<tr><th scope="row">${esc(name)}</th><td>${esc(chosen)}</td><td><span class="chip${chosen !== recommended ? " chip-on is-different" : ""}">${esc(recommended)}</span></td></tr>`;
-  const structureRows = STRUCT_GROUPS.map(g => planRow(g.label,
-    manualStructureLabel(d, g.key), structMethodLabel(best.plan.structure[g.key]))).join("");
+  const structureRows = STRUCT_GROUPS.map(g => plans.activeGroups.includes(g.key) || hasAssignedGroup(g.key) ? planRow(g.label,
+    manualStructureLabel(d, g.key), isManual ? structMethodLabel(selectedOption.plan.structure[g.key]) : selectedStructureLabel(g.key)) : planRow(g.label, "해당 물량 없음", "해당 물량 없음")).join("");
   const floorRows = manualFloorOverrides(d);
   const groupRows = PLAN_GROUPS.map(g => {
     if (!available[g.key]) return planRow(g.label, "해당 물량 없음", "해당 물량 없음");
-    return planRow(g.label, d.manualPlan?.[g.key] ? g.on : g.off, best.plan[g.key] ? g.on : g.off);
+    return planRow(g.label, d.manualPlan?.[g.key] ? g.on : g.off, selectedOption.plan[g.key] ? g.on : g.off);
   }).join("");
-  const ranked = [...plans.options].sort((a, b) => a.score - b.score);
-  const full = plans.options.find(o => PLAN_GROUPS.every(g => !available[g.key] || o.plan[g.key]) && STRUCT_GROUPS.every(g => o.plan.structure?.[g.key] === "crush"));
+  const ranked = isEnvironmental ? d.environmental.ranked
+    : [...plans.candidates].sort((a, b) => compareScoredPlans(a, b, plans.objective));
+  const rankReference = isEnvironmental ? d.environmental.reference.result : crush;
+  const full = plans.options.find(o => !o.plan.structureBySegment && PLAN_GROUPS.every(g => !available[g.key] || o.plan[g.key]) && STRUCT_GROUPS.every(g => o.plan.structure?.[g.key] === "crush"));
   const top = ranked.slice(0, 5);
-  const rankRows = top.map((o, i) => `<tr${o === best ? ' class="rank-best"' : ""}><td>${i + 1}</td><td>${esc(o.label)}</td><td class="r mono">${won(o.delta)}</td><td class="r mono">${pct(o.rate)}</td><td class="r mono">${tco2(crush.carbon.net - o.co2)}t</td><td class="r mono">${num(o.days, 1)}일</td></tr>`).join("")
-    + (full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분별해체 (비구조 부재 모두 분리 + 구조체 압쇄)</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${tco2(crush.carbon.net - full.co2)}t</td><td class="r mono">${num(full.days, 1)}일</td></tr>` : "")
-    + `<tr class="muted"><td>—</td><td>일괄 압쇄 (기준)</td><td class="r mono">0</td><td class="r mono">${pct(crush.recovery.rate)}</td><td class="r mono">0t</td><td class="r mono">${num(crush.days, 1)}일</td></tr>`;
-  const metric = (label, value, unit, baseline, chosen) => `<div><span>${label}</span><b>${value}<small>${unit}</small></b><span>일괄 압쇄 ${baseline}</span>${isManual ? "" : `<span>내 선택 ${chosen}</span>`}</div>`;
-  const delta = detailResult.total - crush.total;
+  const rankRows = top.map((o, i) => {
+    const deltas = isEnvironmental ? environmentalPlanDeltas(d.environmental.reference, o) : null;
+    return `<tr${o === selectedOption ? ' class="rank-best"' : ""}><td>${i + 1}</td><td>${esc(o.label)}</td><td class="r mono">${won(o.total - rankReference.total)}</td><td class="r mono">${pct(o.rate, isEnvironmental ? 2 : 1)}</td><td class="r mono">${tco2(rankReference.carbon.net - o.co2, isEnvironmental ? 2 : 1)}t</td>
+      ${deltas ? `<td class="r mono">${num(deltas.abatementCostPerTon)}원</td>` : ""}<td class="r mono">${deltas ? workdayLabel(d, deltas.extraDays, { digits: 2, difference: true }) : workdayLabel(d, o.days)}</td></tr>`;
+  }).join("")
+    + (!isEnvironmental && full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분별해체</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${tco2(crush.carbon.net - full.co2)}t</td><td class="r mono">${workdayLabel(d, full.days)}</td></tr>` : "")
+    + (isEnvironmental || top.includes(plans.baseline) ? "" : `<tr class="muted"><td>—</td><td>${esc(plans.baseline.label)} (기준)</td><td class="r mono">0</td><td class="r mono">${pct(crush.recovery.rate)}</td><td class="r mono">0t</td><td class="r mono">${workdayLabel(d, crush.days)}</td></tr>`);
+  const metric = (label, value, unit = "", note = "") => `<div><span>${label}</span><b>${value}${unit ? `<small>${unit}</small>` : ""}</b>${note ? `<small class="hero-stat-detail">${note}</small>` : ""}</div>`;
+  const reference = d.recommendations.cost.result;
+  const ecoDeltas = isEnvironmental ? d.environmental.deltas : null;
+  const verdict = isManual || isEnvironmental ? null : recommendationVerdict(d);
+  const shareOf = q.structureShares;
+  const shareNote = shareOf
+    ? `구조 부재 비중은 IFC 물량 기준입니다: ${STRUCT_GROUPS.map(g => `${g.label} ${num((shareOf[g.key] ?? 0) * 100)}%`).join(" · ")}${q.structureOther > 0.005 ? ` · 기타 콘크리트(기초·계단 등, 압쇄) ${num(q.structureOther * 100)}%` : ""}.`
+    : `구조 부재 비중은 기본 가정입니다: ${STRUCT_GROUPS.map(g => `${g.label} ${num(g.share * 100)}%`).join(" · ")}. IFC를 불러오면 모델 물량으로 나눕니다.`;
   const manualPoint = { delta: manual.total - crush.total, rate: manual.recovery.rate, days: manual.days };
-  return `<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1><p class="lead">내가 고른 공법의 비용과 세 가지 추천안의 비용·회수율을 비교합니다.</p></div></div>
-    ${resultCards(d, selection)}
-    <section class="hero" id="selected-result" aria-label="${isManual ? "내가 고른 공법의 결과" : esc(objective) + " 추천 결과"}">
+  const costLabel = d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용";
+  return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
+    <section class="hero" id="selected-result" aria-label="${isManual ? `${RESULT_OPTIONS.manual}의 결과` : esc(objective) + " 추천 결과"}">
       <div class="hero-main">
-        <div class="hero-k">${isManual ? "내가 고른 공법 · 예상 순비용" : `${num(plans.options.length)}개 대안 중 1위 (${esc(objective)}) · 일괄 압쇄 대비`}</div>
-        <div class="hero-v">${isManual ? `${mil(detailResult.total, 2)} <small>백만원</small>` : won(delta)}</div>
-        <p>${esc(sentence)}</p>
+        <div class="hero-k">${esc(RESULT_OPTIONS[selection])}</div>
+        <div class="hero-v" aria-label="${costLabel} ${mil(detailResult.total, 2)} 백만원">${mil(detailResult.total, 2)} <small>백만원</small></div>
       </div>
       <div class="hero-stats">
-        ${isManual ? `<div><span>일괄 압쇄 대비 순비용 차이</span><b>${won(delta)}</b><span>일괄 압쇄 ${mil(crush.total, 2)}백만원</span></div>` : metric("예상 순비용", mil(detailResult.total, 2), "백만원", `${mil(crush.total, 2)}백만원`, `${mil(manual.total, 2)}백만원`)}
-        ${metric("고품질 회수율", num(detailResult.recovery.rate * 100, 1), "%", pct(crush.recovery.rate), pct(manual.recovery.rate))}
-        ${metric("예상 공기", num(detailResult.days, 1), "일", `${num(crush.days, 1)}일`, `${num(manual.days, 1)}일`)}
+        ${metric(isEnvironmental ? "추가 순비용" : "순비용 차이", won(detailResult.total - reference.total), "", isEnvironmental ? "순비용 최소안 대비" : "")}
+        ${metric("고품질 회수율", num(detailResult.recovery.rate * 100, isEnvironmental ? 2 : 1), "%", ecoDeltas ? `회수율 차이 ${signedMeasure(ecoDeltas.recoveryGainPp, 2, "%p")}` : "")}
+        ${metric("예상 공기", d.ifcInputBasis?.materialsOnly ? "미산정" : num(detailResult.days, 1), d.ifcInputBasis?.materialsOnly ? "" : "일",
+          ecoDeltas && !d.ifcInputBasis?.materialsOnly ? `작업일 차이 ${workdayLabel(d, ecoDeltas.extraDays, { digits: 2, difference: true })}` : "")}
       </div>
-      <div class="hero-foot">${isManual ? "" : `<span>내 선택 대비 순비용 <b>${won(detailResult.total - manual.total)}</b></span> · `}일괄 압쇄 대비 탄소 감축 <b>${tco2(crush.carbon.net - detailResult.carbon.net)} tCO₂</b> · <button class="btn-link" data-tab="impact" data-impact-focus="${selection}">환경 효과 보기 ↗</button>${isManual ? "" : `<br>단가 변동 ${num(sim.n)}회 중 <b>${num(sim.pSelective * 100, 0)}%</b>에서 일괄 압쇄보다 저렴했습니다. <button class="btn-link" data-tab="evidence">분석 근거 보기 ↗</button>`}</div>
+      <div class="hero-foot">
+        ${ecoDeltas ? `<span>순탄소 감축 <b>${num(ecoDeltas.co2Saved, 2)}tCO₂</b> · 감축 1t당 비용 <b>${num(ecoDeltas.abatementCostPerTon)}원</b></span>` : `<span>순탄소 차이 <b>${signedMeasure(detailResult.carbon.net - reference.carbon.net, 2, "tCO₂")}</b></span>`}
+        <div class="row"><button class="btn-link" data-tab="impact" data-impact-focus="${selection}">환경 효과 보기 ↗</button>${isEnvironmental ? '<button class="btn-link" data-tab="insight">탄소값 반영 비교 ↗</button>' : ""}</div>
+      </div>
     </section>
-    ${auditPanel(d)}
     <div class="compare-grid grid-2">
       <section class="card workspace-panel compare-plan"><h2>부재별 해체 계획</h2>
         <div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">부재 그룹</th><th scope="col">내 선택</th><th scope="col">추천 공법</th></tr></thead><tbody>
@@ -1507,7 +1925,8 @@ function optimizeTab(d) {
         </tbody></table></div>
         ${floorRows.length ? `<details><summary>층별로 지정한 공법 (${num(floorRows.length)}건)</summary>
           <ul>${floorRows.map(([label, method]) => `<li>${esc(label)} · ${esc(method)}</li>`).join("")}</ul></details>` : ""}
-        <p class="caption muted">${esc(objective)} 추천안과 비교합니다. 파란 표시는 두 조합에서 공법이 다른 부재입니다.</p>
+        ${floorPlanDetails(d.floorSegments, detailPlan, !isManual && Boolean(detailPlan.structureBySegment))}
+        <p class="caption muted">${esc(objective)} 추천안과 비교합니다. 파란 표시는 두 조합에서 공법이 다른 부재입니다. ${shareNote}</p>
       </section>
       <section class="card workspace-panel compare-analysis"><h2>최적화 과정</h2>
         <div class="steps4">
@@ -1516,21 +1935,22 @@ function optimizeTab(d) {
           <div><b>${num(paretoCount)}</b><span>파레토 조합</span></div>
           <div class="on"><b>1</b><span>추천 조합</span></div>
         </div>
-        ${planScatter(all, best, manualPoint)}
+        ${planScatter(all, selectedOption, manualPoint)}
         <p class="caption muted">왼쪽으로 갈수록 순비용이 낮고, 위로 갈수록 회수율이 높습니다.</p>
       </section>
     </div>
     <section class="card workspace-panel compare-rank"><h2>상위 조합</h2>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>압쇄에서 바꾼 부재</th><th class="r">압쇄 대비</th><th class="r">고품질 회수율</th><th class="r">탄소 감축</th><th class="r">공기</th></tr></thead><tbody>${rankRows}</tbody></table></div>
-      <p class="caption muted">순위 기준은 ${esc(objective)}입니다. 균형 = 순비용 − 회수율 1%p당 ${num(p.recovery_value_per_pp / 10000)}만원. 고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 전도·발파 공법 단가, 절단면적·인양 물량, 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
-    </section>`;
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>조합</th><th class="r">${isEnvironmental ? "추가 순비용" : "압쇄 대비"}</th><th class="r">고품질 회수율</th><th class="r">탄소 감축</th>${isEnvironmental ? '<th class="r">감축 1t당 비용</th>' : ""}<th class="r">${isEnvironmental ? "작업일 차이" : "공기"}</th></tr></thead><tbody>${rankRows}</tbody></table></div>
+      <p class="caption muted">${isEnvironmental ? "조건을 충족한 조합을 감축 1t당 비용이 낮은 순서로 표시합니다. 차이의 기준은 순비용 최소안입니다." : `순위 기준은 ${esc(objective)}입니다.`} 고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 전도·발파 공법 단가, 절단면적·인양 물량, 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
+    </section>
+    ${resultBasis(d, selection, verdict, sentence)}`;
 }
 
 const tco2 = (v, d = 1) => `${v < 0 ? "−" : ""}${num(Math.abs(v), d)}`;
-function scenarioPicker(id, label) {
+function scenarioPicker(id, label, useManual = false) {
   return `<div class="seg scenario-picker" role="group" aria-label="${label}">
-    <input type="radio" id="${id}-manual" name="${id}" value="manual"><label for="${id}-manual">내 선택</label>
-    <input type="radio" id="${id}-recommended" name="${id}" value="recommended" checked><label for="${id}-recommended">추천 조합</label>
+    <input type="radio" id="${id}-manual" name="${id}" value="manual" ${useManual ? "checked" : ""}><label for="${id}-manual">내 선택</label>
+    <input type="radio" id="${id}-recommended" name="${id}" value="recommended" ${useManual ? "" : "checked"}><label for="${id}-recommended">추천 조합</label>
   </div>`;
 }
 
@@ -1568,8 +1988,8 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
       : `K-ETS 배출권 2026년 4월 참고값(약 ${num(kets / 10000, 1)}만 원/t)의 ${num(perTon / kets, 1)}배입니다.`;
     return { key, metrics: [
       {
-        label: saved < 0 ? "연면적당 탄소 증가" : "연면적당 탄소 감축",
-        total: `${num(Math.abs(saved), 1)} tCO₂`,
+        label: `${perArea == null ? "총" : "연면적당"} 탄소 ${saved < 0 ? "증가" : "감축"}`,
+        total: perArea == null ? "" : `총 ${saved < 0 ? "증가" : "감축"} ${num(Math.abs(saved), 1)} tCO₂`,
         value: perArea == null ? num(Math.abs(saved), 1) : num(perArea, 1),
         unit: perArea == null ? "tCO₂" : "kgCO₂/㎡",
         caption: perArea == null ? "일괄 압쇄 대비 예상 순배출 변화" : `연면적 ${num(area)}㎡ 기준${treeNote}`,
@@ -1616,7 +2036,7 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
 
 // 데이터 인사이트: (A) 해체 탄소 감축 비용 곡선, (B) 결정 강건성과 정보 가치
 let robust = { key: "", result: null, running: false, progress: 0, error: "" };
-const robustKey = d => [state.objective, d.plans.all.length, Math.round(d.plans.crush.total), Math.round(d.plans.best.total), JSON.stringify(state.p)].join("|");
+const robustKey = () => JSON.stringify([recommendationCache?.key, state.seed]);
 const ROBUST_DRAWS = 300;
 const decisionLabel = (group, value) => STRUCT_GROUPS.some(g => g.key === group) ? structMethodLabel(value) : value === "on" ? "분리" : "분리 안 함";
 const decisionColor = (group, value) => STRUCT_GROUPS.some(g => g.key === group) ? MAP_COLOR[value] : value === "on" ? MAP_COLOR[group] : MAP_COLOR.together;
@@ -1628,8 +2048,11 @@ function startRobustness(d) {
   const key = robustKey(d);
   if (robust.key === key && (robust.result || robust.running || robust.error)) return;
   robust = { key, result: null, running: true, progress: 0, error: "" };
-  decisionRobustness(d.q, state.p, d.plans, variables(rates), {
+  // 세부 층 배치의 민감도는 결과 카드에서 두 조합을 직접 비교한다.
+  const candidates = d.plans.candidates.filter(option => !option.plan.structureBySegment);
+  decisionRobustness(d.q, state.p, { ...d.plans, best: d.groupBest, candidates }, variables(rates), {
     draws: ROBUST_DRAWS,
+    seed: state.seed,
     onProgress: share => {
       if (robust.key !== key) return;
       robust.progress = share;
@@ -1649,7 +2072,7 @@ function startRobustness(d) {
   });
 }
 
-// 감축 비용 곡선: 가로 = 누적 감축량(t), 세로 = 감축 1t당 비용(원/t). 음수(아래)는 돈을 벌면서 줄이는 선택지.
+// 감축 비용 곡선: 가로는 누적 감축량, 세로는 감축 1t당 순비용이다.
 function abatementChart(curve) {
   if (!curve.length) return '<p class="muted">탄소를 줄이는 선택지가 없습니다.</p>';
   const W = 760, H = 300, L = 70, R = 16, T = 18, B = 34;
@@ -1672,6 +2095,126 @@ function abatementChart(curve) {
     <text x="14" y="${(T + H - B) / 2}" class="mac-axis" text-anchor="middle" transform="rotate(-90 14 ${(T + H - B) / 2})">감축 1t당 비용 (원)</text></svg>`;
 }
 
+
+// C. 가상 건물 데이터셋에서 "어떤 건물·조건일 때 어떤 추천이 나오는가"를 의사결정나무로 학습한다.
+// 데이터셋은 scripts/make_insight_dataset.mjs 가 현재 단가로 만든 파일이며, 이 탭을 열 때 한 번만 불러온다.
+let treeData = { status: "idle", data: null, models: null, error: "" };
+const TREE_OPTS = { maxDepth: 3, minLeaf: 30 };
+const TREE_TARGETS = [
+  { key: "finishLabel", title: "내장 마감재 분리를 추천하는 조건", of: row => row.finish ? "분리" : "분리 안 함" },
+  { key: "structMain", title: "구조체 공법이 압쇄에서 바뀌는 조건", of: row => row.structMain, display: structMethodLabel },
+];
+const TREE_CATS = { site: SITES, labor: { paper: "논문 품", quantity: "자재별 작업량" }, blast: { true: "검토함", false: "검토 안 함" } };
+function treeFeatures(data) {
+  return [
+    { key: "usage", type: "cat", label: "용도" }, { key: "area", label: "연면적", unit: "㎡" }, { key: "floors", label: "지상 층수", unit: "층" },
+    { key: "site", type: "cat", label: "대지 조건" }, { key: "labor", type: "cat", label: "분별 품 산정" }, { key: "blast", type: "cat", label: "발파" },
+    ...data.variables.map(v => ({ key: `p:${v.key}`, label: v.label.replace(/\s*\(.*\)$/, ""), unit: v.unit })),
+  ];
+}
+function ensureTreeModels() {
+  if (treeData.status !== "idle") return;
+  treeData.status = "loading";
+  json("insight-dataset.json?v=environmental-value-20261207").then(data => {
+    const rows = data.rows.map(row => ({ ...row, ...Object.fromEntries(TREE_TARGETS.map(t => [t.key, t.of(row)])) }));
+    const features = treeFeatures(data);
+    const models = TREE_TARGETS.map(target => ({ target, tree: trainTree(rows, features, target.key, TREE_OPTS),
+      score: evaluate(rows, features, target.key, TREE_OPTS) }));
+    treeData = { status: "ready", data, rows, features, models, error: "" };
+  }).catch(error => { treeData = { status: "error", data: null, models: null, error: error.message }; })
+    .finally(() => { if (state.tab === "insight") render(); });
+}
+const treeCondition = (f, op, v) => f.type === "cat"
+  ? `${f.label} ${op} ${TREE_CATS[f.key]?.[String(v)] ?? v}`
+  : `${f.label} ${op} ${num(v, Math.abs(v) < 10 ? 2 : 0)}${f.unit ? ` ${f.unit}` : ""}`;
+function treeSection(d) {
+  if (treeData.status === "error") return `<p class="muted">모의 건물 데이터셋을 불러오지 못했습니다: ${esc(treeData.error)}</p>`;
+  if (treeData.status !== "ready") return '<p class="muted">모의 건물 데이터셋을 불러와 학습하는 중입니다…</p>';
+  const { data, models, rows } = treeData, { q, plans } = d;
+  const here = { usage: state.usage, area: q.area_m2, floors: q.floors, site: q.site, labor: q.labor, blast: q.blastAllowed === true, params: state.p };
+  const actual = { finishLabel: plans.best.plan.finish ? "분리" : "분리 안 함",
+    structMain: mainStructuralMethod(plans.best.plan, plans.activeGroups) };
+  const differences = [
+    state.source !== "area" && "IFC 물량",
+    plans.objective !== data.objective && "추천 기준",
+    q.concreteCase !== data.concreteCase && "폐콘크리트 성상",
+    !insightSnapshotMatches(data, state.p) && "변경된 단가",
+  ].filter(Boolean);
+  const cards = models.map(({ target, tree, score }) => {
+    const display = target.display ?? (label => label);
+    const ruleRows = rules(tree, treeCondition).slice(0, 6).map(rule => `<li><span class="ins-if">${rule.conds.length ? rule.conds.map(esc).join(" 그리고 ") : "모든 건물"}</span>
+      <span class="ins-then">→ <b>${esc(display(rule.label))}</b></span><span class="muted">${num(rule.n)}건 중 ${pct(rule.purity, 0)}</span></li>`).join("");
+    const important = tree.importance.filter(f => f.value > 0.02).slice(0, 4);
+    const predicted = predict(tree, here);
+    const eligible = target.key !== "structMain" || isStructurePredictionEligible(predicted, plans);
+    const predictedText = eligible ? display(predicted) : "현재 조건에서 예측 공법 제외";
+    return `<section class="card ins-model"><h2>${esc(target.title)}</h2>
+      <p class="caption muted">별도 검증 표본 ${num(score.nTest)}건의 계산 모델 일치율 <b>${pct(score.test, 0)}</b> · 가장 흔한 답만 고르면 ${pct(score.baseline, 0)}</p>
+      <ol class="ins-rules">${ruleRows}</ol>
+      ${important.length ? `<h3>결과를 가르는 변수</h3>${important.map(f => `<div class="ins-imp"><span>${esc(f.label)}</span><div class="eco-track"><i style="width:${f.value * 100}%"></i></div><span class="mono">${pct(f.value, 0)}</span></div>`).join("")}` : '<p class="muted">조건에 따라 결과가 갈리지 않았습니다.</p>'}
+      <h3>이 건물</h3>
+      <p>나무의 예측 <b>${esc(predictedText)}</b> · 현재 입력의 계산 <b>${esc(display(actual[target.key]))}</b>
+      ${eligible && !differences.length ? (predicted === actual[target.key] ? '<span class="ins-ok">일치</span>' : '<span class="ins-diff">다름</span>') : ""}</p>
+    </section>`;
+  }).join("");
+  const share = test => pct(rows.filter(test).length / rows.length, 0);
+  const caseRows = (data.cases ?? []).map(c => `<tr><td>${esc(c.name)}<br><small class="muted">${esc(c.wasteUnit)} · ${num(c.area)}㎡ · ${num(c.floors)}층</small></td><td>${esc(c.actual || "–")}</td><td>${esc(c.label)}</td><td class="r mono">${won(c.delta)}</td><td class="r mono">${pct(c.crushRate)} → ${pct(c.rate)}</td></tr>`).join("");
+  return `<p class="caption muted">모의 건물 ${num(rows.length)}동의 용도·면적·층수·대지·공수와 범위가 있는 단가를 바꿔 계산한 뒤 의사결정나무로 요약했습니다. ${esc(data.generatedAt)} 기본 단가 · ${esc(OBJECTIVES[data.objective])} · ${esc(CONCRETE_CASES[concreteCaseFor(data.concreteCase)].label)}. 검증 수치는 모의 입력의 계산 결과를 대상으로 합니다.</p>
+    <div class="tree-stats">
+      ${[["내장 마감재 분리 추천", share(r => r.finish)], ["설비 배관·전선 분리 추천", share(r => r.services)], ["철근·강재·비철 분리 추천", share(r => r.metal)], ["구조체 공법이 압쇄가 아닌 추천", share(r => r.structMain !== "crush")], ["추천안이 압쇄보다 저렴", share(r => r.delta < 0)]]
+        .map(([label, value]) => `<div><b>${value}</b><span>${label}</span></div>`).join("")}
+    </div>
+    <div class="grid-2">${cards}</div>
+    ${differences.length ? `<p class="caption muted">현재 입력의 ${esc(differences.join("·"))} 조건이 모의 학습 기준과 다릅니다. 현재 건물의 결과는 계산 값을 확인하세요.</p>` : ""}
+    ${caseRows ? `<details class="card"><summary>실제 해체계획서 ${num(data.cases.length)}건에 같은 최적화를 적용하면</summary>
+      <div class="table-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>사례 (국토안전관리원 공개본)</th><th>계획서의 해체 공법</th><th>사이트 추천 조합</th><th class="r">압쇄 대비</th><th class="r">고품질 회수율</th></tr></thead><tbody>${caseRows}</tbody></table></div>
+      <p class="caption muted">면적 모드·기본 단가·발파 미검토 조건의 계산입니다. 계획서의 공법은 구조체 해체 장비 중심의 기록이라 내장재 분리 여부와는 직접 대응하지 않습니다.</p></details>` : ""}`;
+}
+
+function insightEnvironmentalSummary(d) {
+  const price = state.insightCarbonPrice;
+  const { reference, option, kind, deltas, carbonValueWon, adjustedExtraWon, breakEvenPrice, recoveryTons, mixedAvoidedTons } =
+    environmentalValue(d.environmental, price);
+  const names = { environmental: "환경·회수 절충안", over_budget: "탄소 감축 대안 (추가 예산 초과)" };
+  const metric = (label, value, description) => `<article class="ins-find"><span class="ins-k">${label}</span>
+    <strong${String(value).length > 12 ? ' class="ins-long"' : ""}>${value}</strong><p>${description}</p></article>`;
+  const costText = adjustedExtraWon < -0.5 ? "감축 가치가 추가 비용을 넘습니다."
+    : adjustedExtraWon > 0.5 ? "감축 가치를 빼고도 추가 비용이 남습니다." : "감축 가치와 추가 비용이 같습니다.";
+  const recoveryChange = recoveryTons == null ? "" : ` · ${signedMeasure(recoveryTons, 2, "t")}`;
+  const mixedChange = mixedAvoidedTons > 0.005 ? ` 혼합잔재도 ${num(mixedAvoidedTons, 2)}t 줄어듭니다.`
+    : mixedAvoidedTons < -0.005 ? ` 혼합잔재는 ${num(Math.abs(mixedAvoidedTons), 2)}t 늘어납니다.` : "";
+  return `<section class="ins-hero" id="insight-environmental" aria-labelledby="insight-environmental-title">
+    <div class="ins-hero-k">${esc(state.source === "ifc" ? state.fileName : state.usage)}</div>
+    <h2 id="insight-environmental-title">환경 대안에 드는 비용과 얻는 효과</h2>
+    ${option ? `<p class="ins-plan-basis"><span>순비용 최소안 <b>${esc(reference.label)}</b></span>
+      <span>${names[kind]} <b>${esc(option.label)}</b></span></p>` : `<p class="ins-plan-basis">${esc(environmentalStatus(d.environmental))}</p>`}
+    <label class="ins-price" for="insight-carbon-price">평가 탄소 가격 (원/tCO₂)
+      <input class="input sm" id="insight-carbon-price" type="number" min="0" step="1" value="${price}">
+    </label>
+    ${option ? `<div class="ins-finds">
+      ${metric("추가 순비용", won(deltas.extraWon), `작업일 ${workdayLabel(d, deltas.extraDays, { digits: 2, difference: true })}`)}
+      ${metric("순탄소 감축", `${num(deltas.co2Saved, 2)} tCO₂`, `탄소 감축 가치 ${formatCostDifference(carbonValueWon)}`)}
+      ${metric("고품질 회수율 변화", signedMeasure(deltas.recoveryGainPp, 2, "%p"), `${pct(reference.rate)} → ${pct(option.rate)}${recoveryChange}`)}
+      ${metric("탄소값 반영 비용 차이", won(adjustedExtraWon), costText)}
+    </div>
+    <p class="ins-value-verdict">${deltas.extraWon < 0.5 ? "이 대안은 추가 순비용 없이 탄소를 줄입니다." : `탄소값으로 추가 비용을 상쇄하려면 <strong>${num(Math.ceil(breakEvenPrice))}원/tCO₂</strong> 이상이 필요합니다.`}${mixedChange}</p>` : ""}
+    <details class="ins-value-basis"><summary>탄소값과 회수 효과의 계산 기준</summary>
+      <p>감축량은 해체·처리와 재활용에 따른 순배출 차이(C + D)입니다. 추가 순비용에서 감축량 × 입력한 탄소 가격을 뺀 값을 비교합니다. 배출권 매각이나 실제 지급액은 계약 조건에서 따로 확인합니다.</p>
+      <p>자재 매각수익은 순비용에 포함됩니다. 고품질 회수량과 혼합잔재 변화는 물량으로 표시합니다. 기본 탄소값은 2026년 4월 KAU25 월평균을 사용합니다. <a href="https://www.nabo.go.kr/board/file/down.do?fid=33319506#page=58" target="_blank" rel="noopener">국회예산정책처 자료</a></p>
+    </details>
+  </section>`;
+}
+
+function inputPlanInsight(d) {
+  if (!d.ifcInputBasis || !d.manualResult) return "";
+  const reference = d.recommendations.cost, result = d.manualResult;
+  const cost = result.total - reference.total, net = result.carbon.net - reference.co2;
+  const recovery = (result.recovery.rate - reference.rate) * 100;
+  return `<section class="card workspace-panel"><h2>IFC 입력 공법의 결과</h2>
+    <p>순비용 최소안 대비 ${d.ifcInputBasis.materialsOnly ? "자재 순비용" : "순비용"} ${won(cost)} · 순탄소 ${signedMeasure(net, 2, "tCO₂")} · 회수율 ${signedMeasure(recovery, 2, "%p")} · 작업일 ${workdayLabel(d, result.days - reference.days, { digits: 2, difference: true })}</p>
+  </section>`;
+}
+
 function insightTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
@@ -1681,32 +2224,28 @@ function insightTab(d) {
   const curve = abatementCurve(options);
   const sweep = carbonPriceSweep(plans);
   startRobustness(d);
+  ensureTreeModels();
   const r = robust.key === robustKey(d) ? robust.result : null;
 
-  const gains = curve.filter(row => row.perTon < 0);
-  const gainTons = gains.reduce((sum, row) => sum + row.abated, 0);
-  const gainWon = -gains.reduce((sum, row) => sum + row.cost, 0);
   const firstSwitch = sweep.length > 1 ? sweep[1].from : null;
   const kets = CARBON_REFS[0].value;
-  const robustCount = r ? r.groups.filter(g => g.verdict === "robust").length : null;
-  const topInfo = r?.information.find(v => v.regret > 0 || v.flips > 0);
-  const finding = (k, big, text, sub) => `<article class="ins-find"><span class="ins-k">${k}</span><strong${String(big).length > 12 ? ' class="ins-long"' : ""}>${big}</strong><p>${text}</p><span class="muted">${sub}</span></article>`;
-  const pending = `<span class="muted">계산 중…</span>`;
 
-  const optionRows = options.map((row, i) => `<tr><td class="mono">${curve.some(c => c.label === row.label) ? curve.findIndex(c => c.label === row.label) + 1 : ""}</td><td>${esc(row.label)}</td>
+  const optionRows = options.map(row => `<tr><td class="mono">${curve.some(c => c.label === row.label) ? curve.findIndex(c => c.label === row.label) + 1 : ""}</td><td>${esc(row.label)}</td>
     <td class="r mono">${manWon(row.cost)}</td><td class="r mono">${num(row.abated, 1)}</td>
-    <td class="r mono ${row.perTon != null && row.perTon < 0 ? "eco-good" : ""}">${row.perTon == null ? '<span class="muted">탄소 증가</span>' : wonPerT(row.perTon)}</td></tr>`).join("");
-  const sweepRows = sweep.map(s => `<li><span class="mono">${s.to == null ? `${num(s.from)}원/t 이상` : `${num(s.from)} ~ ${num(s.to)}원/t`}</span>
+    <td class="r mono ${row.perTon != null && row.perTon < 0 ? "eco-good" : ""}">${row.perTon == null ? `<span class="muted">${row.abated < -1e-6 ? "탄소 증가" : "감축량 없음"}</span>` : wonPerT(row.perTon)}</td></tr>`).join("");
+  const maxSweepPrice = 300000;
+  const sweepRows = sweep.map(s => `<li><span class="mono">${num(s.from)} ~ ${num(s.to ?? maxSweepPrice)}원/t</span>
     <b>${esc(s.option.label)}</b><span class="muted">탄소 ${num(s.abated, 1)} t 감축 · 압쇄 대비 ${won(s.cost)}</span></li>`).join("");
   const switchText = firstSwitch == null
-    ? `탄소 가격을 ${num(300000)}원/t까지 올려도 비용 최적 조합이 바뀌지 않습니다. 이 건물에서는 경제성과 탄소 감축이 충돌하지 않습니다.`
-    : `탄소 가격이 <b>${num(firstSwitch)}원/t</b>을 넘으면 비용 최적 조합이 바뀝니다. ${firstSwitch < kets ? `지금 K-ETS 배출권 가격(약 ${num(kets / 10000, 1)}만 원/t)보다 낮은 수준이라, 탄소 비용을 반영하면 이미 넘어선 전환점입니다.` : `K-ETS 배출권 가격(약 ${num(kets / 10000, 1)}만 원/t)의 ${num(firstSwitch / kets, 1)}배입니다.`}`;
+    ? `검토 범위인 0~${num(maxSweepPrice)}원/t에서 비용 최저 조합이 유지됩니다.`
+    : `전체 후보에서 최적 조합이 처음 바뀌는 가격은 <b>${num(firstSwitch)}원/t</b>입니다. KAU25 2026년 4월 평균의 ${num(firstSwitch / kets, 1)}배입니다.`;
 
   let robustBody;
+  const groupCandidateCount = plans.candidates.filter(option => !option.plan.structureBySegment).length;
   if (!r) {
     robustBody = robust.error && robust.error !== "cancelled"
       ? `<p class="muted">분석하지 못했습니다: ${esc(robust.error)}</p>`
-      : `<div class="robust-wait"><p>단가 ${num(variables(rates).length)}종을 ${num(ROBUST_DRAWS)}번 무작위로 흔들어 조합 ${num(plans.options.length)}개를 매번 다시 최적화하고 있습니다.</p>
+      : `<div class="robust-wait"><p>단가 ${num(variables(rates).length)}종을 ${num(ROBUST_DRAWS)}번 표본 추출해 건물 공통 공법 후보 ${num(groupCandidateCount)}개를 다시 계산합니다.</p>
         <div class="robust-progress" id="robust-progress"><i style="width:${Math.round(robust.progress * 100)}%"></i></div><span class="mono" id="robust-progress-label">${Math.round(robust.progress * 100)}%</span></div>`;
   } else {
     const groupRows = r.groups.map(g => `<div class="robust-row">
@@ -1740,26 +2279,17 @@ function insightTab(d) {
     </div>`;
   }
 
-  return `<section class="ins-hero">
-      <div class="ins-hero-k">${esc(state.source === "ifc" ? state.fileName : state.usage)} · 조합 ${num(plans.all.length)}개 × 단가 ${num(variables(rates).length)}종 불확실성</div>
-      <h2>정답 하나 대신, <em>어떤 결정이 단단하고 어떤 결정이 데이터에 흔들리는지</em>, 탄소 가격이 얼마일 때 전략이 바뀌는지를 찾습니다</h2>
-      <div class="ins-finds">
-        ${finding("돈을 벌면서 줄이는 탄소", `${num(gainTons, 1)} t`, "추가 비용 없이(오히려 이익) 줄일 수 있는 탄소", gains.length ? `${gains.length}개 선택지 · 합계 이익 ${manWon(gainWon)}` : "해당 선택지 없음")}
-        ${finding("탄소 가격 전환점", firstSwitch == null ? "없음" : `${num(firstSwitch)}원/t`, "이 가격을 넘으면 비용 최적 조합이 바뀜", firstSwitch == null ? `${num(300000)}원/t까지 같은 조합` : `K-ETS 약 ${num(kets / 10000, 1)}만 원/t 대비 ${num(firstSwitch / kets, 2)}배`)}
-        ${finding("단가가 흔들려도 같은 결정", r ? `${robustCount} / ${r.groups.length}` : "…", "부재 그룹 가운데 90% 이상 같은 결정이 나온 그룹", r ? `추천 조합 전체 유지 ${pct(r.recommendedShare, 0)}` : pending)}
-        ${finding("가장 먼저 모아야 할 데이터", r ? (topInfo ? esc(topInfo.label) : "없음") : "…", r ? (topInfo ? `범위 끝이면 추천을 따를 때 최대 ${manWon(topInfo.regret)} 손해` : "어느 단가도 추천을 바꾸지 않음") : "단가 하나씩 범위 끝으로 옮겨 보는 중", r ? `${r.information.filter(v => v.flips).length}종이 결정을 바꿈` : pending)}
-      </div>
-    </section>
+  return `${ifcBasisNotice(d)}${inputPlanInsight(d)}${insightEnvironmentalSummary(d)}
 
     <h2 class="ins-part">A. 해체 탄소 감축 비용 곡선</h2>
     <div class="grid-2 ins-a">
       <section class="card"><h2>탄소 1t을 줄이는 데 드는 돈</h2>
-        <p class="caption muted">일괄 압쇄에서 한 가지만 바꾼 선택지를 감축 1t당 비용이 싼 순서로 쌓았습니다. 막대 너비는 감축량, 높이는 1t당 비용입니다. 0 아래는 돈을 벌면서 탄소도 줄이는 선택지입니다. 같은 부재 그룹의 공법은 서로 대안이라 그룹마다 가장 효율적인 공법 하나만 쌓았습니다.</p>
+        <p class="caption muted">일괄 압쇄에서 한 가지만 바꾼 효과입니다. 막대 너비는 감축량, 높이는 감축 1t당 비용입니다. 0 아래는 순비용도 절감되는 선택지입니다. 부재 그룹마다 감축 1t당 비용이 가장 낮은 공법을 표시합니다.</p>
         ${abatementChart(curve)}
         <p class="caption muted">↕ 표시는 1t당 금액이 그래프 범위를 넘는 선택지입니다 (감축량이 작아 1t당 값이 커짐). 정확한 값은 표에 있습니다.</p>
       </section>
       <section class="card"><h2>탄소 가격에 따라 바뀌는 최적 조합</h2>
-        <p class="caption muted">조합 ${num(plans.all.length)}개 전체에 대해 '순비용 + 탄소 가격 × 순배출량'이 가장 낮은 조합을 찾았습니다 (재활용 가치 가중치 없이 비용만 기준).</p>
+        <p class="caption muted">추천 후보 ${num(plans.candidates.length)}개 중 '순비용 + 탄소 가격 × 순배출량'이 가장 낮은 조합을 찾았습니다.</p>
         <p>${switchText}</p>
         <ol class="sweep-list">${sweepRows}</ol>
         <p class="caption muted">참고 가격 · ${CARBON_REFS.map(ref => `${esc(ref.label)}: ${esc(ref.note)}`).join(" / ")}</p>
@@ -1773,11 +2303,42 @@ function insightTab(d) {
     <h2 class="ins-part">B. 결정 강건성과 데이터의 가치</h2>
     ${robustBody}
 
+    <h2 class="ins-part">C. 건물 조건에 따라 추천이 갈리는 지점 (의사결정나무)</h2>
+    ${treeSection(d)}
+
     <details class="card ins-method"><summary>분석 방법과 한계</summary>
-      <p><b>A.</b> 선택지마다 (조합 순비용 − 일괄 압쇄 순비용) ÷ (압쇄 순배출 − 조합 순배출)을 계산합니다. 탄소 가격 분석은 0 ~ ${num(300000)}원/t 범위에서 1,000원 간격으로 최적 조합을 찾고, 조합이 바뀌는 지점은 두 조합의 비용이 같아지는 가격으로 정확히 계산합니다.</p>
-      <p><b>B.</b> 단가 탭에서 최소·최대 범위가 있는 단가 ${num(variables(rates).length)}종을 현재 값을 최빈값으로 하는 삼각분포에서 ${num(ROBUST_DRAWS)}번 뽑고, 매번 조합 ${num(plans.options.length)}개를 '${esc(OBJECTIVES[plans.objective])}' 기준으로 다시 최적화합니다. 정보 가치는 단가 하나만 최소·최대로 옮겼을 때 지금 추천을 따를 때의 손해(재활용 가치를 포함한 점수 차이)입니다.</p>
+      <p><b>A.</b> 선택지마다 (조합 순비용 − 일괄 압쇄 순비용) ÷ (압쇄 순배출 − 조합 순배출)을 계산합니다. 탄소 가격 분석은 0 ~ ${num(maxSweepPrice)}원/t 범위에서 1,000원 간격으로 최적 조합을 찾고, 최적안이 바뀌면 두 조합의 평가비용이 같아지는 가격을 구합니다.</p>
+      <p><b>B.</b> 범위가 있는 단가 ${num(variables(rates).length)}종을 현재 값을 최빈값으로 하는 삼각분포에서 ${num(ROBUST_DRAWS)}번 뽑고, 매번 건물 공통 공법 후보 ${num(groupCandidateCount)}개를 '${esc(OBJECTIVES[plans.objective])}' 기준으로 다시 계산합니다. 층별 절충안의 민감도는 결과 비교에서 확인합니다.</p>
       <p>한계: 기계·특수 공법(표준시장단가)과 발파(보도·논문 역산)는 근거가 있지만 전도 공법 단가, 절단의 크레인 인양비, 발파 고정비의 바닥면적 가정 등은 아직 가정값이라 숫자 자체보다 <b>결정의 구조</b>(무엇이 단단하고 무엇이 흔들리는지, 무엇을 먼저 조사해야 하는지)를 읽어야 합니다. 팀이 모은 실측 단가로 범위를 좁히면 같은 분석이 그대로 더 정확해집니다. 탄소 참고 가격은 2026년 4월 보도 기준입니다.</p>
     </details>`;
+}
+
+function impactCarbonBalance(crush, scenarios) {
+  const baseline = crush.carbon;
+  const metric = (label, value) => `<div><dt>${label}</dt><dd>${signedMeasure(value, 2, " tCO₂")}</dd></div>`;
+  return `<section class="card workspace-panel impact-carbon-balance" aria-labelledby="impact-carbon-balance-title">
+    <h2 id="impact-carbon-balance-title">순탄소 변화의 원인</h2>
+    <p class="caption muted">일괄 압쇄 대비 · 해체·처리 배출 변화에서 재활용으로 피한 배출 변화를 뺍니다.</p>
+    ${scenarios.map(({ key, label, result }) => {
+      const { carbon } = result;
+      const emitted = carbon.emitted - baseline.emitted;
+      const avoided = carbon.creditTotal - baseline.creditTotal;
+      const net = carbon.net - baseline.net;
+      const method = carbon.method - baseline.method;
+      const reason = net >= 0.005 && emitted > 0 && avoided > 0
+        ? "재활용으로 더 줄인 배출량보다 해체·처리에서 늘어난 배출량이 큽니다."
+        : net <= -0.005 && emitted > 0 && avoided > 0
+          ? "해체·처리에서 늘어난 배출량보다 재활용으로 더 줄인 배출량이 큽니다." : "";
+      return `<div data-scenario="${key}">
+        <dl aria-label="${esc(label)}의 탄소 변화">
+          ${metric("해체·처리 배출 (C)", emitted)}
+          ${metric("재활용으로 피한 배출 (D)", avoided)}
+          ${metric("순배출 변화 (C + D)", net)}
+        </dl>
+        ${reason || method >= 0.005 ? `<p>${reason}${method >= 0.005 ? ` 구조체 공법에 따른 추가 배출은 ${num(method, 2)}tCO₂입니다.` : ""}</p>` : ""}
+      </div>`;
+    }).join("")}
+  </section>`;
 }
 
 function impactTab(d) {
@@ -1785,19 +2346,24 @@ function impactTab(d) {
   if (d.comparisonLimit) return planLimitNotice(d);
   if (d.openSteelFrame) return openSteelNotice(d);
   const { plans } = d, p = state.p;
-  const { best, crush } = plans;
+  const { crush } = plans;
   const cc = crush.carbon;
-  const lowCarbon = plans.options.reduce((lowest, option) => option.co2 < lowest.co2 ? option : lowest, best);
-  const scenarios = comparisonScenarios(d);
+  const lowCarbon = d.recommendations.carbon;
+  const alternatives = comparisonScenarios(d);
+  const scenarios = alternatives.filter(({ result }) => result);
   const active = scenarios.some(({ key }) => key === state.impactFocus) ? state.impactFocus : plans.objective;
   const visibility = scenarios.map(({ key }) =>
     `.impact-view:has(#impact-${key}:checked) [data-scenario]:not([data-scenario="${key}"]){display:none}`).join("");
-  const tiles = scenarios.map(({ key, label, result }) => {
+  const tiles = alternatives.map(({ key, label, result }) => {
+    if (!result) return `<label class="impact-scenario result-card-unavailable">
+      <input type="radio" name="impact" id="impact-${key}" value="${key}" disabled>
+      <span class="impact-scenario-label">${esc(label)}</span><span class="caption muted">조건 충족안 없음</span>
+    </label>`;
     const saved = cc.net - result.carbon.net;
     return `<label class="impact-scenario">
       <input type="radio" name="impact" id="impact-${key}" value="${key}" ${key === active ? "checked" : ""}>
       <span class="impact-scenario-label">${esc(label)}</span>
-      <strong class="impact-scenario-value${saved < 0 ? " is-increase" : ""}">${num(Math.abs(saved), 1)} tCO₂ ${saved < 0 ? "증가" : "감축"}</strong>
+      <strong class="impact-scenario-value${saved <= -0.005 ? " is-increase" : ""}">${Math.abs(saved) < 0.005 ? "순배출 변화 0.01t 미만" : `${num(Math.abs(saved), 2)} tCO₂ ${saved < 0 ? "증가" : "감축"}`}</strong>
       <span class="impact-scenario-recovery">고품질 회수율 ${pct(result.recovery.rate)}</span>
     </label>`;
   }).join("");
@@ -1852,8 +2418,10 @@ function impactTab(d) {
     </div>`;
   }).join("");
   return `<style>${visibility}</style><div class="impact-view">
-    <div class="workspace-heading"><div><h1>환경 효과</h1><p class="lead">일괄 압쇄와 비교해 탄소 배출과 자재 회수율이 얼마나 달라지는지 확인합니다.</p></div></div>
+    <div class="workspace-heading"><div><h1>환경 효과</h1><p class="lead">${esc(plans.baseline.label)}와 비교해 탄소 배출과 자재 회수율이 얼마나 달라지는지 확인합니다.</p></div></div>
+    ${ifcBasisNotice(d)}
     <div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택">${tiles}</div>
+    ${impactCarbonBalance(crush, scenarios)}
     ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year)}
     <div class="impact-comparison grid-2">
       <section class="card workspace-panel"><h2>조합별 탄소 감축량</h2><p class="caption muted">일괄 압쇄 대비 · 음수는 탄소 배출이 늘어난 경우입니다.</p>${barGroup(chartRows)}</section>
@@ -1873,21 +2441,62 @@ function impactTab(d) {
     </details></div>`;
 }
 
+function paperLaborComparison(q, p) {
+  const project = { ...q, labor: "paper", plan: { ...q.plan, finish: true } };
+  const cases = [["표 3·4의 합계 차이", 0.025], ["천장·타일 범위를 맞춘 가정", 0.325]];
+  return `<details class="card"><summary>논문 표 3·4 인력 품 비교</summary>
+    <p class="caption muted">추천의 다른 공종은 유지하고 내장 마감재 분리를 켜서, 두 해석을 각각 일괄 압쇄와 비교합니다. 목공 추가 품은 두 경우 모두 공사면적 ㎡당 0.090인·일입니다.</p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">논문 품 적용</th><th scope="col" class="r">보통인부 (인·일/㎡)</th><th scope="col" class="r">내장재 추가 공수 (인·일)</th><th scope="col" class="r">순비용 차이</th><th scope="col" class="r">작업일 차이</th></tr></thead><tbody>${cases.map(([label, rate]) => {
+      const parameters = { ...p, sel_extra_carpenter: 0.09, sel_extra_laborer: rate };
+      const result = compare(project, parameters);
+      return `<tr><th scope="row">${label}</th><td class="r">${num(rate, 3)}</td><td class="r">${num(selExtra(project, parameters).persons, 2)}</td><td class="r">${formatCostDifference(result.delta, true)}</td><td class="r">${num(result.deltaDays, 1)}일</td></tr>`;
+    }).join("")}</tbody></table></div>
+    <p class="caption muted">원문의 보통인부 합계는 1.015→1.040입니다. 표 4에 생략된 천장 모르타르 0.120과 바닥 타일 차이 0.180을 보태면 0.325가 됩니다. 이 값은 비교용 가정이며 저자 확인을 받지 않았습니다. <a href="https://doi.org/10.14190/JRCR.2023.11.3.251" target="_blank" rel="noopener">박지선 외(2023) 표 3·4</a></p>
+  </details>`;
+}
+
+function extraLaborBasis(q, p, work) {
+  const parts = [];
+  if (q.plan?.finish) {
+    if (work.method === "quantity") {
+      const floorPd = work.woodFloor + work.pvcFloor;
+      parts.push(`내장재 공통 범위 ${num(work.gross - floorPd, 2)} − 일반해체 ${num(work.baseline, 2)}인·일 (최소 0)`);
+      if (floorPd > 0) parts.push(`분별안만 선철거하는 바닥재 ${num(floorPd, 2)}인·일`);
+    } else {
+      parts.push(`연면적 × (목공 ${num(p.sel_extra_carpenter, 3)} + 보통인부 ${num(p.sel_extra_laborer, 3)}인·일/㎡)`
+        + (work.commonWindow > 0 ? ` − 공통 창호 ${num(work.commonWindow, 2)}인·일` : ""));
+    }
+  }
+  if (q.plan?.services) parts.push(q.serviceSeparationPd == null
+    ? `설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t (가정)` : `설비 회수 ${num(q.serviceSeparationPd, 2)}인·일 (현장 입력)`);
+  if (q.plan?.metal) parts.push(q.metalSeparationPd == null
+    ? `금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t (가정)` : `금속 선별 ${num(q.metalSeparationPd, 2)}인·일 (현장 입력)`);
+  return parts.length ? `(${parts.join(" + ")}) ÷ 작업조 ${num(p.crew_size)}명` : "추가 분리 작업 없음";
+}
+
 function evidenceTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
   if (d.openSteelFrame) return openSteelNotice(d);
+  if (d.ifcInputBasis?.materialsOnly) {
+    const rows = [[d.plans.baseline.label, d.cmp.crush], ["내가 고른 기법", d.manualResult]];
+    return `<section class="card workspace-panel"><h2>자재비 산정 근거</h2>${ifcBasisNotice(d)}
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>조합</th><th class="r">처리비</th><th class="r">매각수익</th><th class="r">자재 순비용</th></tr></thead><tbody>
+        ${rows.map(([label, result]) => `<tr><th scope="row">${esc(label)}</th><td class="r">${num(result.disposal)}원</td><td class="r">${num(result.revenue)}원</td><td class="r">${num(result.total)}원</td></tr>`).join("")}
+      </tbody></table></div><button class="btn btn-outline" data-act="scope-settings">공정·견적 입력</button></section>`;
+  }
   const { q, cmp } = d, { crush, selective, delta, unpricedCuts } = cmp, p = state.p;
+  const baselineChosen = d.plans.best.baseline;
   const cutBreakEven = concreteCutBreakEven(q, cmp);
   const vars = variables(rates);
-  sim ||= simulate(q, p, vars, { n: 5000, seed: state.seed });
   const better = delta < 0 ? "추천 조합" : "일괄 압쇄";
+  const verdict = recommendationVerdict(d);
   const issues = [...new Set([...crush.issues, ...selective.issues])];
   const equality = Math.trunc(delta) === 0;
   const { hasUnpricedDisposal } = cmp;
   const steel = steelDismantling(q);
   const steelTiming = q.steelWork ? steelScheduleBasis(cmp) : null;
-  const boardBreakEven = breakEvenBoardShare(q,p);
+  const boardBreakEven = baselineChosen ? null : breakEvenBoardShare(q, p);
   const equipmentDelta = selective.equipment - crush.equipment;
   const equipmentRate = crush.equipment > 0 && Math.round(equipmentDelta) !== 0
     ? ` (${equipmentDelta > 0 ? "+" : ""}${num(equipmentDelta / crush.equipment * 100, 2)}%)` : "";
@@ -1912,12 +2521,11 @@ function evidenceTab(d) {
     ["폐합성수지 유상 처리 사례 (소각, 운반 별도)", { net_resin: -220000 }],
     ["폐합성수지 매각 사례 (소형가전 파쇄물)", { net_resin: 258000 }],
   ];
-  const resinSwitch = breakEven(q, p, "net_resin", -1000000, 5000000);
-  const paperAlt = q.labor === "paper" ? compare(q, { ...p, sel_extra_laborer: 0.325 }) : null;
+  const resinSwitch = baselineChosen ? null : breakEven(q, p, "net_resin", -1000000, 5000000);
   const mixLabel = { mineral: "건설폐재류", glass: "유리·타일", board: "보드", unknown: "미확인", none: "해당 없음" };
-  const torn = tornado(q, p, vars).filter((t) => t.span > 1).slice(0, 10);
+  const torn = baselineChosen ? [] : tornado(q, p, vars).filter(t => t.span > 1).slice(0, 10);
 
-  const be = vars.map((v) => {
+  const be = (baselineChosen ? [] : vars).map((v) => {
     const x = breakEven(q, p, v.key, v.min, v.max); // 범위 밖에서만 뒤집히는 변수는 뺀다
     if (x == null) return "";
     const up = compare(q, { ...p, [v.key]: x + Math.max(1e-9, (v.max - v.min) * 1e-6) }).delta < 0;
@@ -1942,15 +2550,16 @@ function evidenceTab(d) {
       ${state.source === "ifc" ? `<p>${esc(state.fileName)} · 산정 면적 ${num(q.area_m2,2)}㎡ · ${num(q.floors)}층 · 집계 ${num(d.classified.length)}개 부재</p><p class="caption muted">원단위 ${esc(state.usage)}${state.supplement ? " 적용" : " 보충 꺼짐"} · 용도·현장 조건 미확인 시 기본 가정을 사용합니다. <button class="btn" data-tab="model">입력 근거 확인</button></p>` : ""}
       ${planExampleNotice()}
       ${q.windowMode === "both" ? `<p class="caption muted">${WINDOW_ASSUMPTION}</p>` : ""}
-      <p>${equality ? "두 방식의 순비용이 같습니다." : `<strong>${better}</strong>의 순비용이 ${formatCostDifference(Math.abs(delta))} 낮습니다.`}</p>
-      <p class="caption muted">해체 범위 ${esc(d.comparisonScope)} · 공기 기준 압쇄 ${scheduleBasisLabel(crush.schedule)} / 분별 ${scheduleBasisLabel(selective.schedule)}</p>
+      <p>${baselineChosen ? "추천 조합은 일괄 압쇄입니다." : equality ? "두 방식의 순비용이 같습니다." : `<strong>${better}</strong>의 순비용이 ${formatCostDifference(Math.abs(delta))} 낮습니다.`} ${verdictBadge(verdict)}</p>
+      <p class="caption">${verdictNote(verdict)}</p>
+      <p class="caption muted">해체 범위 ${esc(d.comparisonScope)} · 공기 기준 압쇄 ${scheduleBasisLabel(crush.schedule)}${baselineChosen ? "" : ` / 추천 조합 ${scheduleBasisLabel(selective.schedule)}`}</p>
       ${q.cutPlanningStatus ? `<div class="row"><span>콘크리트 절단·인양 · ${esc(q.cutPlanningStatus)}${d.cutCandidates.length ? ` · IFC 검토 후보 ${num(d.cutCandidates.length)}개` : ""}</span><button class="btn btn-outline" data-act="cut-settings">절단 후보·견적 입력</button></div>` : ""}
       ${d.review.length ? `<details><summary>전체 공법 판단에 필요한 확인 항목 (${d.review.length}건)</summary><ul>${d.review.map(note => "<li>" + esc(note) + "</li>").join("")}</ul><button class="btn" data-act="scope-settings">모델·현장 조건 열기</button></details>` : ""}
       ${q.knownAsbestos ? `<p class="caption muted">계획서에 석면 함유 자재가 기록돼 있습니다. ${esc(q.knownAsbestos.source ?? "")}${q.finishAreaExclusions ? ` · 일반 마감재 추정에서 천장·벽 ${num(q.finishAreaExclusions.board,2)}㎡와 해당 바닥면 ${num(q.finishAreaExclusions.floor,2)}㎡를 제외했습니다.` : ""}</p>` : ""}
       ${(crush.total < 0 || selective.total < 0) && (d.planReference || steel.excluded || hasUnpricedDisposal) ? '<p class="caption muted">음수 순비용은 고철 등 매각수익이 현재 포함된 비용보다 크다는 뜻입니다. 별도 공사비를 반영하면 전체 순비용은 달라집니다.</p>' : ""}
       ${d.planReference ? `<p class="caption muted">포함 항목 기준 · 바닥 슬래브 해체 공기·장비비 미포함 · 석면 해체비 별도 (지붕 슬레이트 ${num(d.planReference.asbestosArea.roof)}㎡ · 천장 약 ${num(d.planReference.asbestosArea.ceiling)}㎡, 계획서 p.${d.planReference.asbestosPage})</p>
       <p class="caption muted">계획서 폐기물량 참고 (p.${d.planReference.wastePage}) · ${Object.entries(d.planReference.wasteTons).map(([key, tons]) => `${STREAM_LABEL[key]} ${num(tons)}t`).join(" · ")} · ${esc(d.planReference.wasteScope)}로 처리비 미반영. 처리비는 IFC 물량 기준입니다.</p>` : ""}
-      <p class="caption muted">공수 기준 ${q.labor === "quantity" ? "자재별 작업량" : "논문의 면적당 차이 품"} · 폐콘크리트 성상 압쇄 ${concreteGradeLabel(q, p, false)}% · 추천 조합 ${concreteGradeLabel(q, p, Boolean(q.plan?.finish))}% · 비교용 고정 가정${q.transportCrush == null || q.transportSel == null ? " · 운반비 톤당 계약단가" : ""}</p>
+      <p class="caption muted">공수 기준 ${q.labor === "quantity" ? "자재별 작업량" : "논문의 면적당 차이 품"} · 폐콘크리트 성상 압쇄 ${gradeSharesLabel(crush.concreteGrades)}% · 추천 조합 ${gradeSharesLabel(selective.concreteGrades)}% · 비교용 성상 가정${q.transportCrush == null || q.transportSel == null ? " · 운반비 톤당 계약단가" : ""}</p>
       ${(crush.transportQuote == null || selective.transportQuote == null) && delta !== 0 ? `<p class="caption muted">다른 비용이 같다면 ${delta > 0 ? "분별" : "압쇄"} 운반비가 상대 공법보다 ${num(Math.abs(delta))}원 적을 때 두 순비용이 같아집니다.</p>` : ""}
       <details id="finish-settlement"><summary>현장 중량·처리 견적</summary>
         <div class="form-grid">
@@ -1962,7 +2571,7 @@ function evidenceTab(d) {
       ${hasUnpricedDisposal ? `<details><summary>별도 견적이 필요한 항목</summary><div class="disclaimer"><div><strong>처리비가 합계에서 빠진 항목</strong><p>폐콘크리트와 함께 반입되는 미회수 철근은 압쇄 ${num(crush.embeddedRebar, 2)}t, 분별 ${num(selective.embeddedRebar, 2)}t이며 처리비에 반영했습니다.</p><ul>${[["압쇄", crush], ["추천 조합", selective]].flatMap(([label, result]) => result.unpricedDisposal.map(({item, tons, components}) => `<li>${label} · ${esc(item)}${tons == null ? "" : ` ${num(tons, 2)}t`}${components ? " (" + components.map(([label, weight]) => esc(label) + " " + num(weight, 2) + "t").join(" + ") + ")" : ""}</li>`)).join("")}</ul><p>실제 무상 처리라면 단가에 0원을 입력하세요.</p></div></div></details>` : ""}
       ${issues.length ? `<ul class="caption muted">${issues.map((issue) => `<li>${esc(issue)}</li>`).join("")}</ul>` : ""}
 
-      <p class="caption muted">설정 범위의 포함 항목 기준 5,000회 시행 중 ${num(sim.pSelective * 100, 1)}%에서 추천 조합의 순비용이 더 낮았습니다. ${simulationScope}. 결과는 설정한 탐색 범위와 삼각분포에 따릅니다.</p>
+      ${baselineChosen ? "" : `<p class="caption muted">비용 비교는 탐색 범위와 삼각분포를 사용합니다. ${simulationScope}.</p>`}
     </section>
     <section class="card"><h2>비용 구성</h2>
       <p><strong>장비비</strong> · 압쇄 ${num(crush.equipment)}원 / 추천 조합 ${num(selective.equipment)}원 · <strong title="${num(equipmentDelta)}원">차이 ${formatCostDifference(equipmentDelta, true)}${equipmentRate}</strong></p>
@@ -1974,7 +2583,8 @@ function evidenceTab(d) {
       ${extraEquipmentAllowance(q, cmp)}
       <p>공기 ${num(crush.days, 1)}일 → ${num(selective.days, 1)}일 · 간접비 차이 ${formatCostDifference(selective.indirect - crush.indirect)}</p>
       <p>추천 조합 추가 매각수익 ${formatCostDifference(selective.revenue - crush.revenue)} · 처리비 절감 ${formatCostDifference(crush.disposal - selective.disposal)} · 추가 인건비 ${formatCostDifference(selective.labor - crush.labor)}</p>${stackedBars([{ ...crush, name: "일괄 압쇄" }, { ...selective, name: "추천 조합" }])}</section>
-    ${comparisonThresholds(q, p, cmp, work)}
+    ${comparisonThresholds(q, p, cmp, planExtra(q, p, q.plan))}
+    ${paperLaborComparison(q, p)}
     ${serviceSalvageCard(selective.services)}
     <section class="card"><h2>혼합잔재 처리비</h2>
       ${crush.mixed.tons > 0 && Math.abs(crush.mixed.tons - selective.mixed.tons) < 0.000001 ? '<p class="caption muted">두 공법의 혼합 반출량이 같아 물량 절감액은 0원입니다. 폐콘크리트 성상에 따른 처리비 차이는 별도로 계산합니다.</p>' : ""}
@@ -1985,15 +2595,17 @@ function evidenceTab(d) {
     </section>
     <section class="card"><h2>산정 기준</h2>
       <details><summary>폐콘크리트 성상 가정을 바꾸면?</summary>
-        <p class="caption muted">분별안의 성상만 바꿔 계산한 가정입니다. 비용 차이의 기준은 분별 − 압쇄입니다.</p>
-        <ul>${["same", "standard", "good"].map(key => {
-          const alternative = compare({ ...q, concreteCase: key }, p);
-          const shares = CONCRETE_CASES[key].shares.map(value => num(value * 100)).join(" / ");
-          return `<li>${esc(CONCRETE_CASES[key].label)} · 분별 ${shares}%${key === q.concreteCase ? " (현재 적용)" : ""} · 비용 차이 ${formatCostDifference(alternative.delta, true)}</li>`;
+        <p class="caption muted">일괄 압쇄에 내장재 선분리를 추가하고 성상 가정만 바꿔 비용 구성의 차이를 비교합니다.</p>
+        <ul>${Object.keys(CONCRETE_CASES).map(key => {
+          const alternative = compare({ ...q, concreteCase: key, plan: { ...d.plans.baseline.plan, finish: true } }, p);
+          const { selective: option, crush: base } = alternative;
+          return `<li>${esc(CONCRETE_CASES[key].label)} · 압쇄 ${gradeSharesLabel(base.concreteGrades)}% · 분별 ${gradeSharesLabel(option.concreteGrades)}%${key === q.concreteCase ? " (현재 적용)" : ""} · 순비용 차이 ${formatCostDifference(alternative.delta, true)}
+          <br><span class="muted">인건비 ${won(option.labor - base.labor)} · 장비비 ${won(option.equipment - base.equipment)} · 간접비 ${won(option.indirect - base.indirect)} · 처리비 ${won(option.disposal - base.disposal)} · 매각수익 변화 ${won(option.revenue - base.revenue)}</span></li>`;
         }).join("")}</ul>
       </details>
+      ${concreteStudyTable()}
       <div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th><th>적용 기준</th></tr></thead><tbody>
-        ${estimateAssumptions(q, p, steelTiming).map(([item,basis]) => `<tr><td>${esc(item)}</td><td>${esc(basis)}</td></tr>`).join("")}
+        ${estimateAssumptions(q, p, steelTiming, cmp).map(([item,basis]) => `<tr><td>${esc(item)}</td><td>${esc(basis)}</td></tr>`).join("")}
       </tbody></table></div>
       ${boardBreakEven == null ? "" : `<p>다른 조건을 고정하면 보드 공통 선철거율 약 ${num(boardBreakEven * 100, 1)}%에서 두 공법의 순비용이 같습니다.</p>`}
       ${rawComparison ? `<p>보충을 끈 경우 압쇄 ${mil(rawComparison.crush.total, 2)}백만원 · 분별 ${mil(rawComparison.selective.total, 2)}백만원입니다. 현재 결과에는 원단위 보충량 ${num(Object.values(q.added).reduce((sum, value) => sum + value, 0), 1)}t을 포함합니다.</p>` : ""}
@@ -2017,22 +2629,22 @@ function evidenceTab(d) {
       <div class="table-wrap"><table class="tbl"><thead><tr><th>공종</th><th>일수 계산식</th><th class="r">작업조 (명)</th><th class="r">압쇄 일수</th><th class="r">압쇄 공수</th><th class="r">추천 일수</th><th class="r">추천 공수</th></tr></thead><tbody>
         ${[["setup", "가설 설치 (비계·방진막)", `${num(p.sched_setup_base, 1)} + 연면적 ÷ 1,000 × ${num(p.sched_setup_per_1000m2, 1)}`],
            ["interior", "내부 철거", `연면적 ÷ 1,000 × ${num(p.sched_interior_per_1000m2, 1)} (최소 ${num(p.sched_interior_min, 1)}일)`],
-           ["structure", "구조체 해체", crush.cut.area > 0 || selective.cut.area > 0 ? "확인 공정표 또는 추정 구조체 일수와 실제 추가 작업일" : crush.schedule.cutting || selective.schedule.cutting ? "남은 압쇄 작업일 + 콘크리트 절단·인양 작업일" : q.equipment === "mixed" ? "두 장비의 가동시간 합계에서 확인된 동시 가동시간을 차감" : `면적식 ${num(crush.schedule.areaDays, 1)}일${q.structureFactor ? ` × 보정계수 ${num(q.structureFactor, 3)}` : ""}, 장비 생산성 기준 ${num(crush.schedule.volumeDays, 1)}일 중 큰 값`],
+           ["structure", "구조체 해체", crush.schedule.research || selective.schedule.research ? "조사식 적용 시 연면적에 비례하는 작업일. 압쇄·발파의 변동 원단위를 각각 사용" : crush.cut.area > 0 || selective.cut.area > 0 ? "확인 공정표 또는 추정 구조체 일수와 실제 추가 작업일" : crush.schedule.cutting || selective.schedule.cutting ? "남은 압쇄 작업일 + 콘크리트 절단·인양 작업일" : q.equipment === "mixed" ? "두 장비의 가동시간 합계에서 확인된 동시 가동시간을 차감" : `면적식 ${num(crush.schedule.areaDays, 1)}일${q.structureFactor ? ` × 보정계수 ${num(q.structureFactor, 3)}` : ""}, 장비 생산성 기준 ${num(crush.schedule.volumeDays, 1)}일 중 큰 값`],
            ["finish", "마무리 (정리·비계 해체)", `${num(p.sched_finish_base, 1)} + 연면적 ÷ 1,000 × ${num(p.sched_finish_per_1000m2, 1)}`]]
           .map(([k, label, f]) => `<tr><td>${label}</td><td class="muted">${f}</td><td class="r">${k === "structure" ? "–" : num(crush.crews[k])}</td><td class="r">${num(crush.schedule[k], 1)}</td><td class="r">${k === "structure" ? "–" : num(crush.crews[k] * crush.schedule[k])}</td><td class="r">${num(selective.schedule[k], 1)}</td><td class="r">${k === "structure" ? "–" : num(selective.crews[k] * selective.schedule[k])}</td></tr>`).join("")}
-        <tr><td>분리 추가 작업 (추천 조합)</td><td class="muted">${work.method === "quantity" ? `자재별 분별 총공수 ${num(work.gross, 2)} − 일반해체 공수 ${num(work.baseline, 2)}${q.generalFinishPd == null ? " (기본 선철거 공수 반영)" : ""} 인·일` : `연면적 × (목공 ${num(p.sel_extra_carpenter, 3)} + 보통인부 ${num(p.sel_extra_laborer, 3)} 인·일/㎡)`} ${work.method === "paper" && work.commonWindow > 0 ? ` · 공통 창호 공수 ${num(work.commonWindow, 2)}인·일 비례 차감` : ""} ${q.plan?.finish ? "" : " (내장 마감재 분리 제외)"}${q.plan?.services ? ` + 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t` : ""}${q.plan?.metal ? ` + 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t` : ""} ÷ 작업조 ${num(p.crew_size)}명</td><td class="r">${num(p.crew_size)}</td><td class="r">–</td><td class="r">–</td><td class="r">${num(selective.schedule.selective, 1)}</td><td class="r">${num(selective.schedule.selective * p.crew_size, 1)}</td></tr>
+        ${crush.schedule.research || selective.schedule.research ? `<tr><td>준비·기타 고정 공기</td><td class="muted">조사 고정일 중 가설·내부·마무리를 제외한 일수</td><td class="r">–</td><td class="r">${num(crush.schedule.preparation ?? 0, 1)}</td><td class="r">–</td><td class="r">${num(selective.schedule.preparation ?? 0, 1)}</td><td class="r">–</td></tr>` : ""}
+        <tr><td>분리 추가 작업 (추천 조합)</td><td class="muted">${extraLaborBasis(q, p, work)}</td><td class="r">${num(p.crew_size)}</td><td class="r">–</td><td class="r">–</td><td class="r">${num(selective.schedule.selective, 1)}</td><td class="r">${num(selective.schedule.selective * p.crew_size, 1)}</td></tr>
         <tr><td>상시 작업유도·감시</td><td class="muted">전체 작업일</td><td class="r">${num(crush.crews.standing)}</td><td class="r">${num(crush.days, 1)}</td><td class="r">${num(crush.crews.standing * crush.days)}</td><td class="r">${num(selective.days, 1)}</td><td class="r">${num(selective.crews.standing * selective.days)}</td></tr>
         <tr><td>굴착기 연동 살수·신호</td><td class="muted">${crewOnWholeJob ? "전체 작업일" : "대당 평균 가동일"} · 굴착기 ${num(crush.crews.excavators)}대 × ${num(p.crew_per_excavator)}명/대</td><td class="r">${num(crush.crews.structure)}</td><td class="r">${num(crush.equipmentCrewDays, 1)}</td><td class="r">${num(crush.crews.structure * crush.equipmentCrewDays)}</td><td class="r">${num(selective.equipmentCrewDays, 1)}</td><td class="r">${num(selective.crews.structure * selective.equipmentCrewDays)}</td></tr>
       </tbody><tfoot><tr><td>공기 (작업일) · 총공수 (인·일)</td><td></td><td></td><td class="r">${num(crush.days, 1)}</td><td class="r">${num(persons(crush))}</td><td class="r">${num(selective.days, 1)}</td><td class="r">${num(persons(selective))}</td></tr></tfoot></table></div>
-      ${[[crush, "압쇄"], [selective, "분별"]].map(([result,label]) => result.schedule.sources?.total !== "estimate"
+      ${(baselineChosen ? [[crush, "압쇄"]] : [[crush, "압쇄"], [selective, "추천 조합"]]).map(([result,label]) => result.schedule.sources?.total !== "estimate"
         ? `<p class="caption muted">${label} 전체 작업일 ${num(result.days,2)}일 · ${scheduleBasisLabel(result.schedule)}${Math.abs(result.schedule.phaseDifference ?? 0) > 0.01 ? " · 공종별 산정 일수 합계 " + num(result.schedule.phaseDays,2) + "일" : ""}</p>` : "").join("")}
-      <p>구조체 공기 · 압쇄 ${num(crush.schedule.structure, 1)}일 / 분별 ${num(selective.schedule.structure, 1)}일. 굴착기 가동 · 압쇄 ${num(crush.excavatorHours, 1)}시간 / 분별 ${num(selective.excavatorHours, 1)}시간.</p>
+      <p>구조체 공기 · 압쇄 ${num(crush.schedule.structure, 1)}일${baselineChosen ? "" : ` / 추천 조합 ${num(selective.schedule.structure, 1)}일`}. 굴착기 가동 · 압쇄 ${num(crush.excavatorHours, 1)}시간${baselineChosen ? "" : ` / 추천 조합 ${num(selective.excavatorHours, 1)}시간`}.</p>
       ${crush.schedule.cutting || selective.schedule.cutting ? `<p class="caption muted">기본 공정에 추가 반영한 절단·인양 일수 · 압쇄 ${num(crush.cut.daysApplied, 1)}일 / 분별 ${num(selective.cut.daysApplied, 1)}일. 도급 인력은 견적에 포함됩니다.</p>` : ""}
       <p class="caption muted">배치 인원은 천마산 p.38, 정선 p.65, 노량진 p.104의 계획을 참고했습니다. 구조체 기간에만 굴착기 연동 인원을 배치하고 관리자를 직접노무에서 제외하는 것은 팀 가정입니다. 천마산은 살수와 작업유도를 각각 전체 21일로 계획했습니다. 모델의 현장 조건에서 전체 작업일 배치도 비교할 수 있습니다.</p>
       <p class="caption muted" style="margin-top:8px">장비 방식은 ${EQUIPMENT[equipmentMode(q)]}입니다. 분별 추가 작업 ${num(selective.schedule.selective,1)}일과 병행률 ${num(q.overlap * 100,1)}%를 적용한 연장 추정은 ${num(selective.schedule.extension,1)}일입니다. 반영된 총 공기 차이는 ${num(cmp.deltaDays,1)}일입니다. IFC 창틀·유리 선철거 공수는 두 공법의 내부 철거에 포함됩니다.</p>
-      ${paperAlt ? `<p class="caption muted">표 3·4 기재를 달리 해석해 보통인부 추가 품을 0.325로 두면, Δ는 ${formatCostDifference(paperAlt.delta, true)}, 공기 차이는 ${num(paperAlt.deltaDays, 1)}일입니다. 이 해석의 출처 확인이 필요합니다.</p>` : ""}
     </section>
-    <div class="grid-2">
+    ${baselineChosen ? "" : `<div class="grid-2">
       <section class="card"><h2>손익분기</h2>${be ? `<ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px">${be}</ul>` : `<p class="muted">범위 안에서 결과를 뒤집는 변수가 없습니다.</p>`}
         <p class="caption muted" style="margin-top:12px">폐합성수지 순단가 손익분기 ${resinSwitch == null ? "탐색 구간 내 없음" : `${num(resinSwitch)}원/t`} (다른 입력 고정, −100만~500만원/t 탐색).<br>다른 값은 그대로 두고 한 변수만 바꿨을 때 두 안의 비용이 같아지는 지점입니다. 조사 범위 안에서 결과를 뒤집을 수 있는 변수만 보여줍니다.</p>
         <details style="margin-top:8px"><summary>폐목재·수지 사례별 Δ</summary>
@@ -2044,7 +2656,7 @@ function evidenceTab(d) {
         <label class="row no-print caption muted">seed <input class="input sm" style="width:80px" type="number" min="1" data-set="seed" value="${state.seed}"></label></div>
         <p class="caption muted" style="margin-top:8px">범위가 있는 단가 ${vars.length}개를 삼각분포로 뽑아 Δ를 ${num(sim.n)}번 계산했습니다. seed가 같으면 결과가 같습니다.</p></section>
     </div>
-    <section class="card"><h2>민감도 (토네이도)</h2>${tornadoChart(torn, delta)}</section>
+    <section class="card"><h2>민감도 (토네이도)</h2>${tornadoChart(torn, delta)}</section>`}
     ${state.source === "ifc" ? `<section class="card"><h2>3D: 분리 대상과 압쇄 대상</h2>${viewerBox()}</section>` : ""}
     ${q.labor === "quantity" ? `<p class="caption muted"><strong>보드·타일 선철거 공수 가정</strong> · 일괄 압쇄는 보드 ${num(PRESS_FINISH_BASELINE.board * 100)}%, 타일 ${num(PRESS_FINISH_BASELINE.tile * 100)}%, 분별해체는 보드·타일 각각 100%를 적용했습니다. 박지선 외(2023) 표 3·4의 노무 품 비교를 참고한 계산용 가정입니다. 실제 선철거 면적과 별도 반출률은 현장 자료로 확인합니다.</p>` : ""}`;
 }
@@ -2130,31 +2742,53 @@ function validationTab(d) {
 }
 
 /* ---------------- 내보내기 ---------------- */
+const reportManual = d => Boolean(d.manualResult && (d.ifcInputBasis ? state.reportUsesManual : $("#report-manual")?.checked));
+const exportResult = (d, mode = "selective") => mode === "selective" && d.ifcInputBasis && reportManual(d) ? d.manualResult : d.cmp[mode];
+
 function summary(d) {
-  const { crush, selective, delta, deltaDays } = d.cmp;
-  const steelTiming = d.q.steelWork ? steelScheduleBasis(d.cmp) : null;
-  sim ||= simulate(d.q, state.p, variables(rates), { n: 5000, seed: state.seed });
+  const { crush } = d.cmp;
+  const selective = exportResult(d);
+  const comparison = { crush, selective };
+  const delta = selective.total - crush.total, deltaDays = selective.days - crush.days;
+  const manual = d.ifcInputBasis && reportManual(d);
+  const selectedLabel = manual ? "내가 고른 기법" : "추천 조합";
+  const steelTiming = d.q.steelWork ? steelScheduleBasis(comparison) : null;
+  const verdict = manual ? null : recommendationVerdict(d);
+  const workdays = value => d.ifcInputBasis?.materialsOnly ? null : +value.toFixed(1);
+  const ecoDeltas = d.environmental.deltas;
+  const assessment = environmentalAssessment(d);
   return { revit_sheet_style: "readable-v1",
     comparison_scope: d.comparisonScope,
     comparison_review: d.review,
-    included_cost_result: d.includedCostResult,
+    included_cost_result: manual ? null : d.includedCostResult,
+    ...(d.ifcInputBasis ? { ifc_method_input: {
+      selected: manual ? "manual" : "recommended", materials_only: d.ifcInputBasis.materialsOnly,
+      baseline_label: d.plans.baseline.label, selected_label: selectedLabel, selected_plan: manual ? d.manualPlan : d.plans.best.plan,
+      unit_cost_source: "applied_rates", working_days: workdays(selective.days), recovery_rate: selective.recovery.rate,
+      net_carbon_t: selective.carbon.net, recovery_t: selective.recovery.tons,
+    } } : {}),
     schedule_basis: {
-      label: "압쇄 " + scheduleBasisLabel(crush.schedule) + " / 분별 " + scheduleBasisLabel(selective.schedule),
+      label: (d.ifcInputBasis ? d.plans.baseline.label : "압쇄") + " " + scheduleBasisLabel(crush.schedule) + " / " + (d.ifcInputBasis ? selectedLabel : "추천") + " " + scheduleBasisLabel(selective.schedule),
       crush: crush.schedule.sources, selective: selective.schedule.sources,
     },
     area_basis: state.areaBasis ?? "field",
+    ...(uploadedIfc() && state.reference ? { linked_plan: {
+      source: state.reference.plan.source ?? null,
+      scope: state.reference.scope,
+      demolition_area_m2: planAreaFor(state.reference.plan, state.reference.scope, state.reference.scope) ?? null,
+    } } : {}),
     asbestos: { status: d.q.asbestosStatus, plan: d.q.knownAsbestos, estimated_finish_exclusions_m2: d.q.finishAreaExclusions },
     revit_writeback: {
       total_elements: d.classified.length,
       numeric_id_elements: d.classified.filter(element => /^[1-9][0-9]*$/.test(String(element.tag ?? ""))).length,
     },
     source: state.source === "ifc" ? state.fileName : "area", area_m2: state.area, usage: state.usage, site: state.site, labor_method: d.q.labor,
-    window_mode: d.q.windowMode ?? null, window_assumption: d.q.windowMode === "both" ? WINDOW_ASSUMPTION : null, window_glass_pd_per_m2: d.q.windowMode ? d.q.glassPdPerM2 ?? state.p.window_frame_pd_per_m2 : null, frame_tons: { aluminum: d.q.alFrameTons ?? null, pvc: d.q.pvcFrameTons ?? null }, input_quantities: streamTons(d.q, state.p).t, rebar_estimated_t: streamTons(d.q, state.p).rebar, project_inputs: { ...projectInputs(), equipment: d.q.equipment, labor: d.q.labor, finishBaseline: d.q.finishBaseline }, estimation_assumptions: Object.fromEntries(estimateAssumptions(d.q, state.p, steelTiming)), finish_areas_m2: d.q.finishAreas, applied_rates: state.p,
-    service_salvage: d.cmp.selective.services,
-    transport_input: { crush: crush.transportQuote ?? null, selective: selective.transportQuote ?? null },
+    window_mode: d.q.windowMode ?? null, window_assumption: d.q.windowMode === "both" ? WINDOW_ASSUMPTION : null, window_glass_pd_per_m2: windowOpeningRate(d.q, state.p), frame_tons: { aluminum: d.q.alFrameTons ?? null, pvc: d.q.pvcFrameTons ?? null }, input_quantities: streamTons(d.q, state.p).t, rebar_estimated_t: streamTons(d.q, state.p).rebar, project_inputs: { ...projectInputs(), equipment: d.q.equipment, labor: d.q.labor, finishBaseline: d.q.finishBaseline }, estimation_assumptions: Object.fromEntries(estimateAssumptions(d.q, state.p, steelTiming, comparison)), finish_areas_m2: d.q.finishAreas, applied_rates: state.p,
+    service_salvage: selective.services,
+    transport_input: { crush: d.q.transportCrush ?? null, selective: d.q.transportSel ?? null },
     transport_applied: { crush: crush.transport, selective: selective.transport },
     transport_quote_won: { crush: crush.transportQuote ?? null, selective: selective.transportQuote ?? null },
-    concrete_cut: Object.fromEntries(concreteCutModes.map(([mode]) => [mode, d.cmp[mode].cut])),
+    concrete_cut: Object.fromEntries(concreteCutModes.map(([mode]) => [mode, comparison[mode].cut])),
     concrete_cut_plan: {
       scope_status: d.q.cutPlanningStatus, candidate_count: d.cutCandidates.length,
       cuts: d.cutPlan.rows, by_scope: d.cutPlan.groupCosts, scenarios: d.cutPlan.scenarios,
@@ -2168,26 +2802,39 @@ function summary(d) {
     partial_transport_quote: d.cmp.partialTransport,
     crush_total_won: Math.round(crush.total), selective_total_won: Math.round(selective.total), delta_won: Math.round(delta),
     indirect_per_day_won: state.p.indirect_per_day, equipment_crew_period: d.q.equipmentCrewPeriod,
-    crush_days: +crush.days.toFixed(1), selective_days: +selective.days.toFixed(1), delta_days: +deltaDays.toFixed(1),
-    p_selective_cheaper: +sim.pSelective.toFixed(4), simulation_finish_baseline_fixed: d.q.finishBaseline ?? null, seed: state.seed, estimate: true,
+    crush_days: workdays(crush.days), selective_days: workdays(selective.days), delta_days: workdays(deltaDays),
+    environmental_alternative: {
+      max_extra_pct: d.environmental.maxExtraPct, max_extra_won: d.environmental.maxExtraWon,
+      recovery_retention_floor_pct: ENVIRONMENTAL_PLAN_RECOVERY_RETENTION * 100,
+      max_recovery_gain_pp: d.environmental.maxRecoveryGainPp, required_recovery_gain_pp: d.environmental.requiredRecoveryGainPp,
+      recovery_retained_pct: d.environmental.recoveryRetainedPct,
+      reference_plan: d.environmental.reference?.plan ?? null, plan: d.environmental.option?.plan ?? null,
+      comparison: ecoDeltas && d.ifcInputBasis?.materialsOnly ? { ...ecoDeltas, extraDays: null } : ecoDeltas, status: d.environmental.reason ?? "eligible",
+      floor_methods: d.environmental.option ? floorPlanRows(d.floorSegments, d.environmental.option.plan) : [],
+      floor_search: d.floorSearch ? { segment_count: d.floorSearch.segmentCount, evaluated: d.floorSearch.evaluatedCount,
+        exhaustive: d.floorSearch.exhaustive, possible: Number.isFinite(d.floorSearch.configurationCount) ? d.floorSearch.configurationCount : null } : null,
+      scenario_check: assessment && d.ifcInputBasis?.materialsOnly ? { ...assessment, additionalDays: null } : assessment,
+    },
+    recommendation_is_baseline: manual ? false : d.plans.best.baseline,
+    p_selective_cheaper: verdict?.pBetter == null ? null : +verdict.pBetter.toFixed(4), cost_verdict: verdict?.key ?? null, simulation_finish_baseline_fixed: d.q.finishBaseline ?? null, seed: state.seed, estimate: true,
     input_issues: [...new Set([...crush.issues, ...selective.issues])],
     ...(state.planExample ? { plan_example: { source: state.plan.source, scope: state.plan.demolition?.scope, cost_note: state.planExample.costNote, asbestos_cost_excluded: state.plan.hazards?.asbestos === true } } : {}),
     concrete_intake_t: { crush: crush.concreteIntake, selective: selective.concreteIntake }, embedded_rebar_t: { crush: crush.embeddedRebar, selective: selective.embeddedRebar },
     concrete_grade_link: null,
     concrete_grade_shares: {
-      crush: concreteGrades(state.p, false, d.q.concreteCase, d.q).map(grade => grade.share),
-      selective: concreteGrades(state.p, true, d.q.concreteCase, d.q).map(grade => grade.share),
+      crush: crush.concreteGrades.map(grade => grade.share),
+      selective: selective.concreteGrades.map(grade => grade.share),
     },
     ...(d.planReference ? { plan_waste_reference: { ...d.planReference, disposalApplied: false, slabScheduleAndEquipmentIncluded: false, asbestosCostIncluded: false } } : {}),
     finish_takeoff: d.q.finishTakeoff ?? null,
     finish_mixed_reallocated_t: d.q.finishMixedReallocated ?? null,
     finish_routes: { crush: crush.finishRoutes, selective: selective.finishRoutes },
-    structure_calibration_factor: d.q.structureFactor ?? null, unpriced_disposal: { crush: crush.unpricedDisposal, selective: selective.unpricedDisposal }, recommended: d.recommended, basis: d.basis };
+    structure_calibration_factor: d.q.structureFactor ?? null, unpriced_disposal: { crush: crush.unpricedDisposal, selective: selective.unpricedDisposal }, recommended: manual ? null : d.recommended, basis: d.basis };
 }
 
 function exportElementRows(d, mode = "selective") {
-  const result = d.cmp[mode];
-  const rows = elementResults(d.classified, state.p, result.mixed.fee, d.q, mode, result);
+  const result = exportResult(d, mode);
+  const rows = elementResults(d.classified, state.p, result.mixed.fee, d.q, result.mode, result);
   const appliedTons = Object.values(streamTons(d.q, state.p).t).reduce((sum, weight) => sum + weight, 0)
     + (d.q.serviceInventory.cable.kg ?? 0) / 1000;
   const reconciled = reconcileElementResults([...rows, ...d.frameAdjustments], appliedTons, result);
@@ -2201,7 +2848,6 @@ function exportElementRows(d, mode = "selective") {
 }
 
 // 보고서 조합 선택(추천 조합 / 내 선택)에 따른 공법 키
-const reportManual = d => Boolean(d.manualResult && $("#report-manual")?.checked);
 const exportPlanKey = (d, row) => reportManual(d) ? row.manualKey : row.planKey;
 const planChip = key => key ? `<span class="plan-chip"><i style="background:${MAP_COLOR[key]}"></i>${esc(MAP_LABEL[key])}</span>` : "–";
 
@@ -2210,6 +2856,7 @@ function planMethodsSummary(d) {
   const totals = methodTotals(d.classified, plan);
   return {
     scenario: reportManual(d) ? "내 선택" : "추천 조합",
+    sheet_layout: "separate-floor-sheets-v1",
     methods: MAP_KEYS.filter(({ key }) => totals.has(key)).map(({ key, label, color }) => ({
       key, label, color, count: totals.get(key).count, tons: +totals.get(key).tons.toFixed(3),
     })),
@@ -2225,6 +2872,7 @@ function exportTab(d) {
   const preview = res.filter(r => r.category !== "adjustment").sort((a, b) => b.revenue - a.revenue).slice(0, 12);
   preview.push(...res.filter(r => r.category === "adjustment"));
   const { crush, selective } = d.cmp;
+  const exportVerdict = recommendationVerdict(d);
   const sheet = (result, kind, label) => {
     const delta = result.total - crush.total;
     const recovery = (result.recovery.rate - crush.recovery.rate) * 100;
@@ -2235,12 +2883,13 @@ function exportTab(d) {
       <p class="caption muted">${esc(state.source === "ifc" ? state.fileName : state.usage)} · ${esc(d.comparisonScope)}</p>
       <h2>부재별 해체 계획<br>분석 결론</h2>
       <div class="export-metrics">
-        ${metric("예상 순비용 차이", won(delta))}
+        ${metric(d.ifcInputBasis?.materialsOnly ? "자재 순비용 차이" : "예상 순비용 차이", won(delta))}
         ${metric("고품질 회수율 변화", `${recovery >= 0 ? "+" : "−"}${num(Math.abs(recovery), 1)}%p`)}
         ${metric("예상 탄소 감축량", `${tco2(carbon)} tCO₂`)}
       </div>
-      <div class="export-conclusion"><h3>${label} · 일괄 압쇄 대비</h3>
-        <p>예상 순비용 ${mil(result.total, 2)}백만원, 고품질 회수율 ${pct(result.recovery.rate)}, 공기 ${num(result.days, 1)}일입니다.</p>
+      <div class="export-conclusion"><h3>${label} · ${esc(d.plans.baseline.label)} 대비</h3>
+        <p>${d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용"} ${mil(result.total, 2)}백만원 · 고품질 회수율 ${pct(result.recovery.rate)} · 공기 ${workdayLabel(d, result.days)}</p>
+        ${kind === "recommended" ? `<p>${verdictBadge(exportVerdict)} ${verdictNote(exportVerdict)}</p>` : ""}
         ${d.review.length ? `<p class="caption muted">현장 자료 확인이 필요한 예상 결과입니다. 세부 사항은 분석 자료에서 확인할 수 있습니다.</p>` : ""}
       </div>
       <p class="caption muted">건물·부재 개요 · 부재별 공법 계획 · 결과 비교</p>
@@ -2248,6 +2897,7 @@ function exportTab(d) {
   };
   return `${scenarioVisibility("export-workbench", "report")}
     <div class="workspace-heading"><div><h1>내보내기</h1><p class="lead">분석 결론을 보고서로 인쇄하거나 결과를 JSON으로 저장합니다.</p></div></div>
+    ${ifcBasisNotice(d)}
     <div class="export-workbench">
       <section class="card workspace-panel export-preview"><h2>결론 미리보기</h2>
         ${sheet(selective, "recommended", "추천 조합")}
@@ -2256,7 +2906,7 @@ function exportTab(d) {
       <section class="card workspace-panel export-settings"><h2>출력 설정</h2>
         <div class="export-options no-print">
           <h3>보고서에 사용할 조합</h3>
-          ${d.manualResult ? scenarioPicker("report", "보고서 조합") : "<p>추천 조합</p>"}
+          ${d.manualResult ? scenarioPicker("report", "보고서 조합", d.ifcInputBasis && state.reportUsesManual) : "<p>추천 조합</p>"}
           <p class="caption muted">인쇄 창에서 ‘PDF로 저장’을 선택하면 보고서를 PDF로 저장할 수 있습니다.</p>
           ${d.manualResult ? `<button class="btn btn-outline" data-scenario="manual" data-act="print-manual">내 선택 보고서 인쇄 · PDF</button>` : ""}
           <button class="btn btn-outline" data-scenario="recommended" data-act="print">보고서 인쇄 · PDF</button>
@@ -2265,7 +2915,8 @@ function exportTab(d) {
         <div class="export-downloads no-print">
           <h3>결과 파일</h3>
           <button class="btn btn-primary" data-act="json">요약 JSON 다운로드 ↓</button>
-          <p class="caption muted">${state.source === "ifc" ? `요약 JSON은 추천 조합 기준이고, Revit용 파일과 CSV의 적용 공법은 ${d.manualResult ? "위에서 고른 보고서 조합" : "추천 조합"} 기준입니다.` : "JSON은 추천 조합 기준으로 저장됩니다."}</p>
+          <p class="caption muted">${d.ifcInputBasis ? "요약 JSON, Revit용 파일과 CSV에는 위에서 고른 조합의 공법과 계산 결과가 들어갑니다."
+            : state.source === "ifc" ? `요약 JSON은 추천 조합 기준이고, Revit용 파일과 CSV의 적용 공법은 ${d.manualResult ? "위에서 고른 보고서 조합" : "추천 조합"} 기준입니다.` : "JSON은 추천 조합 기준으로 저장됩니다."}</p>
           ${state.source === "ifc" ? `<button class="btn btn-outline" data-act="revit">Revit용 결과 다운로드</button>
           <button class="btn btn-outline" data-act="csv">부재별 결과 CSV</button>` : ""}
         </div>
@@ -2276,23 +2927,24 @@ function exportTab(d) {
       <p>숫자형 Revit ID가 담긴 부재 ${num(count)}개 / ${num(d.classified.length)}개. ${count === 0 ? "원본 Revit 모델의 부재 ID를 포함한 IFC를 사용해야 부재 속성을 기록할 수 있습니다." : "실제 기록 가부는 Revit에서 원본 부재와 대조합니다."}</p>
       <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
         <li><strong>Revit용 결과 다운로드</strong>로 부재별 결과, 순비용 요약, 공법별 비용 구성 그래프가 담긴 파일을 받습니다.</li>
-        <li>Revit에서 원본 모델을 열고, 저장소의 <span class="mono">revit/ReClaim_SharedParams.txt</span>를 공유 매개변수 파일로 지정합니다.</li>
-        <li>pyRevit으로 <span class="mono">revit/write_results.py</span>를 실행해 내려받은 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 <span class="mono">RC_Waste, RC_Method, RC_Tons, RC_DisposalCost, RC_Revenue</span>가 기록됩니다. 예전에 공유 매개변수 파일을 복사해 두었다면 저장소의 최신 파일로 바꾸세요.</li>
-        <li>부재마다 <span class="mono">RC_PlanMethod</span>(적용 공법)도 기록되고, 아래 지도와 같은 색으로 <b>RC-04 부재별 해체 공법</b> 시트(3D 뷰 + 범례)와 레벨별 평면도 <span class="mono">ReClaim 공법 - 레벨 평면</span>이 만들어집니다. 뷰의 가시성/그래픽(VG) → 필터 탭에서 공법별로 끄고 켤 수 있습니다.</li>
+        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=revit-floor-sheets-20261207" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=revit-floor-sheets-20261207" download="write_results.py">가져오기 스크립트 다운로드</a></li>
+        <li>Revit에서 원본 모델을 열고 pyRevit으로 가져오기 스크립트를 실행한 뒤 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 적용 공법(<span class="mono">RC_PlanMethod</span>), 성상, 중량, 처리비와 매각수익이 기록됩니다.</li>
+        <li>기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
         <li>.rvt로 저장합니다.</li>
       </ol></section>
       ${methodMapSection(d)}
       <section class="card workspace-panel"><h2>부재별 결과 미리보기 <span class="caption muted">(${num(d.classified.length)}개 중 최대 12개)</span></h2>
-      <p class="caption muted"><b>적용 공법</b>은 위 지도와 같은 ${d.manualResult ? "보고서 조합(추천 조합 / 내 선택)" : "추천 조합"} 기준이고, 처리비·매각수익은 전면 분별 기준입니다. CSV에는 수동 물량 변경과 처리비·매각수익 정산 차이를 조정 행으로 기록합니다. 톤 합계를 낼 때는 ‘제외’ 행을 빼세요.</p>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>Revit ID</th><th>부재</th><th>층</th><th>성상</th><th>적용 공법</th><th>전면 분별 시 처리</th><th class="r">톤</th><th class="r">처리비 (원)</th><th class="r">매각수익 (원)</th></tr></thead><tbody>
+      <p class="caption muted">${d.ifcInputBasis ? "적용 공법, 처리비와 매각수익은 선택한 보고서 조합 기준입니다."
+        : `<b>적용 공법</b>은 위 지도와 같은 ${d.manualResult ? "보고서 조합(추천 조합 / 내 선택)" : "추천 조합"} 기준이고, 처리비·매각수익은 전면 분별 기준입니다.`} CSV에는 수동 물량 변경과 처리비·매각수익 정산 차이를 조정 행으로 기록합니다. 톤 합계를 낼 때는 ‘제외’ 행을 빼세요.</p>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Revit ID</th><th>부재</th><th>층</th><th>성상</th><th>적용 공법</th><th>${d.ifcInputBasis ? "자재 처리 방식" : "전면 분별 시 처리"}</th><th class="r">톤</th><th class="r">처리비 (원)</th><th class="r">매각수익 (원)</th></tr></thead><tbody>
       ${preview.map((r) => `<tr><td class="mono">${esc(r.tag || r.globalId)}</td><td>${CATEGORY_LABEL[r.category] ?? "합계 조정"}</td><td>${r.floor}</td><td>${STREAM_LABEL[r.stream] ?? "–"}</td><td><span class="plan-rec">${planChip(r.planKey)}</span>${d.manualResult ? `<span class="plan-man">${planChip(r.manualKey)}</span>` : ""}</td><td>${r.method}</td><td class="r">${num(r.tons, 3)}</td><td class="r">${num(r.disposal)}</td><td class="r">${num(r.revenue)}</td></tr>`).join("")}
       </tbody></table></div></section>` : ""}
     <div class="disclaimer"><div>프로젝트 기본값을 적용한 비교 결과입니다. 현장 견적과 반출 기록이 있으면 해당 값을 입력해 다시 계산할 수 있습니다.</div></div>`;
 }
 
 /* ---------------- 부재별 공법 지도 (내보내기) ---------------- */
-const mapPlanOf = d => d.manualResult && $("#report-manual")?.checked ? d.manualPlan : d.plans.best.plan;
-const mapScenarioLabel = d => d.manualResult && $("#report-manual")?.checked ? "내 선택" : "추천 조합";
+const mapPlanOf = d => reportManual(d) ? d.manualPlan : d.plans.best.plan;
+const mapScenarioLabel = d => reportManual(d) ? "내 선택" : "추천 조합";
 
 function methodMapLegend(d, plan) {
   const totals = methodTotals(d.classified, plan);
@@ -2383,8 +3035,8 @@ async function mountMethodMap(d) {
 
 async function revitCostChart(d) {
   const scenarios = [
-    { ...d.cmp.crush, name: "일괄 압쇄" },
-    { ...d.cmp.selective, name: "전면 분별" },
+    { ...d.cmp.crush, name: d.plans.baseline.label },
+    { ...exportResult(d), name: d.ifcInputBasis ? mapScenarioLabel(d) : "전면 분별" },
   ];
   const theme = getComputedStyle(document.documentElement);
   const color = value => theme.getPropertyValue(value.slice(4, -1)).trim() || "#607080";
@@ -2429,13 +3081,14 @@ function unattributedCosts(d) {
 // 보고서 인쇄: Revit RC-01~03과 같은 구성의 시트를 만들어 인쇄 창을 연다.
 async function printReport(d) {
   const byGlobalId = new Map(d.classified.map((e) => [e.globalId, e]));
-  const named = (rows) => rows.filter((r) => r.category !== "adjustment").map((r) => ({
+  const named = (rows, showPlan = false) => rows.filter((r) => r.category !== "adjustment").map((r) => ({
     ...r,
+    method: showPlan && d.ifcInputBasis ? MAP_LABEL[exportPlanKey(d, r)] ?? r.method : r.method,
     categoryLabel: CATEGORY_LABEL[r.category] ?? r.category,
     typeName: byGlobalId.get(r.globalId)?.name ?? "",
     streamLabel: STREAM_LABEL[r.stream] ?? r.stream,
   }));
-  const elements = state.source === "ifc" ? named(exportElementRows(d)) : [];
+  const elements = state.source === "ifc" ? named(exportElementRows(d), true) : [];
   const crushElements = state.source === "ifc" ? named(exportElementRows(d, "crush")) : [];
   const [chartPng, modelPng] = await Promise.all([
     revitCostChart(d).catch(() => null),
@@ -2444,7 +3097,10 @@ async function printReport(d) {
   const report = $("#print-report") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "print-report" }));
   report.innerHTML = reportHtml({
     summary: summary(d), elements, crushElements, unattributed: state.source === "ifc" ? unattributedCosts(d) : null, chartPng, modelPng,
-    costs: Object.fromEntries(["selective", "crush"].map((key) => [key, { disposal: d.cmp[key].disposal, revenue: d.cmp[key].revenue }])),
+    costs: Object.fromEntries(["selective", "crush"].map((key) => {
+      const { disposal, revenue } = exportResult(d, key);
+      return [key, { disposal, revenue }];
+    })),
     logo: "assets/img/title-logo.jpg", url: location.origin + location.pathname, stamp: kstStamp(),
   });
   await Promise.all([...report.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
@@ -2461,7 +3117,8 @@ async function printReport(d) {
 async function modelSnapshot(d) {
   if (!state.model) return null;
   const byId = new Map(d.classified.map((e) => [e.expressID, e]));
-  const color = (id) => { const e = byId.get(id); if (!e || e.stream === "excluded") return null; return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : METHOD_COLOR.압쇄; };
+  const color = d.ifcInputBasis ? mapColorOf(methodById(d.classified, mapPlanOf(d)))
+    : (id) => { const e = byId.get(id); if (!e || e.stream === "excluded") return null; return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : METHOD_COLOR.압쇄; };
   const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
   document.body.append(box);
   const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
@@ -2481,8 +3138,9 @@ function printConclusion(d, manual) {
   if (!preview) return;
   const plan = manual ? d.manualPlan : d.plans.best.plan;
   const methods = [
-    ...STRUCT_GROUPS.map(({ key, label }) => [label, structMethodLabel(plan.structure[key])]),
-    ...(manual ? manualFloorOverrides(d) : []),
+    ...STRUCT_GROUPS.map(({ key, label }) => [label, manual ? manualStructureLabel(d, key) : structMethodLabel(plan.structure[key])]),
+    ...(manual ? manualFloorOverrides(d) : floorPlanRows(d.floorSegments, plan)
+      .filter(row => plan.structureBySegment?.[row.key]).map(row => [row.label, structMethodLabel(row.method)])),
     ...PLAN_GROUPS.map(({ key, label, on, off }) => [label, plan[key] ? on : off]),
   ];
   const report = $("#print-report") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "print-report" }));
@@ -2529,10 +3187,13 @@ function render() {
   project.title = project.textContent;
   const wasOpen = $("#site-details")?.open;
   const settlementOpen = $("#finish-settlement")?.open;
-  const body = { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, impact: impactTab, insight: insightTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
+  const scenarioTab = d && state.model?.scenario && state.tab === "methods"
+    ? ifcScenarioView(state.model, d.classified, { fileName: state.fileName, floor: state.scenarioFloor, method: state.scenarioMethod,
+      assignments: d.manualPlan?.structureByElement, editable: Boolean(d.manualPlan) }) : null;
+  const body = scenarioTab ?? { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, impact: impactTab, insight: insightTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
   const [title, intro] = HEAD[state.tab];
   const displayTitle = { model: "MODEL INDEX", methods: "METHOD SELECT" }[state.tab];
-  const hasBodyHeading = ["compare", "impact", "export"].includes(state.tab) && /<h1[\s>]/.test(body);
+  const hasBodyHeading = scenarioTab || (["compare", "impact", "export"].includes(state.tab) && /<h1[\s>]/.test(body));
   const heading = displayTitle
     ? `<div class="workspace-heading"><div><p class="workspace-label">${title}</p><h1 class="workspace-display">${displayTitle}</h1></div><p>${intro}</p></div>`
     : `<div class="workspace-heading"><div><h1>${title}</h1><p>${intro}</p></div></div>`;
@@ -2620,11 +3281,7 @@ document.addEventListener("click", async (e) => {
     return render();
   }
   if (act === "apply-work-reference") {
-    const reference = workReference();
-    for (const [mode, , suffix] of concreteCutModes) for (const field of Object.keys(workScheduleFields)) {
-      const value = reference?.[mode]?.[field];
-      if (Number.isFinite(value) && value >= 0) state[workKey(field, suffix)] = value;
-    }
+    applyReferenceSchedule();
     sim = null; save(); return render();
   }
   if (act === "sample") return loadIfc(await (await fetch("assets/data/sample.ifc")).arrayBuffer(), "sample.ifc (예시 5층 공동주택)");
@@ -2632,8 +3289,8 @@ document.addEventListener("click", async (e) => {
   if (act === "area" || act === "seodaesin") {
     ++loadVersion;
     Object.assign(state, Object.fromEntries(caseFields.map(key => [key, undefined])), defaultSiteInputs, {
-      source: "area", plan: null, planExample: null, model: null, uploadedPlanScope: null, reference: null, areaBasis: "field", areaConfirmed: true, elements: [], overrides: {}, fileKey: null, manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "balance",
-      planNotes: [], needsMountedProduction: false, area: 2400, floors: 5, usage: "공동주택", labor: "quantity",
+      source: "area", plan: null, planExample: null, model: null, uploadedPlanScope: null, reference: null, areaBasis: "field", areaConfirmed: true, elements: [], overrides: {}, fileKey: null, manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "cost", objective: "cost",
+      planNotes: [], linkedPlanError: "", needsMountedProduction: false, area: 2400, floors: 5, usage: "공동주택", labor: "quantity",
       supplement: false, seed: 1, caseId: "", useCalibration: false, calibrationType: "plan",
       error: "", formError: "", busy: "", p: personalRates,
     });
@@ -2651,10 +3308,10 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "result-focus") {
     const key = t.dataset.v;
-    if (key !== "manual" && !Object.hasOwn(OBJECTIVES, key)) return;
+    if (!Object.hasOwn(RESULT_OPTIONS, key)) return;
     state.resultFocus = key;
     state.impactFocus = key;
-    if (key !== "manual" && key !== state.objective) {
+    if (Object.hasOwn(OBJECTIVES, key) && key !== state.objective) {
       state.objective = key;
       sim = null;
     }
@@ -2693,8 +3350,8 @@ document.addEventListener("click", async (e) => {
       plan_methods: planMethodsSummary(d),
       unattributed: unattributedCosts(d),
       scenario_costs: Object.fromEntries(["selective", "crush"].map(key => [key, {
-        disposal: Math.round(d.cmp[key].disposal),
-        revenue: Math.round(d.cmp[key].revenue),
+        disposal: Math.round(exportResult(d, key).disposal),
+        revenue: Math.round(exportResult(d, key).revenue),
       }])),
     }, null, 2), "application/json");
   }
@@ -2719,9 +3376,43 @@ document.addEventListener("keydown", e => {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
-  if (t.name === "report") { updateMethodMap(); return; }
+  if (state.model?.scenario && t.dataset?.assignedElement) {
+    const id = Number(t.dataset.assignedElement);
+    const d = derive();
+    if (SCENARIO_METHODS.includes(t.value) && d?.manualPlan?.structureByElement && Object.hasOwn(d.manualPlan.structureByElement, id)
+        && d.classified.some(el => el.expressID === id)) {
+      state.manualPlan = { ...d.manualPlan, structureByElement: { ...d.manualPlan.structureByElement, [id]: t.value } };
+      render();
+      ($(`[data-assigned-element="${id}"]`) ?? $("#scenario-method"))?.focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (state.model?.scenario && (t.id === "scenario-floor" || t.id === "scenario-method")) {
+    state[t.id === "scenario-floor" ? "scenarioFloor" : "scenarioMethod"] = t.value;
+    render();
+    $(`#${t.id}`)?.focus({ preventScroll: true });
+    return;
+  }
+  if (t.id === "insight-carbon-price") {
+    const price = t.value === "" ? defaultCarbonPrice : Number(t.value);
+    if (Number.isSafeInteger(price) && price >= 0) state.insightCarbonPrice = price;
+    return render();
+  }
+  if (t.id === "environmental-budget") {
+    const pct = t.value === "" ? ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT : Number(t.value);
+    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) state.environmentalBudgetPct = pct;
+    return render();
+  }
+  if (t.name === "report") {
+    if (state.model?.scenario) {
+      state.reportUsesManual = t.value === "manual";
+      return render();
+    }
+    updateMethodMap();
+    return;
+  }
   if (t.name === "impact") {
-    if (t.value === "manual" || Object.hasOwn(OBJECTIVES, t.value)) state.impactFocus = t.value;
+    if (Object.hasOwn(RESULT_OPTIONS, t.value)) state.impactFocus = t.value;
     return;
   }
   if (t.name === "manual-floor") {
@@ -2768,17 +3459,22 @@ document.addEventListener("change", async (e) => {
     try {
       const plan = JSON.parse(await t.files[0].text());
       if (plan.schema !== "reclaim-plan/1" || !plan.building) throw new Error("reclaim-plan/1 건물 정보가 필요합니다.");
-      const { planConditions } = await import("./plan.js?v=scope-height-20261123");
+      const { planConditions } = await import("./plan.js?v=ifc-assigned-input-20261207");
       if (version !== loadVersion || !uploadedIfc()) return;
       const conditions = planConditions(plan, { sites: SITES, equipments: EQUIPMENT });
       const reference = referenceFor(plan, null, conditions);
-      state.reference = reference;
-      if (reference.basementCapOwner != null && reference.basementCapOwner !== state.basementCapOwner) {
-        state.basementCapOwner = reference.basementCapOwner;
+      const previousSchedule = workReference();
+      const { scope, basementCapOwner, ...conditionsToApply } = conditions.values;
+      Object.assign(state, conditionsToApply, {
+        usage: planUsage(plan.building, state.usage), reference, planNotes: conditions.notes,
+        needsMountedProduction: conditions.needsMountedProduction, linkedPlanError: "",
+      });
+      if (basementCapOwner != null && basementCapOwner !== state.basementCapOwner) {
+        state.basementCapOwner = basementCapOwner;
         state.cutScopeChecked = false;
       }
-      if (reference.scope !== "unknown" && state.scope !== reference.scope) {
-        state.scope = reference.scope;
+      if (scope && scope !== "unknown" && state.scope !== scope) {
+        state.scope = scope;
         state.cutScopeChecked = false;
       }
       const planArea = planAreaFor(plan, state.scope, reference.scope);
@@ -2789,7 +3485,14 @@ document.addEventListener("change", async (e) => {
       state.scopeConfirmed = false;
       const floors = plan.building.floors_above;
       state.floors = state.scope === "below" ? 0 : Number.isInteger(floors) && floors >= 0 ? floors : state.model.aboveFloors ?? state.floors;
-      state.asbestosStatus = plan.hazards?.asbestos === true ? "present" : plan.hazards?.asbestos === false ? "clear" : "unknown";
+      state.asbestosStatus = planAsbestosStatus(plan);
+      if (plan.building.height_m > 0) state.height = undefined;
+      for (const [mode, , suffix] of concreteCutModes) for (const field of Object.keys(workScheduleFields)) {
+        const value = previousSchedule?.[mode]?.[field];
+        const key = workKey(field, suffix);
+        if (value != null && state[key] === value) state[key] = undefined;
+      }
+      applyReferenceSchedule(true);
       state.error = "";
     } catch (error) {
       if (version !== loadVersion) return;
@@ -2841,6 +3544,7 @@ document.addEventListener("change", async (e) => {
     }
   }
   else if (t.dataset.set === "asbestosStatus") state.asbestosStatus = t.value;
+  else if (t.dataset.set === "concreteCase") state.concreteCase = concreteCaseFor(t.value);
   else if (t.dataset.set === "supplement") state.supplement = t.checked;
   else if (t.dataset.set === "blastAllowed") state.blastAllowed = t.checked;
   else if (t.dataset.set === "caseId") state.caseId = t.value;
@@ -2855,7 +3559,9 @@ document.addEventListener("change", async (e) => {
     state.areaConfirmed = Boolean(planArea);
     state.areaBasis = planArea ? "plan" : modeled.basis;
     state.area = planArea || Math.round((modeled.area || state.model.gross.area) * 100) / 100;
-    state.floors = state.scope === "below" ? 0 : state.model.aboveFloors ?? state.model.floors;
+    const planFloors = state.scope === reference?.scope ? reference.plan.building?.floors_above : null;
+    state.floors = state.scope === "below" ? 0 : Number.isInteger(planFloors) && planFloors >= 0
+      ? planFloors : state.model.aboveFloors ?? state.model.floors;
   }
   else if (["usage", "site", "labor", "equipment", "scope", "structure", "scaffold", "equipmentCrewPeriod"].includes(t.dataset.set)) state[t.dataset.set] = t.value;
   else if (caseFields.includes(t.dataset.set)) {

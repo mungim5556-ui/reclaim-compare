@@ -1,5 +1,7 @@
 // 부재별 공법 지도: 선택한 조합(plan)으로 각 IFC 부재에 적용되는 해체 공법을 정하고,
 // 3D 화면과 층별 평면도에서 같은 색으로 보여준다.
+import { assignedElementMethod } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
+
 const STRUCT_OF = { wall: "wall", slab: "slab", roof: "slab", beam: "frame", column: "frame" };
 const FINISH_STREAMS = new Set(["wood", "board", "tile"]);
 const METAL_STREAMS = new Set(["metal", "aluminum", "copper"]);
@@ -26,10 +28,14 @@ const isConcrete = el => (el.parts ?? []).some(part => part.stream === "concrete
 // 부재 하나에 적용되는 공법 키. 계산에서 빠진 부재는 null.
 export function elementMethod(el, plan) {
   if (!el || el.stream === "excluded") return null;
+  const assigned = assignedElementMethod(el, plan);
+  if (assigned) return assigned;
   const group = STRUCT_OF[el.category];
   if (group && isConcrete(el)) {
     const floor = Number.isInteger(el.storeyIndex) && el.storeyIndex > 0 ? String(el.storeyIndex) : "unassigned";
-    return plan?.structureBySegment?.[`${group}:${floor}`] ?? plan?.structure?.[group] ?? "crush";
+    const overrides = plan?.structureBySegment;
+    const frameMethod = group === "frame" && floor !== "unassigned" ? overrides?.[`${el.category}:${floor}`] : undefined;
+    return frameMethod ?? overrides?.[`${group}:${floor}`] ?? plan?.structure?.[group] ?? "crush";
   }
   if (isConcrete(el)) return "crush"; // 기초·계단 등 기타 콘크리트는 압쇄로 계산한다.
   if (el.category === "window" || el.category === "door") return "opening";

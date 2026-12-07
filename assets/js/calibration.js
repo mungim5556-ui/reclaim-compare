@@ -1,4 +1,4 @@
-import { equipmentMode, schedule, SITES } from "./scenario.js?v=research-20261207";
+import { equipmentMode, schedule, SITES } from "./scenario.js?v=ifc-assigned-input-20261207";
 
 export const VALIDATION_SCHEMA = "reclaim-validation/1";
 export const MIN_CASES = 5;

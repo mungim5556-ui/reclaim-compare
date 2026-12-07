@@ -401,11 +401,43 @@
 
 /* Recommendation, per-member plan, Pareto scatter and ranking. */
 #content .compare-toolbar { align-items: end; justify-content: space-between; }
+#content .ifc-result-status { border-inline-start: 3px solid var(--workspace-orange); }
+#content .ifc-result-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+  margin-block: 16px;
+}
+#content .ifc-result-metrics > div { border: 1px solid var(--workspace-rule); padding: 12px 16px; }
+#content .ifc-result-metrics dt { font-size: 13px; color: var(--text-muted); }
+#content .ifc-result-metrics dd {
+  margin: 4px 0 0;
+  font-size: clamp(20px, 2.3vw, 30px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#content .ifc-result-metrics small { font-size: .55em; }
+#content .ifc-scenario { display: grid; gap: 14px; }
+#content .ifc-scenario .workspace-heading,
+#content .ifc-scenario .card { margin: 0; }
+#content .scenario-method-dot { display: inline-block; width: 9px; height: 9px; margin-inline-end: 6px; }
+#content .scenario-filters { margin-block: 10px 14px; }
+#content .scenario-filters label { display: inline-flex; gap: 8px; align-items: center; }
+#content .scenario-workbench { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; gap: 14px; }
+#content .scenario-workbench .table-wrap { max-height: 430px; overflow: auto; }
+#content .scenario-workbench th small { display: block; color: var(--text-muted); font-weight: 400; overflow-wrap: anywhere; }
+#content .scenario-plan { display: grid; place-items: center; min-height: 180px; margin: 0; border: 1px solid var(--workspace-rule); background: #f7f8f6; }
+#content .scenario-plan svg { display: block; width: 100%; height: min(52vh, 430px); }
+@media (max-width: 850px) {
+  #content .scenario-workbench { grid-template-columns: minmax(0, 1fr); }
+}
+#content .result-alternatives { display: grid; gap: 10px; }
+#content .result-alternatives h2 { margin: 0; }
 #content :is(.result-cards, .impact-scenarios) {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
+#content :is(.result-cards, .impact-scenarios) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #content :is(.result-card, .impact-scenario) {
   min-width: 0;
   display: flex;
@@ -418,6 +450,19 @@
   text-align: start;
   font: inherit;
   cursor: pointer;
+}
+#content .result-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto 1fr;
+  align-items: start;
+}
+@supports (grid-template-rows: subgrid) {
+  #content .result-card {
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
 }
 #content .result-card:hover,
 #content .result-card[aria-pressed="true"],
@@ -451,9 +496,11 @@
   letter-spacing: -.035em;
 }
 #content .result-card-title > :first-child { overflow-wrap: anywhere; }
-#content .result-card-title > :last-child { color: var(--workspace-blue); }
-#content .result-card[data-v="manual"] .result-card-title > :last-child { color: #9d3912; }
-#content .result-card-caption { margin-top: auto; color: var(--text-muted); font-size: 12px; }
+#content .result-card-title > [aria-hidden] { color: var(--workspace-blue); }
+#content .result-card[data-v="manual"] .result-card-title > [aria-hidden] { color: #9d3912; }
+#content .result-card-plan { margin-bottom: 10px; overflow-wrap: anywhere; }
+#content .result-card-price > span { display: block; }
+#content .result-card-caption { color: var(--text-muted); font-size: 12px; }
 #content .result-card-cost {
   margin-block: 2px 12px;
   font: 750 clamp(20px, 2.6vw, 37px)/1.16 Arial, var(--font-sans);
@@ -473,6 +520,28 @@
   font-size: 12px;
 }
 #content .result-card-metrics strong { color: var(--text); white-space: nowrap; }
+#content .result-card-changes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 9px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--workspace-rule);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+#content .result-card-changes strong { display: block; color: var(--text); overflow-wrap: anywhere; }
+#content .result-card-abatement { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px 8px; }
+#content .result-basis { display: grid; gap: 10px; }
+#content .result-basis > :is(h2, p) { margin: 0; }
+#content .result-basis .audit-panel { margin-top: 8px; }
+#content .result-review { color: var(--text-muted); font-size: 13px; }
+#content .result-review ul { margin-bottom: 0; }
+#content .environmental-budget { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+#content .environmental-budget .input { width: 86px; }
+#content .environmental-basis p { margin: 8px 0 0; }
+#content .result-card-unavailable { cursor: default; }
+#content :is(.result-card, .impact-scenario).result-card-unavailable:hover { background: var(--workspace-paper); border-color: var(--workspace-rule); }
 #content .hero {
   align-items: center;
   gap: 16px 26px;
@@ -515,7 +584,22 @@
   letter-spacing: -.045em;
 }
 #content .hero-stats b small { font-size: .53em; letter-spacing: 0; }
+#content .hero-stat-detail { margin-block-start: 4px; color: #c3cbd4; font-size: 12px; }
 #content .hero-foot { padding-top: 11px; }
+#content #selected-result {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  overflow-wrap: anywhere;
+}
+#content #selected-result .hero-main { min-width: 0; }
+#content #selected-result .hero-foot {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: start;
+  align-items: center;
+  gap: 8px 16px;
+}
 #content .compare-grid { grid-template-columns: minmax(0, .9fr) minmax(0, 1.16fr); gap: 14px; }
 #content .compare-grid .card { padding: clamp(14px, 1.65vw, 22px); }
 #content .compare-plan .is-different { color: var(--workspace-blue); font-weight: 700; }
@@ -634,6 +718,17 @@
   font-size: .37em;
   letter-spacing: 0;
 }
+#content .impact-carbon-balance { margin-block: 14px; }
+#content .impact-carbon-balance dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+#content .impact-carbon-balance dl > div { border-block-start: 1px solid var(--workspace-rule); padding-block-start: 8px; }
+#content .impact-carbon-balance dt { color: var(--text-muted); font-size: 13px; }
+#content .impact-carbon-balance dd { margin: 3px 0 0; font-size: 19px; font-weight: 750; font-variant-numeric: tabular-nums; }
+#content .impact-carbon-balance p:last-child { margin-bottom: 0; }
 #content .impact-comparison.grid-2 {
   grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
   gap: 0;
@@ -774,6 +869,7 @@
 }
 @media (max-width: 760px) {
   #content :is(.result-cards, .impact-scenarios) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #content #selected-result { grid-template-columns: minmax(0, 1fr); }
   #content .compare-grid { grid-template-columns: minmax(0, 1fr); }
   #content .compare-toolbar { justify-content: start; }
   #content .export-workbench { grid-template-columns: minmax(0, 1fr); }
@@ -782,6 +878,12 @@
   #content .export-workbench > .export-settings { border-inline-start: 0; border-top: 1px solid var(--workspace-rule-dark); }
 }
 @media (max-width: 500px) {
+  #content .result-cards { grid-template-columns: minmax(0, 1fr); }
+  #content #selected-result .hero-stats { grid-template-columns: minmax(0, 1fr); }
+  #content #selected-result .hero-stats > div { flex-direction: row; justify-content: space-between; align-items: center; }
+  #content #selected-result .hero-stats > div:has(.hero-stat-detail) { flex-wrap: wrap; }
+  #content .hero-stat-detail { flex-basis: 100%; }
+  #content #selected-result .hero-foot { grid-template-columns: minmax(0, 1fr); }
   #content .model-workspace, #content .methods-workspace .work { grid-template-columns: minmax(0, 1fr); }
   #content .model-workspace > * + * { border-inline-start: 0; border-top: 1px solid var(--workspace-rule); }
   #content .model-next { padding: 10px; }
@@ -861,6 +963,25 @@
 #content .voi-row small { color: var(--muted, #6b7280); font-size: 11px; }
 #content .voi-row .voi-flip { grid-column: 2 / -1; margin-top: -4px; }
 #content .ins-find strong.ins-long { font-family: inherit; font-size: 19px; font-weight: 600; line-height: 1.35; }
+#content #insight-environmental { padding: clamp(16px, 2.3vw, 32px); }
+#insight-environmental .ins-plan-basis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+  margin: 0;
+  color: #cbd2d9;
+  font-size: 14px;
+}
+#insight-environmental .ins-plan-basis b { color: #fff; margin-inline-start: 5px; }
+#insight-environmental .ins-price { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; font-size: 14px; }
+#content #insight-carbon-price { width: 142px; background: #fff; color: #17191b; }
+#insight-environmental .ins-finds {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  margin-top: 2px;
+}
+#insight-environmental .ins-value-verdict { margin: 0; font-size: 14px; }
+#insight-environmental .ins-value-basis { color: #cbd2d9; font-size: 13px; }
+#insight-environmental .ins-value-basis a { color: #a5c5ff; }
 #content .ins-model h3, #content .card h3 { margin-top: 16px; }
 
 /* 추천 근거 점검 */
@@ -875,3 +996,15 @@
 #content .audit-ok { color: #1f7a4d; font-size: 13px; }
 #content .audit-flips { margin: 4px 0 10px; padding-left: 20px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 800px) { #content .audit-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* 추천 조합 비용 판정 배지 */
+#content .verdict, .export-sheet .verdict { display: inline-block; margin-left: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1.5; vertical-align: middle; color: #fff; white-space: nowrap; }
+#content .verdict-better, .export-sheet .verdict-better { background: #1f7a4d; }
+#content .verdict-tie, .export-sheet .verdict-tie { background: #b4530f; }
+#content .verdict-worse, #content .verdict-baseline, .export-sheet .verdict-worse, .export-sheet .verdict-baseline { background: #5b6470; }
+
+/* 데이터 인사이트 C: 가상 건물 학습 요약 */
+#content .tree-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; text-align: center; margin: 12px 0; }
+#content .tree-stats > div { background: var(--bg); border-radius: 10px; padding: 14px 6px; display: flex; flex-direction: column; }
+#content .tree-stats b { font-family: var(--font-mono); font-weight: 500; font-size: 22px; }
+#content .tree-stats span { font-size: 12px; color: var(--text-muted); }

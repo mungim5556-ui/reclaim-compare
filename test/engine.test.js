@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { paperMode, compare, costScenario, mixedWaste, paramValues, quantitiesFromArea, schedule, excavators, crews, selExtra } from "../assets/js/scenario.js";
+import { paperMode, compare, costScenario, mixedWaste, paramValues, quantitiesFromArea, schedule, excavators, crews, selExtra, windowOpeningRate } from "../assets/js/scenario.js";
 import { breakEven, simulate, tornado, triangular, variables, mulberry32 } from "../assets/js/sensitivity.js";
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../assets/data/${f}`, import.meta.url)));
@@ -246,7 +246,7 @@ test("대지 협소·진입 제한: 소형 장비로 장비 시간이 늘고 크
 test("분별 작업량의 단위와 일반해체 공수 차감을 확인한다", () => {
   const qq = { ...q, floors: 5, labor: "quantity", finishAreas: { board: 30, tile: 10, pvc: 10, aluminum: 10 }, generalFinishPd: 1.5 };
   const result = selExtra(qq, p);
-  const expected = 2 + 10 * (p.window_pvc_pd_per_m2 + p.window_al_pd_per_m2) - 1.5;
+  const expected = 30 * 0.028 + 10 * 0.068 + 10 * (0.0083 + 0.0109) - 1.5;
   assert.ok(Math.abs(result.persons - expected) < 1e-9);
   const s = costScenario(qq, p, "selective");
   assert.ok(Math.abs(s.schedule.selective - expected / p.crew_size) < 1e-9);
@@ -282,11 +282,35 @@ test("콘크리트 견적은 해당 물량만 대체하고 별도 매각분은 �
 
 test("목공 비율을 바꾸면 총공수는 같고 직종별 차액만 인건비에 반영된다", () => {
   const input = { ...q, labor: "quantity", generalFinishPd: 1 };
-  const initial = costScenario(input, p, "selective");
+  const initial = costScenario({ ...input, carpenterShare: 0 }, p, "selective");
   const split = costScenario({ ...input, carpenterShare: 50 }, p, "selective");
   const persons = selExtra(input, p).persons;
   assert.equal(initial.days, split.days);
   assert.ok(Math.abs(split.labor - initial.labor - persons / 2 * (p.wage_carpenter - p.wage_laborer)) < 0.01);
+});
+
+test("작업량 방식은 품셈의 직종을 적용하고 분별안 전용 바닥재는 공통 해체 공수로 차감하지 않는다", () => {
+  const input = { ...q, labor: "quantity", finishAreas: { board: 100, tile: 100, pvc: 0, woodFloor: 100, pvcFloor: 100 }, generalFinishPd: 0 };
+  const work = selExtra(input, p);
+  const byTrade = Object.fromEntries(work.rows.map(row => [row.wage, row.qty]));
+  for (const [trade, pd] of [["interior_finisher", 2.2], ["tiler", 4.1], ["laborer", 5.3]]) {
+    assert.ok(Math.abs(byTrade[trade] - pd) < 1e-9);
+    const s = costScenario(input, p, "selective");
+    assert.ok(s.rows.some(row => row.item === work.rows.find(item => item.wage === trade).item
+      && Math.abs(row.amount - pd * p[`wage_${trade}`]) < 1e-6));
+  }
+  assert.equal(selExtra({ ...input, generalFinishPd: 20 }, p).persons, 2);
+  assert.equal(selExtra({ ...input, labor: "paper" }, p).persons, selExtra(q, p).persons);
+});
+
+test("창짝과 창틀 공수를 재질별로 분리하고 입력한 창짝 품 0을 적용한다", () => {
+  const input = { ...q, labor: "quantity", finishAreas: { board: 0, tile: 0, pvc: 100, aluminum: 100 },
+    windowMode: "both", windowArea: 300, generalFinishPd: 0 };
+  assert.ok(Math.abs(windowOpeningRate(input, p) - 0.00115) < 1e-9);
+  const work = selExtra(input, p);
+  assert.ok(Math.abs(work.gross - 300 * (0.0096 + 0.00115)) < 1e-9);
+  assert.equal(work.persons, 0);
+  assert.equal(windowOpeningRate({ ...input, glassPdPerM2: 0 }, p), 0);
 });
 
 test("조적에는 별도 처리 단가를 적용하고 콘크리트에만 성상 가정을 적용한다", () => {

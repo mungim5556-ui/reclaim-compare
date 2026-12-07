@@ -56,7 +56,8 @@ function titleBlock({ number, heading, source, url, logo, stamp }) {
 const methodLabel = { selective: "전면 분별", crush: "일괄 압쇄", tie: "동일" };
 
 export function scheduleBasisLabel(schedule) {
-  return ({ input: "입력 공정표", "crush-reference": "압쇄 공정표에서 추정", estimate: "기본 산식" })[schedule.sources?.total] ?? "기본 산식";
+  if (schedule.sources?.total === "research") return `연면적 공기 조사식 · ${schedule.research?.method === "blast" ? "발파" : "압쇄"}`;
+  return ({ input: "입력 공정표", "crush-reference": "압쇄 공정표에서 추정", estimate: "기본 산식", excluded: "공기 미산정" })[schedule.sources?.total] ?? "기본 산식";
 }
 
 export function steelScheduleBasis(comparison) {
@@ -65,7 +66,7 @@ export function steelScheduleBasis(comparison) {
     const { schedule } = comparison[mode];
     const source = schedule.sources.total;
     const structureSource = schedule.sources.structure;
-    const durationExcluded = source === "estimate" && structureSource === "estimate" ? true : null;
+    const durationExcluded = source === "excluded" || (source === "estimate" && structureSource === "estimate") ? true : null;
     const structureLabels = { input: " · 입력 구조체 작업일 적용", "crush-reference": " · 압쇄 구조체 작업일 참조" };
     const structureBasis = source === "estimate" ? structureLabels[structureSource] ?? "" : "";
     const status = durationExcluded ? "철골 공기 미반영" : "철골 공기 포함 여부 확인 필요";
@@ -99,11 +100,12 @@ function rc01(ctx) {
   const conditional = Boolean(s.basis || review.length);
   const result = methodLabel[s.included_cost_result ?? s.recommended];
   const includedHeading = conditional ? "포함 비용 소계" : "순비용 비교";
+  const assigned = s.ifc_method_input;
   const rows = [
-    ["일괄 압쇄", won(s.crush_total_won), true],
-    ["전면 분별", won(s.selective_total_won), true],
-    ["차액 (분별 − 압쇄)", formatCostDifference(s.delta_won, true), true],
-    ["설정 범위에서 분별 순비용이 낮은 시행 비율", s.p_selective_cheaper == null ? "미산정" : `${(Number(s.p_selective_cheaper) * 100).toFixed(1)}%`, false],
+    [assigned?.baseline_label ?? "일괄 압쇄", won(s.crush_total_won), true],
+    [assigned?.selected_label ?? "전면 분별", won(s.selective_total_won), true],
+    [assigned ? "선택 조합과 기준안의 차이" : "차액 (분별 − 압쇄)", formatCostDifference(s.delta_won, true), true],
+    [assigned ? "설정 범위에서 선택 조합의 순비용이 낮은 시행 비율" : "설정 범위에서 분별 순비용이 낮은 시행 비율", s.p_selective_cheaper == null ? "미산정" : `${(Number(s.p_selective_cheaper) * 100).toFixed(1)}%`, false],
     ...(conditional && result ? [["포함 비용 비교", result === "동일" ? result : result + " 낮음", false]] : []),
     ["공법 권장", (conditional ? null : methodLabel[s.recommended]) ?? "판정 보류", false],
   ];
@@ -113,7 +115,7 @@ function rc01(ctx) {
         <div class="rp-box rp-title"><h1>RC-01&nbsp;&nbsp;해체 공법 경제성 비교</h1><p>${esc(s.source === "area" ? "면적 원단위 계산" : s.source)}&nbsp;&nbsp;·&nbsp;&nbsp;연면적 ${esc(area)}</p></div>
         <div class="rp-box"><h2>${includedHeading}</h2>
           <table class="rp-compare"><thead><tr><th>항목</th><th>결과</th></tr></thead><tbody>
-          ${rows.map(([label, value, amount]) => `<tr><td>${label}</td><td class="${amount ? "rp-amount" : ""}">${esc(value)}</td></tr>`).join("")}
+          ${rows.map(([label, value, amount]) => `<tr><td>${esc(label)}</td><td class="${amount ? "rp-amount" : ""}">${esc(value)}</td></tr>`).join("")}
           </tbody></table>
           ${s.comparison_scope ? `<p class="rp-note"><strong>해체 범위</strong> · ${esc(s.comparison_scope)}</p>` : ""}
           ${s.schedule_basis?.label ? `<p class="rp-note"><strong>공기 근거</strong> · ${esc(s.schedule_basis.label)}</p>` : ""}
@@ -124,7 +126,7 @@ function rc01(ctx) {
           <p class="rp-note">${ctx.elements.length ? `부재 ${ctx.elements.length.toLocaleString("ko-KR")}개 집계 · 부재별 결과는 RC-02 및 RC-03 참조` : "면적 원단위 계산 · 부재별 결과 없음"}</p>
         </div>
         <div class="rp-box rp-figure"><h2>해체 대상 3D</h2>
-          ${ctx.modelPng ? `<img src="${ctx.modelPng}" alt="해체 대상 3D"><p class="rp-legend"><i style="background:#1baf7a"></i>분별해체 대상 <i style="background:#9c9084"></i>구조체와 함께 압쇄</p>` : `<p class="rp-empty">IFC 모델이 없어 3D 그림을 넣지 않았습니다.</p>`}
+          ${ctx.modelPng ? `<img src="${ctx.modelPng}" alt="해체 대상 3D">${assigned ? '<p class="rp-legend">선택 조합의 부재별 적용 공법을 색으로 표시했습니다.</p>' : '<p class="rp-legend"><i style="background:#1baf7a"></i>분별해체 대상 <i style="background:#9c9084"></i>구조체와 함께 압쇄</p>'}` : `<p class="rp-empty">IFC 모델이 없어 3D 그림을 넣지 않았습니다.</p>`}
         </div>
         <div class="rp-box rp-figure"><h2>공법별 비용 구성</h2>
           ${ctx.chartPng ? `<img src="data:image/png;base64,${ctx.chartPng}" alt="공법별 비용 구성">` : `<p class="rp-empty">비용 그래프를 만들지 못했습니다.</p>`}
@@ -191,21 +193,24 @@ export function scheduleRows(elements) {
 export function reportHtml(ctx) {
   const sheets = [rc01(ctx)];
   if (ctx.elements.length) {
+    const assigned = ctx.summary.ifc_method_input;
+    const selected = assigned?.selected_label ?? "전면 분별";
+    const baseline = assigned?.baseline_label ?? "일괄 압쇄";
     const label = (rows) => rows.map((r) => ({ ...r, waste: r.streamLabel ?? r.stream }));
         // [제목, 값, 오른쪽 정렬, Revit 열 너비 비율]
     const fields = [["범주", "categoryLabel", false, 13], ["패밀리 및 유형", "typeName", false, 32], ["폐기물 성상", "waste", false, 14],
       ["부재 처리 방식", "method", false, 15], ["중량(t)", "tonsText", true, 13],
       ["처리비(원)", "disposalText", true, 16], ["매각수익(원)", "revenueText", true, 16]];
     sheets.push(methodSheet(ctx, {
-      number: "RC-02", name: "전면 분별 · 부재별 해체 결과", heading: "전면 분별",
+      number: "RC-02", name: `${selected} · 부재별 해체 결과`, heading: selected,
       rows: label(scheduleRows(ctx.elements)), costs: ctx.costs?.selective, net: ctx.summary.selective_total_won,
-      scope: "전면 분별 시나리오에서도 콘크리트 구조체 등은 압쇄 처리할 수 있습니다.",
+      scope: assigned ? "선택 조합의 부재별 공법과 자재 처리·매각 결과를 표시합니다." : "전면 분별 시나리오에서도 콘크리트 구조체 등은 압쇄 처리할 수 있습니다.",
       fields, unattributed: ctx.unattributed?.selective,
     }));
     sheets.push(methodSheet(ctx, {
-      number: "RC-03", name: "일괄 압쇄 · 부재별 처리 및 중량", heading: "일괄 압쇄",
+      number: "RC-03", name: `${baseline} · 부재별 처리 및 중량`, heading: baseline,
       rows: label(scheduleRows(ctx.crushElements ?? [])), costs: ctx.costs?.crush, net: ctx.summary.crush_total_won,
-      scope: "일괄 압쇄의 마감재 처리비에는 입력 조건에 따른 선철거와 반출 경로를 반영합니다.",
+      scope: assigned?.materials_only ? "기준안의 자재 처리비와 매각수익을 표시합니다." : "일괄 압쇄의 마감재 처리비에는 입력 조건에 따른 선철거와 반출 경로를 반영합니다.",
       fields, unattributed: ctx.unattributed?.crush,
     }));
   }

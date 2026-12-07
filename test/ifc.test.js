@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ifcAboveGroundHeight, ifcBuildingUse, ifcServiceKind, ifcServiceMass, lengthScale, openingArea } from "../assets/js/ifc.js";
+import { ifcAboveGroundHeight, ifcBuildingUse, ifcElementFloor, ifcScenarioFromProperties, ifcScopeElements, ifcServiceKind, ifcServiceMass, lengthScale, openingArea } from "../assets/js/ifc.js";
 
 // web-ifc가 GetLine(..., true)로 펼친 IfcUnitAssignment.Units와 같은 모양
 const si = (prefix) => ({ UnitType: { value: "LENGTHUNIT" }, Prefix: prefix ? { value: prefix } : null, Name: { value: "METRE" } });
@@ -44,6 +44,54 @@ test("IFC 지상 높이는 지상 기준과 연결된 구조부재만 쓰고 지
   assert.equal(height(null), null);
   assert.equal(height(200, elements.slice(2)), null);
   assert.equal(height(220), null);
+});
+
+test("계단참과 계단 디딤판은 집합 부모의 층을 사용한다", () => {
+  const floors = new Map([[1, 2], [4, 3]]);
+  const parents = new Map([[2, 1], [3, 2], [4, 1], [5, 6], [6, 5]]);
+  assert.equal(ifcElementFloor(2, floors, parents), 2);
+  assert.equal(ifcElementFloor(3, floors, parents), 2);
+  assert.equal(ifcElementFloor(4, floors, parents), 3);
+  assert.equal(ifcElementFloor(5, floors, parents), undefined);
+});
+
+test("IFC에서 존치로 명시한 부재는 전체·부분·지하 해체 물량에서 제외한다", () => {
+  const retained = { category: "footing", removeInPlan: false };
+  const removed = { category: "footing", removeInPlan: true };
+  const basement = { category: "wall", basement: true };
+  const input = [retained, removed, basement];
+  for (const scope of ["full", "partial", "below", "unknown"]) {
+    assert.deepEqual(ifcScopeElements(input, scope), [removed, basement]);
+  }
+});
+
+test("IFC 가상 공법은 건물 표식과 범위가 맞는 개별 구조부재에만 연결한다", () => {
+  const marker = (objectIds, fields = {}) => ({
+    name: "Pset_ReClaimScenario", objectIds,
+    properties: Object.entries({ ScenarioVersion: "1", Purpose: "VisualizationOnly", SourceSha256: "a".repeat(64), Scope: "below", ...fields })
+      .map(([name, value]) => ({ name, value })),
+  });
+  const assignment = (value, objectIds) => ({ name: "Pset_ReClaimScenarioAssignment", objectIds, properties: [{ name: "Method", value }] });
+  const elements = [
+    { expressID: 10, category: "column", basement: true },
+    { expressID: 11, category: "beam", basement: true },
+    { expressID: 12, category: "column", basement: true },
+    { expressID: 13, category: "wall", basement: true, removeInPlan: false },
+    { expressID: 14, category: "wall" },
+    { expressID: 15, category: "pipe", basement: true },
+    { expressID: 16, category: "slab", basementCap: true },
+    { expressID: 17, category: "wall", basement: true },
+  ];
+  const assignments = [assignment("cut", [10, 12, 13, 14, 15, 999]), assignment("crush", [11, 12]),
+    assignment("mech", [16, 17]), assignment("topple", [17]), assignment("cut", [10])];
+
+  assert.equal(ifcScenarioFromProperties(assignments, elements, [1]), null);
+  assert.equal(ifcScenarioFromProperties([marker([2]), ...assignments], elements, [1]), null);
+  assert.equal(ifcScenarioFromProperties([marker([1], { Scope: "other" }), ...assignments], elements, [1]), null);
+  assert.equal(ifcScenarioFromProperties([marker([1]), marker([1]), ...assignments], elements, [1]), null);
+  assert.deepEqual(ifcScenarioFromProperties([marker([1]), ...assignments], elements, [1]), {
+    sourceSha256: "a".repeat(64), scope: "below", assignments: { 10: "cut", 11: "crush", 16: "mech" },
+  });
 });
 
 test("동관과 피복전선은 설비 종류와 재료 근거가 맞을 때 구분한다", () => {

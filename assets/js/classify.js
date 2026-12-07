@@ -1,5 +1,5 @@
 // IFC 부재(종류·재료 층·부피·면적) → 폐기물 성상별 톤수. DOM·web-ifc를 쓰지 않는다.
-import { SEPARATED, STREAMS, EXCLUDED, separation, concreteGrades, pvcFrameRecovery, rebarTons, streamTons } from "./scenario.js?v=research-20261207";
+import { SEPARATED, STREAMS, EXCLUDED, separation, concreteGrades, pvcFrameRecovery, rebarTons, streamTons } from "./scenario.js?v=ifc-assigned-input-20261207";
 
 export const CATEGORY_LABEL = {
   wall: "벽", slab: "슬래브", beam: "보", column: "기둥", footing: "기초", stair: "계단", roof: "지붕",
@@ -232,8 +232,10 @@ export function elementResults(classified, p, mixedFee = p.fee_mixed_unverified,
   const cost = (net) => Math.max(0, -net), gain = (net) => Math.max(0, net);
   // 목재·수지·유리의 기본 분리율은 분별 공법에 적용한다.
   const split = sel ? separation(p) : { wood: 0, resin: 0, glass: 0, board: 0 };
-  const quotedShare = q.cleanPrice == null ? 0 : ((sel ? q.cleanSel : q.cleanCrush) ?? 0) / 100;
-  const gradeFee = concreteGrades(p, sel, q.concreteCase, q.t ? q : undefined).reduce((sum, grade) => sum + grade.share * grade.fee, 0);
+  const finish = scenario?.plan?.finish ?? sel;
+  const quotedShare = q.cleanPrice == null ? 0 : ((finish ? q.cleanSel : q.cleanCrush) ?? 0) / 100;
+  const grades = scenario?.concreteGrades ?? concreteGrades(p, finish, q.concreteCase, q.t ? q : undefined);
+  const gradeFee = grades.reduce((sum, grade) => sum + grade.share * grade.fee, 0);
   const concreteFee = (1 - quotedShare) * gradeFee + quotedShare * (q.cleanPrice ?? 0);
   const finishFee = (key, quote, fallback) => {
     if (!scenario) return fallback;
@@ -255,9 +257,12 @@ export function elementResults(classified, p, mixedFee = p.fee_mixed_unverified,
     : s === "tile" ? finishFee("tile", q.tileFee ?? -1, mixedFee)
     : s === "panel" ? Math.max(0, p.fee_panel)
     : s === "mixed" ? mixedFee : 0;
-  const scrapRecovery = sel ? p.rec_scrap_sel : p.rec_scrap_crush;
-  const nonferrous = sel ? p.rec_nonferrous_sel : p.rec_nonferrous_crush;
-  const copperRate = (sel ? p.rec_copper_sel : p.rec_copper_crush) ?? nonferrous;
+  const selectMetal = scenario?.plan?.metal ?? sel;
+  const selectServices = scenario?.plan?.services ?? sel;
+  const scrapRecovery = scenario?.scrap?.rate ?? (selectMetal ? p.rec_scrap_sel : p.rec_scrap_crush);
+  const rebarRecovery = scenario?.scrap?.rebarRate ?? scrapRecovery;
+  const nonferrous = selectMetal ? p.rec_nonferrous_sel : p.rec_nonferrous_crush;
+  const copperRate = (selectServices ? p.rec_copper_sel : p.rec_copper_crush) ?? nonferrous;
   const price = (s) => s === "metal" ? scrapRecovery * p.price_scrap
     : s === "copper" ? (q.fixedComparison ? 0 : copperRate * p.price_copper)
     : s === "aluminum" ? nonferrous * p.price_aluminum
@@ -289,6 +294,7 @@ export function elementResults(classified, p, mixedFee = p.fee_mixed_unverified,
       return q.alPrice == null ? p.price_aluminum : q.alPrice * 1000;
     }
     if (q.steelWork && isStructuralSteelPart(el, part)) return (p.rec_structural_steel ?? p.rec_scrap_sel) * p.price_scrap;
+    if (el.category === "rebar" && part.stream === "metal") return rebarRecovery * p.price_scrap;
     return price(part.stream);
   };
   // 구조 콘크리트 안의 철근 추정량은 엔진과 같이 폐콘크리트에서 빼서 고철로 센다
@@ -305,8 +311,8 @@ export function elementResults(classified, p, mixedFee = p.fee_mixed_unverified,
     tons: el.tons,
     disposal: el.parts.reduce((s, x) => s + (x.tons - rebarOf(el, x)) * partFee(el, x)
       + (q.fixedComparison && x.stream === "metal" && el.category !== "rebar" ? x.tons * (1 - (q.steelWork && isStructuralSteelPart(el, x) ? p.rec_structural_steel ?? p.rec_scrap_sel : scrapRecovery)) * p.fee_mixed_unverified : 0)
-      + rebarOf(el, x) * (1 - scrapRecovery) * p.fee_concrete, 0),
-    revenue: el.parts.reduce((s, x) => s + x.tons * partPrice(el, x) + rebarOf(el, x) * sold * price("metal"), 0),
+      + rebarOf(el, x) * (1 - rebarRecovery) * p.fee_concrete, 0),
+    revenue: el.parts.reduce((s, x) => s + x.tons * partPrice(el, x) + rebarOf(el, x) * sold * rebarRecovery * p.price_scrap, 0),
   }));
 }
 

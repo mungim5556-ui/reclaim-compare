@@ -70,6 +70,19 @@ test("조합: 내장 마감재를 분리하면 폐콘크리트 성상이 개선�
   assert.ok(finish.recovery.rate > crush.recovery.rate);
 });
 
+test("설비·금속 현장 공수는 기존 중량 기준을 대체하며 해당 분리안에만 반영한다", () => {
+  const input = { ...job(), serviceSeparationPd: 7, metalSeparationPd: 0 };
+  const plan = { ...NO_PLAN, services: true, metal: true };
+  const selective = costScenario({ ...input, plan }, p, "selective");
+  const separation = selective.rows.filter(row => row.item.startsWith("분리 추가"));
+  assert.equal(separation.length, 1);
+  assert.equal(separation[0].qty, 7);
+  assert.equal(separation[0].amount, 7 * p.wage_laborer);
+  assert.equal(selective.schedule.selective, 7 / p.crew_size);
+  assert.equal(costScenario({ ...input, plan: NO_PLAN }, p, "selective").schedule.selective, 0);
+  assert.equal(costScenario({ ...input, plan }, p, "crush").schedule.selective, 0);
+});
+
 test("조합: 추천 조합을 q.plan에 넣으면 compare가 그 조합과 압쇄를 비교한다", () => {
   const q = job();
   const { best } = planOptions(q, p);
@@ -110,6 +123,50 @@ test("층별 공법: 선택한 층의 물량만 조정하고 같은 공법의 �
   const fallback = calculate({ "wall:1": "cut", "wall:2": "cut" });
   near(fallback.structure.tons.wall, concreteTons * 0.6);
   near(fallback.carbon.method, mixed.carbon.method + concreteTons * 0.1 * rates.co2_sm_mech_kgpt / 1000);
+});
+
+test("브레이커 철근 분리는 적용 층의 철근 회수·처리비·매각수익과 탄소에 반영한다", () => {
+  const scope = 0.2;
+  const source = job();
+  const q = { ...source, t: { ...source.t, metal: 200 }, concreteCase: "same", rebarFromConcrete: true,
+    rebarModeledTons: 50, structuralSteelTons: 20, structureSegments: [
+      { key: "wall:1", group: "wall", share: scope },
+      { key: "wall:2", group: "wall", share: 0.3 },
+      { key: "other", group: null, share: 0.5 },
+    ], plan: { ...NO_PLAN, structureBySegment: { "wall:1": "mech" } } };
+  const include = costScenario({ ...q, sortScope: "raw" }, p, "selective");
+  const exclude = costScenario({ ...q, sortScope: "matched" }, p, "selective");
+  const crush = costScenario(q, p, "crush");
+  const { rebar } = streamTons(q, p);
+  const additional = rebar * scope * (p.rec_breaker_rebar - p.rec_scrap_crush);
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7, `${actual} ≠ ${expected}`);
+  near(include.scrap.breakerTons, rebar * scope);
+  near(include.sold.metal - exclude.sold.metal, additional);
+  near(include.recovery.tons - crush.recovery.tons, additional);
+  near(include.embeddedRebar - exclude.embeddedRebar, -additional);
+  near(include.revenue - exclude.revenue, additional * p.price_scrap);
+  near(include.disposal - exclude.disposal, -additional * p.fee_concrete);
+  near(include.carbon.net - exclude.carbon.net, -additional * p.co2_scrap_steel);
+  assert.equal(include.recovery.concrete, crush.recovery.concrete);
+  assert.equal(include.recovery.generated, crush.recovery.generated);
+  assert.equal(exclude.recovery.tons, crush.recovery.tons);
+});
+
+test("브레이커 철근 분리와 별도 금속 선별은 이미 확보한 회수량과 기본 공수를 중복 합산하지 않는다", () => {
+  const q = { ...job(), concreteCase: "same", sortScope: "raw",
+    plan: { ...NO_PLAN, metal: true, structure: { wall: "mech" } } };
+  const sorted = costScenario(q, p, "selective");
+  const metalOnly = costScenario({ ...q, plan: { ...NO_PLAN, metal: true } }, p, "selective");
+  const matched = costScenario({ ...q, sortScope: "matched" }, p, "selective");
+  const sortLabor = result => result.rows.find(row => row.item === "분리 추가: 철근·강재·비철 선별").qty;
+  const avoidedWork = sorted.scrap.breakerTons * p.sel_metal_pd_per_t;
+  assert.ok(sorted.scrap.breakerTons > 0);
+  assert.equal(sorted.sold.metal, metalOnly.sold.metal);
+  assert.ok(Math.abs(sortLabor(sorted) + avoidedWork - sortLabor(matched)) < 1e-7);
+  const lowerYield = costScenario(q, { ...p, rec_breaker_rebar: 0.8 }, "selective");
+  assert.equal(lowerYield.sold.metal, metalOnly.sold.metal);
+  assert.equal(sortLabor(lowerYield), sortLabor(matched));
+  assert.equal(sortLabor(costScenario({ ...q, metalSeparationPd: 2 }, p, "selective")), 2);
 });
 
 test("조합: 8층 이상에서만 발파를 쓰고, 발파는 구조체 전체에 함께 적용한다", () => {

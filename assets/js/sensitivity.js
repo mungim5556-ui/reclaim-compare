@@ -1,5 +1,5 @@
 // 손익분기, 토네이도(민감도), 몬테카를로. Δ = 분별 총비용 − 압쇄 총비용 (음수면 분별이 유리)
-import { compare } from "./scenario.js?v=research-20261207";
+import { compare } from "./scenario.js?v=ifc-assigned-input-20261207";
 
 export const delta = (q, p) => compare(q, p).delta;
 
@@ -68,4 +68,20 @@ export function histogram(sorted, bins = 30) {
   const counts = new Array(bins).fill(0);
   for (const d of sorted) counts[Math.min(bins - 1, Math.floor((d - lo) / w))]++;
   return counts.map((count, i) => ({ x0: lo + i * w, x1: lo + (i + 1) * w, count }));
+}
+
+// 같은 단가 표본에서 계산한 두 안의 비용 차이가 0을 가로지르는지 본다.
+// 백분위가 없는 호출에는 종전 표본 비율 기준을 적용한다.
+export const VERDICT_BOUNDS = { better: 0.8, worse: 0.2 };
+export function costVerdict({ delta, crushTotal, pBetter, p10, p90, baseline = false }) {
+  const share = crushTotal > 0 ? Math.abs(delta) / crushTotal : 0;
+  if (baseline) return { key: "baseline", label: "일괄 압쇄가 최저 비용", share: 0, pBetter: null };
+  let key = "tie";
+  if (Number.isFinite(p10) && Number.isFinite(p90)) {
+    if (p90 < 0) key = "better";
+    else if (p10 > 0) key = "worse";
+  } else if (pBetter >= VERDICT_BOUNDS.better) key = "better";
+  else if (pBetter <= VERDICT_BOUNDS.worse) key = "worse";
+  const label = { better: "비용도 유리", tie: "비용은 사실상 동률", worse: "비용은 일괄 압쇄가 낮음" }[key];
+  return { key, label, share, pBetter, p10, p90 };
 }

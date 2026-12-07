@@ -113,19 +113,60 @@ export function grossArea(elements, size, floors) {
 export function ifcScopeElements(elements, scope, {
   includeFoundation = true, includeBasementCap, basementCapOwner = includeBasementCap === false ? "above" : "below",
 } = {}) {
-  if (scope !== "above" && scope !== "below") return elements;
+  if (scope !== "above" && scope !== "below") {
+    return elements.some(el => el.removeInPlan === false) ? elements.filter(el => el.removeInPlan !== false) : elements;
+  }
   const owner = basementCapOwner === "above" ? "above" : "below";
   return elements.filter(el => {
+    if (el.removeInPlan === false) return false;
     if (el.category === "footing") return scope === "below" && includeFoundation;
     if (el.basementCap) return scope === owner;
     return scope === (el.basement ? "below" : "above");
   });
 }
 
+const SCENARIO_MARKER = "Pset_ReClaimScenario";
+const SCENARIO_ASSIGNMENT = "Pset_ReClaimScenarioAssignment";
+const SCENARIO_SCOPES = new Set(["above", "below", "full", "partial", "unknown"]);
+const SCENARIO_CATEGORIES = new Set(["wall", "slab", "beam", "column", "footing", "stair", "roof", "plate"]);
+const SCENARIO_METHODS = new Set(["crush", "cut", "mech"]);
+
+function scenarioProperty(properties, name) {
+  const values = properties.filter(property => property.name === name);
+  return values.length === 1 ? values[0].value : null;
+}
+
+export function ifcScenarioFromProperties(propertySets, elements, buildingIds) {
+  if (!propertySets.length) return null;
+  const buildings = new Set(buildingIds);
+  const markers = propertySets.filter(set => set.name === SCENARIO_MARKER && set.objectIds.some(id => buildings.has(id)));
+  if (markers.length !== 1) return null;
+
+  const { properties } = markers[0];
+  if (scenarioProperty(properties, "ScenarioVersion") !== "1" || scenarioProperty(properties, "Purpose") !== "VisualizationOnly") return null;
+  const sourceSha256 = scenarioProperty(properties, "SourceSha256");
+  const scope = scenarioProperty(properties, "Scope");
+  if (typeof sourceSha256 !== "string" || !/^[a-f\d]{64}$/i.test(sourceSha256) || !SCENARIO_SCOPES.has(scope)) return null;
+
+  const allowed = new Set(ifcScopeElements(elements, scope).filter(element => SCENARIO_CATEGORIES.has(element.category)).map(element => element.expressID));
+  const methods = new Map();
+  for (const set of propertySets) {
+    if (set.name !== SCENARIO_ASSIGNMENT) continue;
+    const value = scenarioProperty(set.properties, "Method");
+    const method = SCENARIO_METHODS.has(value) ? value : null;
+    for (const id of set.objectIds) {
+      if (!allowed.has(id)) continue;
+      methods.set(id, methods.has(id) && methods.get(id) !== method ? null : method);
+    }
+  }
+  const assignments = Object.fromEntries([...methods].filter(([, method]) => method !== null));
+  return { sourceSha256: sourceSha256.toLowerCase(), scope, assignments };
+}
+
 function scopeGeometry(elements, size, storeys) {
   const storeyElements = new Map();
   for (const el of elements) {
-    if (el.category !== "other" && el.category !== "footing" && (el.volume > 0 || el.area > 0)) {
+    if (el.removeInPlan !== false && el.category !== "other" && el.category !== "footing" && (el.volume > 0 || el.area > 0)) {
       const onFloor = storeyElements.get(el.floor) ?? [];
       onFloor.push(el);
       storeyElements.set(el.floor, onFloor);
@@ -305,6 +346,10 @@ function ancestorIds(id, parentOf) {
     seen.add(parent);
   }
   return parents;
+}
+
+export function ifcElementFloor(id, floorOf, parentOf) {
+  return floorOf.get(id) ?? ancestorIds(id, parentOf).map(parent => floorOf.get(parent)).find(floor => floor != null);
 }
 
 function ifcServices({ types, read, ids, typeOf, serviceTypes, serviceData, unitDefaults, parentOf, matOf, floorOf, storeys }) {
@@ -488,14 +533,28 @@ export async function parseIfc(buffer) {
       }
     }
     const serviceData = new Map([...serviceTypes.keys()].map(id => [id, { quantities: {}, properties: [] }]));
-    const weights = new Map(), volumes = new Map();
+    const weights = new Map(), volumes = new Map(), retained = new Set();
+    const scenarioPropertySets = [];
     for (const rid of ids(W.IFCRELDEFINESBYPROPERTIES)) {
       const relation = api.GetLine(model, rid);
       const id = relation.RelatingPropertyDefinition?.value;
       if (!id) continue;
       const definitionType = api.GetLineType(model, id);
       const serviceObjects = (relation.RelatedObjects || []).map(object => serviceData.get(object.value)).filter(Boolean);
-      if (definitionType === W.IFCPROPERTYSET) for (const service of serviceObjects) service.properties.push(id);
+      if (definitionType === W.IFCPROPERTYSET) {
+        for (const service of serviceObjects) service.properties.push(id);
+        const set = read(id);
+        const name = set.Name?.value;
+        if (name === "Pset_DemolitionScope") {
+          const remove = (set.HasProperties ?? []).map(ref => read(ref.value)).find(property => property.Name?.value === "RemoveInPlan");
+          if (remove?.NominalValue?.value === false) for (const object of relation.RelatedObjects ?? []) retained.add(object.value);
+        } else if (name === SCENARIO_MARKER || name === SCENARIO_ASSIGNMENT) {
+          const properties = (set.HasProperties ?? []).map(ref => read(ref.value))
+            .filter(property => property?.type === W.IFCPROPERTYSINGLEVALUE)
+            .map(property => ({ name: property.Name?.value, value: property.NominalValue?.name === "IFCLABEL" ? property.NominalValue.value : null }));
+          scenarioPropertySets.push({ name, objectIds: (relation.RelatedObjects ?? []).map(object => object.value), properties });
+        }
+      }
       if (definitionType !== W.IFCELEMENTQUANTITY) continue;
       for (const ref of read(id).Quantities || []) {
         if (serviceObjects.length > 0) {
@@ -622,6 +681,7 @@ export async function parseIfc(buffer) {
     // 파트·철근은 집합 부모(또는 주인 부재)의 층·종류를 따른다
     const parentOf = new Map();
     for (const [parent, children] of parts) for (const child of children) parentOf.set(child, parent);
+    const elementFloorOf = id => ifcElementFloor(id, floorOf, parentOf);
     for (const [id, a] of acc) if (a.category === "part") {
       const parent = parentOf.get(id);
       a.category = (parent != null && catOf.get(api.GetLineType(model, parent))) || "other";
@@ -638,7 +698,7 @@ export async function parseIfc(buffer) {
       if (category === "slab" && pre === "BASESLAB") category = "footing";
       if (category === "slab" && pre === "ROOF") category = "roof";
       const w = (Number(line.OverallWidth?.value) || 0) * scale, h = (Number(line.OverallHeight?.value) || 0) * scale;
-      const floor = floorOf.get(id);
+      const floor = elementFloorOf(id);
       const storey = storeys[(floor ?? 0) - 1];
       return {
         expressID: id, globalId: line.GlobalId?.value || "", tag: line.Tag?.value || "", name: line.Name?.value || "",
@@ -646,6 +706,7 @@ export async function parseIfc(buffer) {
         basement: storey?.basement ?? false,
         basementCap: floor === groundFloor && (category === "slab" || category === "roof"),
         roofLevel: storey?.roof ?? false,
+        ...(retained.has(id) ? { removeInPlan: false } : {}),
         floor: category === "footing" ? 0 : floor || 1,
         storeyIndex: floor,
         ...(({ volume, source, diff }) => ({ volume, volumeSource: source, meshVolume: a.volume, volumeDiff: diff }))(pickVolume(a.volume, volumes.get(id)?.m3)),
@@ -672,19 +733,13 @@ export async function parseIfc(buffer) {
       }
     }
     const buildingUse = ifcBuildingUse(describe(W.IFCBUILDING), describe(W.IFCPROJECT), survey);
-    const services = ifcServices({ types: W, read, ids, typeOf, serviceTypes, serviceData, unitDefaults, parentOf, matOf, floorOf, storeys });
-    const heightFloorOf = id => {
-      if (floorOf.has(id)) return floorOf.get(id);
-      const seen = new Set();
-      while (id != null && !seen.has(id)) {
-        if (floorOf.has(id)) return floorOf.get(id);
-        seen.add(id);
-        id = parentOf.get(id);
-      }
-    };
+    const services = ifcServices({ types: W, read, ids, typeOf, serviceTypes, serviceData, unitDefaults, parentOf, matOf, floorOf, storeys })
+      .filter(service => !retained.has(service.expressID));
     const groundY = groundLevelY(api, model, W, storeys, unitDefaults.length);
-    const aboveHeight_m = ifcAboveGroundHeight(groundY, elements, storeys, heightFloorOf, topById);
-    return { meshes, elements, services, size, floors, storeys, ...scopeGeometry(elements, size, storeys), ...buildingUse, lengthScale: scale, gross: grossArea(elements, size, floors),
+    const aboveHeight_m = ifcAboveGroundHeight(groundY, elements, storeys, elementFloorOf, topById);
+    const scenario = ifcScenarioFromProperties(scenarioPropertySets, elements, ids(W.IFCBUILDING));
+    return { meshes, elements, services, size, floors, storeys, scenario, ...scopeGeometry(elements, size, storeys), ...buildingUse, lengthScale: scale, gross: grossArea(elements, size, floors),
+      retainedCount: elements.filter(el => el.removeInPlan === false).length,
       aboveHeight_m, aboveHeightBasis: aboveHeight_m == null ? null : "ifc-geometry",
       volumeCheck: volumeCheck(elements) };
   } finally {

@@ -34,13 +34,26 @@ test("탄소 가격 전환점: 구간마다 그 가격에서 가장 싼 조합�
   const cost = (o, price) => o.total + price * o.co2;
   for (const segment of sweep) {
     const at = segment.to == null ? segment.from + 500 : (segment.from + segment.to) / 2;
-    const min = Math.min(...plans.all.map(o => cost(o, at)));
+    const min = Math.min(...plans.candidates.map(o => cost(o, at)));
     assert.ok(cost(segment.option, at) - min < 1e-3);
   }
   for (let i = 1; i < sweep.length; i++) {
     const price = sweep[i].from;
     assert.ok(Math.abs(cost(sweep[i - 1].option, price) - cost(sweep[i].option, price)) < 1);
   }
+});
+
+test("결정 강건성: 일괄 압쇄는 별도 분별 견적 대신 압쇄 견적을 사용한다", async () => {
+  const project = {
+    ...q, structureShares: { wall: 0.6, slab: 0.4, frame: 0 },
+    workSchedule: { crush: { totalDays: 30, extraWorksCost: 0 }, selective: { totalDays: 90, extraWorksCost: 1e8 } },
+  };
+  const candidates = planOptions(project, p, "cost");
+  assert.equal(candidates.best, candidates.baseline);
+  const result = await decisionRobustness(project, p, candidates, [], { draws: 1 });
+  assert.equal(result.recommendedShare, 1);
+  assert.equal(result.evpi, 0);
+  assert.ok(result.groups.every(group => group.key !== "frame"));
 });
 
 test("결정 강건성: 비율의 합은 1, 정보 가치는 손해 순서", async () => {
