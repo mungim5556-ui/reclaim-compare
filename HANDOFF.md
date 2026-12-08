@@ -29,6 +29,8 @@ IFC 또는 연면적으로 부재별 해체 공법 조합을 비교하는 정적
 7. **단가 · 검증·보정 · 내보내기** — 원단위와 사례 확인, 보고서와 JSON 또는 CSV 내보내기.
 
 ## 5. 계산 엔진 핵심 (`assets/js/scenario.js`)
+화면의 계산 흐름(`derive`, 추천 조합 탐색, 내 선택 조합 가격)은 `assets/js/pipeline.js`에 있고, 팀의 nijja 서버도 같은 모듈의 `computeModel`/`computeQuantities`를 씁니다. 계산을 바꿀 때는 `app.js`가 아니라 `pipeline.js`와 아래 엔진 모듈을 고칩니다.
+
 | 이름 | 역할 |
 |---|---|
 | `PLAN_GROUPS` | 비구조 부재 그룹 3개 (finish, services, metal). 분리/압쇄 2택 |
