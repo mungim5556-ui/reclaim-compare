@@ -11,6 +11,7 @@ import os
 import base64
 import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from math import ceil, isinf, isnan
 from uuid import uuid4
 from xml.sax.saxutils import escape
@@ -24,11 +25,83 @@ CRUSH_REVENUE = "RC_CrushRevenue"
 CRUSH_NUMBER = (CRUSH_DISPOSAL, CRUSH_REVENUE)
 SHEET_NUMBER = "RC-01"
 SHEET_NAME = u"해체 경제성 비교"
+COMPARISON_SHEET_NAME = u"경제성 비교 · 일괄 압쇄 vs 전면 분별"
+SELECTIVE_SHEET = ("RC-02", u"전면 분별 · 부재별 해체 결과")
+CRUSH_SHEET = ("RC-03", u"일괄 압쇄 · 부재별 처리 및 중량")
 VIEW_NAME = u"ReClaim - 해체 대상 3D"
 SCHEDULE_NAME = u"ReClaim - 폐기물 성상별 집계 (전면 분별)"
 DETAIL_NAME = u"ReClaim - 부재별 해체 결과 (전면 분별)"
 SIMULATION_LABEL = u"설정 범위에서 분별 순비용이 낮은 시행 비율"
 METHOD_LABEL = {"selective": u"전면 분별", "crush": u"일괄 압쇄", "tie": u"동일"}
+PLAN_METHOD = "RC_PlanMethod"
+PLAN_RUN = "RC_PlanRun"
+PLAN_PREFIX = u"ReClaim 공법 - "
+PLAN_VIEW_3D = u"ReClaim - 부재별 해체 공법 3D"
+PLAN_LEGEND = u"ReClaim - 부재별 해체 공법 범례"
+PLAN_SHEET = ("RC-04", u"부재별 해체 공법")
+PLAN_SHEET_LAYOUT = "separate-floor-sheets-v1"
+FLOOR_SHEET_PREFIX = u"평면도_"
+# 웹 지도와 같이: 함께 압쇄되는 부재는 많이, 창호는 조금 비쳐 보이게 한다 (Revit 투명도 0~100).
+PLAN_TRANSPARENCY = {"together": 70, "opening": 35}
+
+
+def hex_rgb(value):
+    """'#a66bd3' → (166, 107, 211)"""
+    if not isinstance(value, TEXT_TYPE) or not re.match(r"#[0-9a-fA-F]{6}\Z", value):
+        raise ValueError("Invalid ReClaim color")
+    return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def revit_name(value):
+    """Revit 이름에 쓸 수 없는 문자를 뺀다."""
+    return re.sub(u"[{}\\[\\]|;<>?`~:\\\\]", u"", value).strip()
+
+
+def floor_sheet_label(level_name):
+    """실제 레벨 이름을 도면용 약어로 변환한다."""
+    name = revit_name(level_name)
+    token = re.sub(u"[\\s._/-]+", u"", name).upper()
+    if token in (u"RF", u"ROOF", u"ROOFLEVEL", u"옥상", u"옥상층", u"지붕", u"지붕층"):
+        return u"RF"
+    if token in (u"GL", u"GROUND", u"GROUNDLEVEL", u"지면", u"지표면", u"지반", u"지반면"):
+        return u"GL"
+    basement = re.match(u"^(?:B|BASEMENT|지하(?:층)?)0*([1-9][0-9]*)(?:F|층)?$", token)
+    if basement:
+        return u"B" + basement.group(1)
+    floor = re.match(u"^(?:LEVEL|LVL|FLOOR|FL|F|지상(?:층)?)?0*([1-9][0-9]*)(?:FL|F|층)?$", token)
+    return floor.group(1) + u"F" if floor else name
+
+
+def floor_sheet_number(used_numbers):
+    index = 5
+    while "RC-{:02d}".format(index) in used_numbers:
+        index += 1
+    return "RC-{:02d}".format(index)
+
+
+def read_plan_methods(plan):
+    """사이트가 내보낸 부재별 공법 범례와 시트 배치를 읽는다."""
+    if not plan:
+        return None
+    methods = []
+    for item in plan.get("methods") or []:
+        label = item.get("label")
+        if not isinstance(label, TEXT_TYPE) or not revit_name(label):
+            raise ValueError("Invalid ReClaim plan method")
+        tons = float(item.get("tons") or 0)
+        if isinf(tons) or isnan(tons):
+            raise ValueError("Invalid ReClaim plan method")
+        methods.append({"key": item.get("key"), "label": label, "color": item.get("color"),
+                        "rgb": hex_rgb(item.get("color")), "count": int(item.get("count") or 0), "tons": tons})
+    if not methods:
+        return None
+    scenario = plan.get("scenario")
+    return {"scenario": scenario if isinstance(scenario, TEXT_TYPE) else u"추천 조합", "methods": methods,
+            "floor_sheets": plan.get("sheet_layout") == PLAN_SHEET_LAYOUT}
+
+
+def legend_lines(plan):
+    return [u"{} · {:,}개 · {:,.1f} t".format(m["label"], m["count"], m["tons"]) for m in plan["methods"]]
 
 
 def read_export_text(path):
@@ -71,6 +144,8 @@ def read_revit_export(path):
     for row in rows:
         if not all(isinstance(row[key], TEXT_TYPE) for key in ("ElementId", "Category") + TEXT):
             raise ValueError("Invalid ReClaim element fields")
+        if PLAN_METHOD in row and not isinstance(row[PLAN_METHOD], TEXT_TYPE):
+            raise ValueError("Invalid ReClaim element fields")
         for key in NUMBER + CRUSH_NUMBER:
             if key not in row:
                 continue   # 이전 버전 결과 파일에는 압쇄 부재별 금액이 없다
@@ -81,6 +156,7 @@ def read_revit_export(path):
     summary = dict(summary, scenario_costs=payload.get("scenario_costs", {}),
                    cost_chart_png=payload.get("cost_chart_png"),
                    unattributed=payload.get("unattributed"),
+                   plan_methods=read_plan_methods(payload.get("plan_methods")),
                    crush_amounts=all(CRUSH_DISPOSAL in r for r in rows if r.get("Category") != "adjustment"))
     return summary, rows
 
@@ -764,7 +840,14 @@ def draw_sheet_border(DB, doc, sheet, data, frame=None):
     for x in (logo_end, project_end, code_start):
         rule(x, bottom, x, band_top)
 
-    heading = u"경제성 비교" if portrait else u"전면 분별" if sheet.SheetNumber.startswith("RC-02") else u"일괄 압쇄"
+    if portrait:
+        heading = u"경제성 비교"
+    elif sheet.SheetNumber.startswith("RC-02"):
+        heading = u"전면 분별"
+    elif sheet.SheetNumber.startswith("RC-03"):
+        heading = u"일괄 압쇄"
+    else:
+        heading = sheet.Name
     source = os.path.splitext(os.path.basename(data.get("source") or ""))[0] or doc.Title
     split = band_top - 0.18
     label_bottom = band_top - 0.08
@@ -895,7 +978,7 @@ def draw_comparison_layout(DB, doc, sheet, data, done, missing):
 
 
 def make_comparison_sheet(DB, doc, data, parameters, run_id, done, missing):
-    sheet = get_reclaim_sheet(DB, doc, SHEET_NUMBER, u"경제성 비교 · 일괄 압쇄 vs 전면 분별", SHEET_NAME)
+    sheet = get_reclaim_sheet(DB, doc, SHEET_NUMBER, COMPARISON_SHEET_NAME, SHEET_NAME)
     for instance in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.ScheduleSheetInstance).ToElements():
         if doc.GetElement(instance.ScheduleId).Name == SCHEDULE_NAME:
             doc.Delete(instance.Id)
@@ -942,6 +1025,441 @@ def make_comparison_sheet(DB, doc, data, parameters, run_id, done, missing):
     return sheet
 
 
+# ---------------- 부재별 해체 공법 색상 (필터·3D·층별 평면도·범례) ----------------
+def solid_fill_id(DB, doc):
+    for element in DB.FilteredElementCollector(doc).OfClass(DB.FillPatternElement):
+        pattern = element.GetFillPattern()
+        if pattern.IsSolidFill and pattern.Target == DB.FillPatternTarget.Drafting:
+            return element.Id
+    raise ValueError(u"솔리드 채우기 패턴을 찾지 못했습니다.")
+
+
+def equals_rule(DB, parameter_id, value):
+    factory = DB.ParameterFilterRuleFactory
+    try:
+        return factory.CreateEqualsRule(parameter_id, value)          # Revit 2023 이후
+    except Exception:
+        return factory.CreateEqualsRule(parameter_id, value, True)    # 이전 버전
+
+
+def id_value(element_id):
+    """ElementId의 숫자 (Revit 2024부터 Value, 이전에는 IntegerValue)."""
+    return element_id.Value if hasattr(element_id, "Value") else element_id.IntegerValue
+
+
+def filter_categories(DB, doc, category_ids, parameter_ids):
+    """부재가 기록된 범주 가운데 두 매개변수로 필터를 만들 수 있는 범주만. category_ids: {숫자: ElementId}"""
+    from System.Collections.Generic import List
+    filterable = {id_value(c) for c in DB.ParameterFilterUtilities.GetAllFilterableCategories()}
+    usable = []
+    for value in sorted(category_ids):
+        if value not in filterable:
+            continue
+        category = category_ids[value]
+        common = DB.ParameterFilterUtilities.GetFilterableParametersInCommon(doc, List[DB.ElementId]([category]))
+        common = {id_value(p) for p in common}
+        if all(id_value(p) in common for p in parameter_ids):
+            usable.append(category)
+    return List[DB.ElementId](usable)
+
+
+def make_plan_filters(DB, doc, plan, method_param, run_param, run_id, categories):
+    """공법마다 공법명과 현재 색상 배치 실행 ID를 확인하는 색상 필터."""
+    solid = solid_fill_id(DB, doc)
+    existing = {f.Name: f for f in DB.FilteredElementCollector(doc).OfClass(DB.ParameterFilterElement)}
+    run_filter = DB.ElementParameterFilter(equals_rule(DB, run_param, run_id))
+    result, names = [], set()
+    for method in plan["methods"]:
+        name = PLAN_PREFIX + revit_name(method["label"])
+        names.add(name)
+        element_filter = DB.LogicalAndFilter(
+            DB.ElementParameterFilter(equals_rule(DB, method_param, method["label"])), run_filter)
+        item = existing.get(name)
+        if item is None:
+            item = DB.ParameterFilterElement.Create(doc, name, categories, element_filter)
+        else:
+            item.SetCategories(categories)
+            item.SetElementFilter(element_filter)
+        color = DB.Color(*method["rgb"])
+        ogs = DB.OverrideGraphicSettings()
+        ogs.SetSurfaceForegroundPatternId(solid)
+        ogs.SetSurfaceForegroundPatternColor(color)
+        ogs.SetCutForegroundPatternId(solid)
+        ogs.SetCutForegroundPatternColor(color)
+        transparency = PLAN_TRANSPARENCY.get(method.get("key"))
+        if transparency:
+            ogs.SetSurfaceTransparency(transparency)
+        result.append((item, ogs))
+    # 이전 실행에서 만든, 이번 조합에 없는 공법 필터는 지운다.
+    for name, item in existing.items():
+        if name.startswith(PLAN_PREFIX) and name not in names:
+            doc.Delete(item.Id)
+    return result
+
+
+def apply_plan_filters(DB, view, filters, is_floor=False):
+    if view.ViewTemplateId != DB.ElementId.InvalidElementId:
+        view.ViewTemplateId = DB.ElementId.InvalidElementId
+    for item, ogs in filters:
+        if not view.IsFilterApplied(item.Id):
+            view.AddFilter(item.Id)
+        view.SetFilterVisibility(item.Id, True)
+        if is_floor:
+            # 평면에서 선으로 표현되는 보 등의 부재에도 같은 공법색을 사용한다.
+            floor_ogs = DB.OverrideGraphicSettings(ogs)
+            floor_ogs.SetProjectionLineColor(ogs.SurfaceForegroundPatternColor)
+            floor_ogs.SetCutLineColor(ogs.CutForegroundPatternColor)
+            view.SetFilterOverrides(item.Id, floor_ogs)
+        else:
+            view.SetFilterOverrides(item.Id, ogs)
+
+
+def unique_view_name(DB, doc, name):
+    used = {v.Name for v in DB.FilteredElementCollector(doc).OfClass(DB.View)}
+    candidate, suffix = name, 2
+    while candidate in used:
+        candidate = u"{} ({})".format(name, suffix)
+        suffix += 1
+    return candidate
+
+
+def named_plan_views(views, name):
+    pattern = re.compile(u"^" + re.escape(name) + u"(?: \\(\\d+\\))?$")
+    return sorted((view for view in views if not view.IsTemplate and pattern.match(view.Name)),
+                  key=lambda view: (view.Name != name, id_value(view.Id)))
+
+
+def available_plan_view(DB, doc, views, sheet):
+    if sheet is None:
+        return next(iter(views), None)
+    placed = sheet.GetAllPlacedViews()
+    return next((view for view in views if placed.Contains(view.Id)), None) or next(
+        (view for view in views if DB.Viewport.CanAddViewToSheet(doc, sheet.Id, view.Id)), None)
+
+
+def make_plan_3d(DB, doc, filters, sheet):
+    views = named_plan_views(DB.FilteredElementCollector(doc).OfClass(DB.View3D), PLAN_VIEW_3D)
+    view = available_plan_view(DB, doc, views, sheet)
+    if view is None:
+        view_type = next(t for t in DB.FilteredElementCollector(doc).OfClass(DB.ViewFamilyType)
+                         if t.ViewFamily == DB.ViewFamily.ThreeDimensional)
+        view = DB.View3D.CreateIsometric(doc, view_type.Id)
+        view.Name = unique_view_name(DB, doc, PLAN_VIEW_3D)
+    apply_plan_filters(DB, view, filters)
+    level_category = DB.ElementId(DB.BuiltInCategory.OST_Levels)
+    if view.CanCategoryBeHidden(level_category):
+        view.SetCategoryHidden(level_category, True)
+    view.DisplayStyle = DB.DisplayStyle.ShadingWithEdges
+    return view
+
+
+def element_plan_level(DB, doc, element):
+    level_id = element.LevelId
+    if level_id != DB.ElementId.InvalidElementId and isinstance(doc.GetElement(level_id), DB.Level):
+        return level_id
+    for key in (DB.BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM,
+                DB.BuiltInParameter.FAMILY_BASE_LEVEL_PARAM,
+                DB.BuiltInParameter.WALL_BASE_CONSTRAINT,
+                DB.BuiltInParameter.INSTANCE_SCHEDULE_ONLY_LEVEL_PARAM):
+        parameter = element.get_Parameter(key)
+        if parameter is not None and parameter.StorageType == DB.StorageType.ElementId:
+            level_id = parameter.AsElementId()
+            if isinstance(doc.GetElement(level_id), DB.Level):
+                return level_id
+    return None
+
+
+def plan_levels(DB, doc, level_ids, separate):
+    levels = []
+    for level in DB.FilteredElementCollector(doc).OfClass(DB.Level):
+        label = floor_sheet_label(level.Name) or u"레벨 {}".format(id_value(level.Id))
+        named_floor = re.match(r"^(?:GL|RF|B[1-9][0-9]*|[1-9][0-9]*F)$", label)
+        if id_value(level.Id) in level_ids or (separate and named_floor):
+            levels.append((level, label))
+    # 층별 도면 순서 뒤에 지표면 도면을 둔다.
+    return sorted(levels, key=lambda item: (item[1] == u"GL", item[0].ProjectElevation, id_value(item[0].Id)))
+
+
+def create_floor_view(DB, doc, level, view_types):
+    from Autodesk.Revit.Exceptions import ArgumentException
+    for view_type in view_types:
+        try:
+            return DB.ViewPlan.Create(doc, view_type.Id, level.Id)
+        except ArgumentException:
+            # 건축 분야가 비활성화된 모델에서는 구조 평면을 쓸 수 있다.
+            continue
+    raise ValueError(u"{} 레벨의 평면 뷰를 생성할 수 없습니다.".format(level.Name))
+
+
+def fit_ground_view(DB, view, level, levels):
+    """GL과 위층의 간격이 좁은 모델에서 GL 절단면을 위층 아래에 둔다."""
+    if view.ViewType != DB.ViewType.FloorPlan:
+        return
+    gap = min([other.ProjectElevation - level.ProjectElevation for other, _ in levels
+               if other.ProjectElevation > level.ProjectElevation] or [0])
+    if not 100.0 / 304.8 <= gap <= 1200.0 / 304.8:
+        return
+    planes = DB.PlanViewPlane
+    view_range = view.GetViewRange()
+    for plane, offset in ((planes.TopClipPlane, gap * 0.75), (planes.CutPlane, gap * 0.35),
+                          (planes.BottomClipPlane, -100.0 / 304.8), (planes.ViewDepthPlane, -450.0 / 304.8)):
+        view_range.SetLevelId(plane, level.Id)
+        view_range.SetOffset(plane, offset)
+    if not view.CheckPlanViewRangeValidity(view_range).Count:
+        view.SetViewRange(view_range)
+
+
+def make_plan_floors(DB, doc, filters, level_ids, separate, data):
+    families = (DB.ViewFamily.FloorPlan, DB.ViewFamily.StructuralPlan) if separate else (DB.ViewFamily.FloorPlan,)
+    types = list(DB.FilteredElementCollector(doc).OfClass(DB.ViewFamilyType))
+    view_types = [t for family in families for t in types if t.ViewFamily == family]
+    if not view_types:
+        if separate:
+            raise ValueError(u"평면도에 사용할 Revit 뷰 유형이 없습니다.")
+        return [], []
+    plans = list(DB.FilteredElementCollector(doc).OfClass(DB.ViewPlan))
+    floor_sheets = {}
+    used_numbers = set()
+    if separate:
+        for sheet in DB.FilteredElementCollector(doc).OfClass(DB.ViewSheet):
+            used_numbers.add(sheet.SheetNumber)
+            number = re.match(r"^RC-(\d{2,})$", sheet.SheetNumber)
+            if number and int(number.group(1)) >= 5 and sheet.Name.startswith(FLOOR_SHEET_PREFIX):
+                for view_id in sheet.GetAllPlacedViews():
+                    floor_sheets[id_value(view_id)] = sheet
+
+    result, sheets, labels = [], [], Counter()
+    levels = plan_levels(DB, doc, level_ids, separate)
+    for level, label in levels:
+        name = PLAN_PREFIX + (revit_name(level.Name) or label) + u" 평면"
+        candidates = [view for view in named_plan_views(plans, name)
+                      if view.GenLevel is not None and view.GenLevel.Id == level.Id]
+        sheet = None
+        if separate:
+            labels[label] += 1
+            sheet_name = FLOOR_SHEET_PREFIX + (label if labels[label] == 1 else u"{} ({})".format(label, labels[label]))
+            sheet = next((floor_sheets[id_value(view.Id)] for view in candidates
+                          if id_value(view.Id) in floor_sheets), None)
+            if sheet is None:
+                sheet = DB.ViewSheet.Create(doc, DB.ElementId.InvalidElementId)
+                sheet.SheetNumber = floor_sheet_number(used_numbers)
+                used_numbers.add(sheet.SheetNumber)
+            sheet.Name = sheet_name
+        view = available_plan_view(DB, doc, candidates, sheet)
+        if view is None:
+            view = create_floor_view(DB, doc, level, view_types)
+            view.Name = unique_view_name(DB, doc, name)
+            plans.append(view)
+        apply_plan_filters(DB, view, filters, is_floor=separate)
+        if sheet is not None:
+            discipline = view.get_Parameter(DB.BuiltInParameter.VIEW_DISCIPLINE)
+            if discipline is not None and not discipline.IsReadOnly:
+                discipline.Set(int(DB.ViewDiscipline.Coordination))
+            if view.CanModifyDetailLevel():
+                view.DetailLevel = DB.ViewDetailLevel.Medium
+            if label == u"GL":
+                fit_ground_view(DB, view, level, levels)
+            if place_view(DB, doc, sheet, view, DB.XYZ(1.1, 0.82, 0), (1.82, 1.14)) is None:
+                raise ValueError(u"{} 도면을 시트에 배치할 수 없습니다.".format(sheet.Name))
+            draw_sheet_border(DB, doc, sheet, data)
+            sheets.append(sheet)
+        result.append(view)
+    return result, sheets
+
+
+def make_plan_legend(DB, doc, plan, sheet):
+    """색 견본(채워진 영역)과 공법 이름·부재 수·톤을 적은 제도 뷰."""
+    from System.Collections.Generic import List
+    views = named_plan_views(DB.FilteredElementCollector(doc).OfClass(DB.ViewDrafting), PLAN_LEGEND)
+    view = available_plan_view(DB, doc, views, sheet)
+    if view is None:
+        view_type = next(t for t in DB.FilteredElementCollector(doc).OfClass(DB.ViewFamilyType)
+                         if t.ViewFamily == DB.ViewFamily.Drafting)
+        view = DB.ViewDrafting.Create(doc, view_type.Id)
+        view.Name = unique_view_name(DB, doc, PLAN_LEGEND)
+    view.Scale = 1
+    for cls in (DB.FilledRegion, DB.TextNote):
+        for old in list(DB.FilteredElementCollector(doc, view.Id).OfClass(cls).ToElementIds()):
+            doc.Delete(old)
+    solid = solid_fill_id(DB, doc)
+    region_types = {DB.Element.Name.GetValue(t): t for t in DB.FilteredElementCollector(doc).OfClass(DB.FilledRegionType)}
+    base = next(iter(region_types.values()))
+    text_type = doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType)
+    size, step = 0.03, 0.045    # ft (약 9 mm 견본, 14 mm 간격)
+    DB.TextNote.Create(doc, view.Id, DB.XYZ(0, step, 0),
+                       u"부재별 해체 공법 ({} 기준)".format(plan["scenario"]), text_type)
+    for index, (method, line) in enumerate(zip(plan["methods"], legend_lines(plan))):
+        name = PLAN_PREFIX + revit_name(method["label"])
+        region_type = region_types.get(name) or base.Duplicate(name)
+        region_types[name] = region_type
+        region_type.ForegroundPatternId = solid
+        region_type.ForegroundPatternColor = DB.Color(*method["rgb"])
+        top = -index * step
+        corners = [DB.XYZ(0, top, 0), DB.XYZ(size, top, 0), DB.XYZ(size, top - size, 0), DB.XYZ(0, top - size, 0)]
+        loop = DB.CurveLoop()
+        for a, b in zip(corners, corners[1:] + corners[:1]):
+            loop.Append(DB.Line.CreateBound(a, b))
+        DB.FilledRegion.Create(doc, region_type.Id, view.Id, List[DB.CurveLoop]([loop]))
+        DB.TextNote.Create(doc, view.Id, DB.XYZ(size + 0.015, top, 0), line, text_type)
+    return view
+
+
+def place_view(DB, doc, sheet, view, center, box=None):
+    viewport = next((doc.GetElement(vid) for vid in sheet.GetAllViewports()
+                     if doc.GetElement(vid).ViewId == view.Id), None)
+    if viewport is None:
+        if not DB.Viewport.CanAddViewToSheet(doc, sheet.Id, view.Id):
+            return None    # 다른 시트에 이미 배치된 뷰
+        viewport = DB.Viewport.Create(doc, sheet.Id, view.Id, center)
+    if box:
+        doc.Regenerate()
+        outline = viewport.GetBoxOutline()
+        size = outline.MaximumPoint - outline.MinimumPoint
+        ratio = max(size.X / box[0], size.Y / box[1])
+        if ratio > 1 or ratio < 0.75:
+            view.Scale = max(1, int(ceil(view.Scale * ratio)))
+            doc.Regenerate()
+    viewport.SetBoxCenter(center)
+    return viewport
+
+
+def make_plan_sheet(DB, doc, data, plan, method_param, run_param, run_id, category_ids, level_ids):
+    categories = filter_categories(DB, doc, category_ids, (method_param, run_param))
+    if not categories.Count:
+        raise ValueError(u"공법 필터를 적용할 수 있는 범주가 없습니다.")
+    filters = make_plan_filters(DB, doc, plan, method_param, run_param, run_id, categories)
+    sheet = get_reclaim_sheet(DB, doc, PLAN_SHEET[0], PLAN_SHEET[1])
+    view3d = make_plan_3d(DB, doc, filters, sheet)
+    legend = make_plan_legend(DB, doc, plan, sheet)
+    viewport = place_view(DB, doc, sheet, view3d, DB.XYZ(1.0, 1.0, 0), (1.6, 1.3))
+    legend_port = place_view(DB, doc, sheet, legend, DB.XYZ(2.3, 1.35, 0))
+    if viewport is None or legend_port is None:
+        raise ValueError(u"공법 3D 뷰와 범례를 시트 {}에 배치할 수 없습니다.".format(sheet.SheetNumber))
+    draw_sheet_border(DB, doc, sheet, data)
+    floors, floor_sheets = make_plan_floors(DB, doc, filters, level_ids, plan["floor_sheets"], data)
+    return sheet, view3d, floors, floor_sheets
+
+
+def existing_economic_sheets(DB, doc):
+    pattern = re.compile(r"^RC-0[123](?:-\d+)?(?:\(\d+/\d+\))?$")
+    return sorted((sheet for sheet in DB.FilteredElementCollector(doc).OfClass(DB.ViewSheet)
+                   if not sheet.IsPlaceholder and pattern.match(sheet.SheetNumber)),
+                  key=lambda sheet: sheet.SheetNumber)
+
+
+@contextmanager
+def committed_transaction(DB, doc, name):
+    transaction = DB.SubTransaction(doc) if doc.IsModifiable else DB.Transaction(doc, name)
+    try:
+        if transaction.Start() != DB.TransactionStatus.Started:
+            raise ValueError(u"Revit 작업을 시작할 수 없습니다. · {}".format(name))
+        yield
+        status = transaction.Commit()
+        if status != DB.TransactionStatus.Committed:
+            raise ValueError(u"Revit 작업이 적용되지 않았습니다. · {} ({})".format(name, status))
+    except Exception:
+        if transaction.GetStatus() == DB.TransactionStatus.Started:
+            transaction.RollBack()
+        raise
+    finally:
+        transaction.Dispose()
+
+
+def bind_parameters(DB, doc, app, definitions, cats, info, project_info):
+    for definition in definitions:
+        existing = DB.SharedParameterElement.Lookup(doc, definition.GUID)
+        binding = app.Create.NewInstanceBinding(info if definition.Name == "RC_Summary" else cats)
+        group_id = DB.GroupTypeId.Data if hasattr(DB, "GroupTypeId") else DB.BuiltInParameterGroup.PG_DATA
+        if existing is None:
+            inserted = doc.ParameterBindings.Insert(definition, binding, group_id)
+        else:
+            internal = existing.GetDefinition()
+            current = doc.ParameterBindings.get_Item(internal)
+            if current is None:
+                inserted = doc.ParameterBindings.Insert(definition, binding, group_id)
+            elif definition.Name != "RC_Summary" and current.Categories.Contains(project_info):
+                inserted = doc.ParameterBindings.ReInsert(internal, binding, group_id)
+            else:
+                continue
+        if not inserted:
+            raise ValueError(u"공유 매개변수를 연결하지 못했습니다: {}".format(definition.Name))
+    doc.Regenerate()
+
+
+def write_economic_sheets(DB, doc, data, project_summary, definitions, run_id, matched, failures):
+    keys = TEXT + NUMBER + (RUN_PARAMETER,)
+    done = 0
+    for el, row in matched:
+        params = {key: el.get_Parameter(definitions[key].GUID) for key in keys}
+        crush_method = el.get_Parameter(definitions[CRUSH_METHOD].GUID)
+        crush_amounts = {key: el.get_Parameter(definitions[key].GUID) for key in CRUSH_NUMBER}
+        if any(p is None or p.IsReadOnly for p in list(params.values()) + [crush_method] + list(crush_amounts.values())):
+            failures[(u"기록 가능한 매개변수 없음", el.Category.Name if el.Category else row["Category"])] += 1
+            continue
+        for key, parameter in params.items():
+            parameter.Set(run_id if key == RUN_PARAMETER else row[key])
+        crush_method.Set(row.get(CRUSH_METHOD) or (u"제외" if row["RC_Method"] == u"제외" else u"압쇄 해체"))
+        for key, parameter in crush_amounts.items():
+            if key in row:
+                parameter.Set(row[key])
+        done += 1
+    if not done:
+        raise ValueError(u"비교 결과를 기록할 수 있는 부재가 없습니다.")
+    doc.ProjectInformation.get_Parameter(definitions["RC_Summary"].GUID).Set(project_summary)
+    parameter_ids = {key: DB.SharedParameterElement.Lookup(doc, definitions[key].GUID).Id for key in keys}
+    sheet = make_comparison_sheet(DB, doc, data, parameter_ids, run_id, done, sum(failures.values()))
+    place_cost_chart(DB, doc, sheet, data.get("cost_chart_png"))
+    draw_sheet_border(DB, doc, sheet, data)
+    selective = make_schedule(DB, doc, DETAIL_NAME, parameter_ids, run_id, grouped=False)
+    crush_ids = {key: parameter_ids[key] for key in ("RC_Waste", "RC_Tons", RUN_PARAMETER)}
+    for column, key in (("RC_Method", CRUSH_METHOD), ("RC_DisposalCost", CRUSH_DISPOSAL),
+                        ("RC_Revenue", CRUSH_REVENUE)):
+        crush_ids[column] = DB.SharedParameterElement.Lookup(doc, definitions[key].GUID).Id
+    crush = make_schedule(DB, doc, u"ReClaim - 일괄 압쇄 부재별 처리 및 중량",
+                          crush_ids, run_id, grouped=False)
+    costs = data.get("scenario_costs", {})
+    pages = make_method_sheet(DB, doc, SELECTIVE_SHEET[0], SELECTIVE_SHEET[1],
+                              selective, data, costs.get("selective"))
+    pages += make_method_sheet(DB, doc, CRUSH_SHEET[0], CRUSH_SHEET[1],
+                               crush, data, costs.get("crush"))
+    return sheet, pages, done
+
+
+def write_plan_sheets(DB, doc, data, definitions, economic_run, matched, failures):
+    method_definition = definitions[PLAN_METHOD]
+    separate_stamp = definitions.get(PLAN_RUN)
+    stamp_definition = separate_stamp or definitions[RUN_PARAMETER]
+    method_id = DB.SharedParameterElement.Lookup(doc, method_definition.GUID).Id
+    stamp_id = DB.SharedParameterElement.Lookup(doc, stamp_definition.GUID).Id
+    plan_run = uuid4().hex if separate_stamp else economic_run
+    categories, levels, done = {}, {}, 0
+    for el, row in matched:
+        method = row.get(PLAN_METHOD)
+        if not method and separate_stamp:
+            continue
+        method_param = el.get_Parameter(method_definition.GUID)
+        stamp_param = el.get_Parameter(stamp_definition.GUID)
+        if (method_param is None or method_param.IsReadOnly or stamp_param is None
+                or (separate_stamp and stamp_param.IsReadOnly)
+                or (not separate_stamp and stamp_param.AsString() != economic_run)):
+            if method:
+                failures[(u"공법을 기록할 수 없는 부재", row["Category"])] += 1
+            continue
+        method_param.Set(method or u"")
+        if method and el.Category is not None:
+            if separate_stamp:
+                stamp_param.Set(plan_run)
+            categories[id_value(el.Category.Id)] = el.Category.Id
+            level_id = element_plan_level(DB, doc, el)
+            if level_id is not None:
+                levels[id_value(level_id)] = level_id
+            done += 1
+    if not categories:
+        raise ValueError(u"공법을 기록할 수 있는 부재가 없습니다.")
+    result = make_plan_sheet(DB, doc, data, data["plan_methods"], method_id, stamp_id, plan_run, categories, levels)
+    return result, done
+
+
 def run_in_revit():
     from Autodesk.Revit import DB
     from pyrevit import forms, revit, script
@@ -971,7 +1489,23 @@ def run_in_revit():
             u"분석 대상 · {}\n열린 Revit 모델 · {}\n고유한 숫자형 ID · {} / {}개\n\n이 모델에 결과를 적용하시겠습니까?".format(
                 data["source"], doc.Title, unique_ids, len(targets)), yes=True, no=True):
         return
-    run_id = uuid4().hex
+
+    failures, plan_failures = Counter(), Counter()
+    matched = []
+    for row, number in targets:
+        if number is None:
+            failures[(u"숫자형 Revit ID 없음", row["Category"])] += 1
+        elif ids[number] != 1:
+            failures[(u"IFC에 같은 Revit ID가 여러 번 기록됨", row["Category"])] += 1
+        else:
+            el = doc.GetElement(DB.ElementId(Int64(number) if supports_long_ids else number))
+            if el is None:
+                failures[(u"모델에 해당 ID 없음", row["Category"])] += 1
+            else:
+                matched.append((el, row))
+    if not matched:
+        forms.alert(u"현재 모델과 일치하는 부재가 없습니다. 현재 모델과 같은 IFC에서 분석한 ReClaim 결과를 선택하세요.")
+        return
 
     # 공유 매개변수를 모델 범주 전체와 프로젝트 정보에 인스턴스 매개변수로 연결
     here = os.path.dirname(__file__)
@@ -984,89 +1518,74 @@ def run_in_revit():
     info = app.Create.NewCategorySet()
     info.Insert(project_info)
 
-    sheet = None
+    plan = data.get("plan_methods")
+    separate = bool(plan and plan["floor_sheets"])
+    preserved = existing_economic_sheets(DB, doc) if separate else []
+    run_id = uuid4().hex
+    sheet, pages, done = None, [], 0
+    plan_result = plan_error = None
+    plan_done = 0
     try:
         app.SharedParametersFilename = os.path.join(here, "ReClaim_SharedParams.txt")
-        group = app.OpenSharedParameterFile().Groups.get_Item("ReClaim")
-        definitions = {d.Name: d for d in group.Definitions}
-        with revit.Transaction(u"ReClaim 결과 기록 및 비교 시트 작성"):
-            for d in definitions.values():
-                existing = DB.SharedParameterElement.Lookup(doc, d.GUID)
-                binding = app.Create.NewInstanceBinding(info if d.Name == "RC_Summary" else cats)
-                group_id = DB.GroupTypeId.Data if hasattr(DB, "GroupTypeId") else DB.BuiltInParameterGroup.PG_DATA
-                if existing is None:
-                    inserted = doc.ParameterBindings.Insert(d, binding, group_id)
-                else:
-                    internal = existing.GetDefinition()
-                    current = doc.ParameterBindings.get_Item(internal)
-                    if current is None:
-                        inserted = doc.ParameterBindings.Insert(d, binding, group_id)
-                    elif d.Name != "RC_Summary" and current.Categories.Contains(project_info):
-                        inserted = doc.ParameterBindings.ReInsert(internal, binding, group_id)
-                    else:
-                        continue
-                if not inserted:
-                    raise ValueError(u"공유 매개변수를 연결하지 못했습니다: {}".format(d.Name))
-            doc.Regenerate()
+        shared_file = app.OpenSharedParameterFile()
+        group = shared_file.Groups.get_Item("ReClaim") if shared_file else None
+        definitions = {definition.Name: definition for definition in group.Definitions} if group else {}
+        if separate and (PLAN_METHOD not in definitions or PLAN_RUN not in definitions):
+            forms.alert(u"층별 평면도 시트에는 최신 ReClaim_SharedParams.txt가 필요합니다. "
+                        u"write_results.py와 같은 폴더의 공유 매개변수 파일을 사이트에서 다시 받아 교체하세요.")
+            return
+        if not preserved:
+            keys = TEXT + NUMBER + (RUN_PARAMETER, CRUSH_METHOD, "RC_Summary") + CRUSH_NUMBER
+            with committed_transaction(DB, doc, u"ReClaim 결과 기록 및 비교 시트 작성"):
+                bind_parameters(DB, doc, app, (definitions[key] for key in keys), cats, info, project_info)
+                sheet, pages, done = write_economic_sheets(DB, doc, data, project_summary, definitions,
+                                                           run_id, matched, failures)
 
-            done = 0
-            failures = Counter()
-            keys = TEXT + NUMBER + (RUN_PARAMETER,)
-            for r, number in targets:
-                if number is None:
-                    failures[(u"숫자형 Revit ID 없음", r["Category"])] += 1
-                    continue
-                if ids[number] != 1:
-                    failures[(u"IFC에 같은 Revit ID가 여러 번 기록됨", r["Category"])] += 1
-                    continue
-                el = doc.GetElement(DB.ElementId(Int64(number) if supports_long_ids else number))
-                if el is None:
-                    failures[(u"모델에 해당 ID 없음", r["Category"])] += 1
-                    continue
-                params = {k: el.get_Parameter(definitions[k].GUID) for k in keys}
-                crush_method = el.get_Parameter(definitions[CRUSH_METHOD].GUID)
-                crush_amounts = {k: el.get_Parameter(definitions[k].GUID) for k in CRUSH_NUMBER}
-                if any(p is None or p.IsReadOnly for p in list(params.values()) + [crush_method] + list(crush_amounts.values())):
-                    failures[(u"기록 가능한 매개변수 없음", el.Category.Name if el.Category else r["Category"])] += 1
-                    continue
-                for k in keys:
-                    params[k].Set(run_id if k == RUN_PARAMETER else r[k])
-                crush_method.Set(r.get(CRUSH_METHOD) or (u"제외" if r["RC_Method"] == u"제외" else u"압쇄 해체"))
-                for k, parameter in crush_amounts.items():
-                    if k in r:
-                        parameter.Set(r[k])
-                done += 1
-
-            missing = sum(failures.values())
-            if not done:
-                raise ValueError(u"현재 모델과 일치하는 부재가 없습니다. 현재 모델과 같은 IFC에서 분석한 ReClaim 결과를 선택하세요.")
-            doc.ProjectInformation.get_Parameter(definitions["RC_Summary"].GUID).Set(project_summary)
-            parameter_ids = {k: DB.SharedParameterElement.Lookup(doc, definitions[k].GUID).Id for k in keys}
-            sheet = make_comparison_sheet(DB, doc, data, parameter_ids, run_id, done, missing)
-            place_cost_chart(DB, doc, sheet, data.get("cost_chart_png"))
-            draw_sheet_border(DB, doc, sheet, data)
-            selective = make_schedule(DB, doc, DETAIL_NAME, parameter_ids, run_id, grouped=False)
-            crush_ids = {key: parameter_ids[key] for key in ("RC_Waste", "RC_Tons", RUN_PARAMETER)}
-            for column, key in (("RC_Method", CRUSH_METHOD), ("RC_DisposalCost", CRUSH_DISPOSAL),
-                                ("RC_Revenue", CRUSH_REVENUE)):
-                crush_ids[column] = DB.SharedParameterElement.Lookup(doc, definitions[key].GUID).Id
-            crush = make_schedule(DB, doc, u"ReClaim - 일괄 압쇄 부재별 처리 및 중량",
-                                  crush_ids, run_id, grouped=False)
-            costs = data.get("scenario_costs", {})
-            page_numbers = make_method_sheet(DB, doc, "RC-02", u"전면 분별 · 부재별 해체 결과",
-                              selective, data, costs.get("selective"))
-            page_numbers += make_method_sheet(DB, doc, "RC-03", u"일괄 압쇄 · 부재별 처리 및 중량",
-                              crush, data, costs.get("crush"))
+        # 색상 값과 시트를 한 트랜잭션에서 기록해 배치 실패 시 이전 색상 상태가 유지되게 한다.
+        if plan and PLAN_METHOD in definitions:
+            try:
+                with committed_transaction(DB, doc, u"ReClaim 부재별 해체 공법 색상 및 시트"):
+                    keys = (PLAN_METHOD, PLAN_RUN) if PLAN_RUN in definitions else (PLAN_METHOD,)
+                    bind_parameters(DB, doc, app, (definitions[key] for key in keys), cats, info, project_info)
+                    plan_result, plan_done = write_plan_sheets(DB, doc, data, definitions, run_id, matched, plan_failures)
+            except Exception as error:
+                plan_result, plan_error = None, error
     finally:
         app.SharedParametersFilename = old
-    out.print_md(u"**{}개 부재에 기록했습니다.** 매칭 또는 기록 실패: {}개".format(done, missing))
+    if done:
+        out.print_md(u"**비교 결과를 {}개 부재에 기록했습니다.** 매칭 또는 기록 실패: {}개".format(done, sum(failures.values())))
     for (reason, category), count in sorted(failures.items()):
         out.print_md(u"- {} · {}: {}개".format(reason, category, count))
     for reason in comparison_review(data):
         out.print_md(u"- 확인 필요 · {}".format(escape(reason)))
-    out.print_md(u"**시트 {} — {}** · 프로젝트 탐색기의 시트에서 확인하세요.".format(sheet.SheetNumber, sheet.Name))
-    out.print_md(u"공법별 상세 시트: " + u", ".join(page_numbers))
-    revit.uidoc.RequestViewChange(sheet)
+    if preserved:
+        out.print_md(u"기존 비교 시트 유지 · " + u", ".join(view.SheetNumber for view in preserved))
+    if sheet is not None:
+        out.print_md(u"**시트 {} — {}**".format(sheet.SheetNumber, escape(sheet.Name)))
+    if pages:
+        out.print_md(u"공법별 상세 시트 · " + u", ".join(pages))
+    if plan_result:
+        plan_sheet, view3d, floors, floor_sheets = plan_result
+        out.print_md(u"**부재별 해체 공법 색상 · {} 기준** · 시트 {} — {}".format(
+            escape(plan["scenario"]), plan_sheet.SheetNumber, escape(plan_sheet.Name)))
+        out.print_md(u"- 3D 뷰 · {} · 공법 기록 {}개 부재".format(escape(view3d.Name), plan_done))
+        if floor_sheets:
+            for floor_sheet in floor_sheets:
+                out.print_md(u"- 시트 {} — {}".format(floor_sheet.SheetNumber, escape(floor_sheet.Name)))
+        else:
+            out.print_md(u"- 층별 평면도 {}개".format(len(floors)))
+        for (reason, category), count in sorted(plan_failures.items()):
+            out.print_md(u"- {} · {}: {}개".format(reason, category, count))
+        for line in legend_lines(plan):
+            out.print_md(u"- " + escape(line))
+        out.print_md(u"뷰의 가시성/그래픽(VG) → 필터 탭에서 공법별로 끄고 켤 수 있습니다.")
+    elif plan_error is not None:
+        out.print_md(u"**부재별 공법 색상 뷰를 만들지 못했습니다:** {}".format(escape(u"{}".format(plan_error))))
+    elif not plan:
+        out.print_md(u"이 결과 파일에는 부재별 공법이 없습니다. 사이트에서 Revit용 결과를 다시 받으면 색상 뷰도 만들어집니다.")
+    active_sheet = plan_result[0] if separate and plan_result else sheet
+    if active_sheet is not None:
+        revit.uidoc.RequestViewChange(active_sheet)
 
 
 if __name__ == "__main__":
@@ -1099,6 +1618,37 @@ if __name__ == "__main__":
         assert all(numeric_element_id(value, 2147483647) is None
                    for value in (u"", u"0", u"123\n", u"ID123", u"2147483648"))
         assert [column_count(h) for h in (0.5, 1.35, 2.0, 3.5, 5.0, 12.0)] == [1, 1, 2, 3, 4, 9]
-        print("self-check ok: CSV parsing, comparison labels and schedule columns")
+        assert hex_rgb(u"#a66bd3") == (166, 107, 211)
+        for bad in (u"a66bd3", u"#a66bd", u"#gggggg", None):
+            try:
+                hex_rgb(bad)
+                raise AssertionError(bad)
+            except ValueError:
+                pass
+        assert revit_name(u"기계·특수 공법") == u"기계·특수 공법"
+        level_names = [u"지상 1층", u"지상 2층", u"지붕층", u"G.L", u"B02", u"용마루"]
+        assert [floor_sheet_label(name) for name in level_names] == [u"1F", u"2F", u"RF", u"GL", u"B2", u"용마루"]
+        assert floor_sheet_number({"RC-04", "RC-05", "RC-07"}) == "RC-06"
+        assert revit_name(u"a:b{c}[d]|e;<f>?`~\\g") == u"abcdefg"
+        plan = read_plan_methods({"scenario": u"내 선택", "methods": [
+            {"key": "topple", "label": u"전도", "color": u"#2f9e6e", "count": 51, "tons": 2509.8},
+            {"key": "together", "label": u"구조체와 함께 압쇄", "color": u"#c9ccd1", "count": 10, "tons": 0.3}]})
+        assert plan["scenario"] == u"내 선택" and plan["methods"][0]["rgb"] == (47, 158, 110)
+        assert not plan["floor_sheets"]
+        assert legend_lines(plan) == [u"전도 · 51개 · 2,509.8 t", u"구조체와 함께 압쇄 · 10개 · 0.3 t"]
+        assert read_plan_methods(None) is None and read_plan_methods({"methods": []}) is None
+        with tempfile.TemporaryDirectory() as d2:
+            p2 = os.path.join(d2, "r.json")
+            with io.open(p2, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"schema": "reclaim-revit-v1", "summary": {"source": "a.ifc"},
+                                    "plan_methods": {"scenario": u"추천 조합", "sheet_layout": PLAN_SHEET_LAYOUT, "methods": [
+                                        {"key": "cut", "label": u"절단", "color": u"#3f7fd6", "count": 1, "tons": 2}]},
+                                    "elements": [{"ElementId": "12", "Category": "wall", "RC_Waste": "concrete",
+                                                  "RC_Method": u"압쇄 해체", "RC_PlanMethod": u"절단", "RC_Tons": 2,
+                                                  "RC_DisposalCost": 1, "RC_Revenue": 0}]}, ensure_ascii=False))
+            summary, rows = read_revit_export(p2)
+            assert summary["plan_methods"]["methods"][0]["label"] == u"절단" and rows[0]["RC_PlanMethod"] == u"절단"
+            assert summary["plan_methods"]["floor_sheets"]
+        print("self-check ok: CSV, comparison labels, schedule columns, plan colors and floor sheets")
     else:
         run_in_revit()

@@ -2,15 +2,102 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ifcScopeElements } from "../assets/js/ifc.js";
-import { reportHtml, steelScheduleBasis } from "../assets/js/report.js";
-import { compare, paramValues, workScheduleIssues } from "../assets/js/scenario.js";
+import { reportHtml, scheduleBasisLabel, steelScheduleBasis } from "../assets/js/report.js";
+import { compare, costScenario, methodScheduleResearch, NO_PLAN, paramValues, quantitiesFromArea, schedule, workScheduleIssues } from "../assets/js/scenario.js";
 
-const p = paramValues(JSON.parse(readFileSync(new URL("../assets/data/rates.json", import.meta.url))));
+const rates = JSON.parse(readFileSync(new URL("../assets/data/rates.json", import.meta.url)));
+const p = paramValues(rates);
 const q = {
   area_m2: 965.04, floors: 4, site: "tight", equipment: "mounted", labor: "quantity",
   concrete_m3: 500, t: { concrete: 1200 }, finishAreas: { board: 1500, tile: 0 },
   finishBaseline: { board: 0.6, tile: 1 }, windowMode: "both", windowArea: 0,
 };
+
+test("조사 공기는 고정기간에 연면적·장비조에 따른 변동기간을 더한다", () => {
+  const one = methodScheduleResearch(1000, p);
+  assert.equal(one.production, 50);
+  assert.equal(one.volumePerM2, 0.58);
+  assert.deepEqual(one.methods, {
+    crush: { fixedDays: 22, variableDaysPer1000m2: 11.6, totalDays: 33.6 },
+    topple: { fixedDays: 14, variableDaysPer1000m2: 11.6, totalDays: 25.6 },
+    blast: { fixedDays: 40, variableDaysPer1000m2: 6.7, totalDays: 46.7 },
+  });
+  assert.equal(Math.round(one.crossoverM2), 3673);
+  assert.equal(one.blastFasterAboveCrossover, true);
+  const atCrossover = methodScheduleResearch(one.crossoverM2, p).methods;
+  assert.ok(Math.abs(atCrossover.crush.totalDays - atCrossover.blast.totalDays) < 1e-10);
+
+  const two = methodScheduleResearch(1000, p, { crews: 2, rebarCut: true });
+  assert.equal(two.production, 45);
+  assert.equal(two.methods.crush.totalDays, 22 + 580 / (45 * 2));
+  assert.equal(two.methods.topple.totalDays, 14 + 580 / (45 * 2));
+  assert.equal(two.methods.blast.totalDays, 40 + 6.7 / 2);
+  const atTwoCrewCrossover = methodScheduleResearch(two.crossoverM2, p, { crews: 2, rebarCut: true }).methods;
+  assert.ok(Math.abs(atTwoCrewCrossover.crush.totalDays - atTwoCrewCrossover.blast.totalDays) < 1e-10);
+});
+
+test("조사 공기 교차점은 양의 연면적에서만 표시한다", () => {
+  const defaults = methodScheduleResearch(1000, p);
+  const sameSlope = { ...p, research_blast_days_per_1000m2: defaults.methods.crush.variableDaysPer1000m2 };
+  assert.equal(methodScheduleResearch(1000, sameSlope).crossoverM2, null);
+  assert.equal(methodScheduleResearch(1000, { ...p, research_blast_fixed_days: 10 }).crossoverM2, null);
+  const reverse = methodScheduleResearch(1000, { ...p, research_blast_fixed_days: 10, research_blast_days_per_1000m2: 20 });
+  assert.ok(reverse.crossoverM2 > 0);
+  assert.equal(reverse.blastFasterAboveCrossover, false);
+  assert.equal(methodScheduleResearch(1000, p, { crews: 0 }), null);
+  assert.equal(methodScheduleResearch(1000, { ...p, crush_m3_per_day: 0 }), null);
+  assert.equal(methodScheduleResearch(0, p), null);
+});
+
+test("면적 RC 계획의 조사 공기·비용 공기·간접비가 같은 일수를 사용한다", () => {
+  const input = { ...quantitiesFromArea(2400, "공동주택", rates), floors: 5, scope: "above", structure: "rc" };
+  const { crush, selective } = compare(input, p);
+  const days = methodScheduleResearch(2400, p).methods.crush.totalDays;
+  assert.equal(crush.schedule.sources.total, "research");
+  assert.match(scheduleBasisLabel(crush.schedule), /공기 조사식 · 압쇄/);
+  assert.ok(Math.abs(days - 49.84) < 1e-9);
+  assert.equal(crush.schedule.total, crush.days);
+  assert.ok(Math.abs(crush.days - days) < 1e-9);
+  assert.ok(Math.abs(crush.schedule.phaseDays - days) < 1e-9);
+  assert.equal(crush.indirect, crush.days * p.indirect_per_day);
+  assert.equal(crush.rows.find(row => row.item === "상시 작업유도·감시").qty, crush.days * p.crew_standing);
+  assert.ok(Math.abs(selective.days - days - selective.schedule.extension) < 1e-9);
+});
+
+test("발파는 전체 적용 및 기존 후보 조건에서만 사례 공기를 사용한다", () => {
+  const input = { ...quantitiesFromArea(12000, "공동주택", rates), floors: 9, height: 30, site: "normal",
+    scope: "above", structure: "rc", blastAllowed: true, plan: { ...NO_PLAN, structure: { wall: "blast", slab: "blast", frame: "blast" } } };
+  const result = costScenario(input, { ...p, sm_blast_fixed_days: 999 }, "selective");
+  assert.equal(result.schedule.research.method, "blast");
+  assert.equal(result.schedule.research.fixedDays, 40);
+  assert.ok(Math.abs(result.days - (40 + 12 * 6.7)) < 1e-9);
+  assert.equal(result.indirect, result.days * p.indirect_per_day);
+  assert.equal(schedule(input, p, "crush").sources.total, "estimate");
+  for (const changed of [{ floors: 7 }, { blastAllowed: false }, { basis: "IFC" }, { scope: "partial" }]) {
+    const timing = schedule({ ...input, ...changed }, p, "selective");
+    assert.notEqual(timing.research?.method, "blast");
+    assert.deepEqual(timing.unverifiedMethods, ["blast"]);
+  }
+  const directed = costScenario({ ...input, workSchedule: { selective: { totalDays: 33, structureDays: 19 } } }, p, "selective");
+  assert.equal(directed.days, 33);
+  assert.equal(directed.schedule.structure, 19);
+  assert.deepEqual(directed.schedule.unverifiedMethods, []);
+});
+
+test("전도 참고값은 혼합 계획에 적용하지 않고 현장 공정과 병렬 효율을 구분한다", () => {
+  const input = { ...quantitiesFromArea(4000, "공동주택", rates), floors: 3, scope: "above", structure: "rc",
+    site: "wide", parallelGain: 0.5, plan: { ...NO_PLAN, structure: { wall: "topple", slab: "crush", frame: "crush" } } };
+  const { crush, selective } = compare(input, p);
+  const research = methodScheduleResearch(4000, p, { crews: 2, parallelGain: 0.5 });
+  assert.equal(crush.schedule.research.effectiveCrews, 1.5);
+  assert.ok(Math.abs(crush.days - research.methods.crush.totalDays) < 1e-9);
+  assert.deepEqual(selective.schedule.unverifiedMethods, ["topple"]);
+  assert.equal(selective.days, crush.days);
+  for (const changed of [{ basis: "IFC" }, { basementIncluded: true }, { equipment: "mounted" }, { steelWork: true },
+    { scope: "partial" }, { structureFactor: 1.05 }, { workSchedule: { crush: { structureDays: 15 } } }]) {
+    assert.equal(schedule({ ...input, ...changed }, p, "crush").research, null);
+  }
+});
 
 test("철골 기간의 공법별 공정표 출처와 포함 확인 상태를 보고서에도 공유한다", () => {
   const steel = { ...q, steelWork: true };

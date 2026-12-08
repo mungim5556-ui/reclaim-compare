@@ -27,15 +27,26 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
   if (options.grid !== false) scene.add(grid);
 
   const meshes = [];
+  const paint = (mesh, c) => {
+    mesh.visible = c != null;
+    if (c == null) return;
+    const [color, opacity] = Array.isArray(c) ? c : [c, 1];
+    const mat = mesh.material;
+    mat.color.set(color);
+    mat.opacity = opacity;
+    mat.transparent = opacity < 1;
+    mat.depthWrite = opacity === 1;
+    mat.needsUpdate = true;
+  };
   for (const m of model.meshes) {
     const c = colorOf(m.expressID); // 색, 또는 [색, 불투명도]
-    if (c == null) continue;
-    const [color, opacity] = Array.isArray(c) ? c : [c, 1];
+    if (c == null && !options.keepHidden) continue;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(m.positions, 3));
     g.setAttribute("normal", new THREE.BufferAttribute(m.normals, 3));
     g.setIndex(new THREE.BufferAttribute(m.index, 1));
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }));
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }));
+    paint(mesh, c);
     mesh.userData.expressID = m.expressID;
     scene.add(mesh);
     meshes.push(mesh);
@@ -49,7 +60,7 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     const r = renderer.domElement.getBoundingClientRect();
     pt.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(pt, camera);
-    const hit = ray.intersectObjects(meshes)[0];
+    const hit = ray.intersectObjects(meshes.filter(m => m.visible))[0];
     onPick(hit ? hit.object.userData.expressID : null);
   });
 
@@ -63,6 +74,10 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
   })();
 
   return {
+    // 색을 다시 칠한다 (null이면 숨김). 장면을 새로 만들지 않는다.
+    recolor(nextColorOf) {
+      for (const mesh of meshes) paint(mesh, nextColorOf(mesh.userData.expressID));
+    },
     // 보고서용 그림: 한 번 그린 직후 캔버스를 PNG로 읽는다.
     snapshot() {
       renderer.render(scene, camera);

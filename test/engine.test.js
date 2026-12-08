@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { paperMode, compare, costScenario, mixedWaste, paramValues, quantitiesFromArea, schedule, excavators, crews, selExtra } from "../assets/js/scenario.js";
+import { paperMode, compare, costScenario, mixedWaste, paramValues, quantitiesFromArea, schedule, excavators, crews, selExtra, windowOpeningRate } from "../assets/js/scenario.js";
 import { breakEven, simulate, tornado, triangular, variables, mulberry32 } from "../assets/js/sensitivity.js";
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../assets/data/${f}`, import.meta.url)));
 const paper = load("paper2023_case.json"), rates = load("rates.json");
-const p = paramValues(rates), q = quantitiesFromArea(2400, "공동주택", rates), vars = variables(rates);
+// 기존 전면 분별 산식의 세부 검증은 설비·금속 분리 추가 품(조합 비교용 가정)을 0으로 두고 확인한다.
+// 조합 엔진은 test/plan-options.test.js에서 기본 단가로 따로 검증한다.
+const p = { ...paramValues(rates), sel_service_pd_per_t: 0, sel_metal_pd_per_t: 0 }, q = quantitiesFromArea(2400, "공동주택", rates), vars = variables(rates);
 
 test("창틀 순중량을 한 번만 정산하고 PVC 무상·유상처리·매각을 구분한다", () => {
   const frames = { ...q, t: { aluminum: 0.1, resin: 0.2 }, alFrameTons: 0.1, pvcFrameTons: 0.2,
@@ -80,15 +82,15 @@ test("상시 유도·감시와 굴착기 연동 인원은 투입일수에 맞게
   for (const site of ["normal", "tight", "restricted", undefined]) assert.equal(excavators({ ...wide, site }, p), 1);
 });
 
-test("일당 간접비 70만원과 50~90만원 탐색 범위가 계산에 들어간다", () => {
+test("일당 간접비 70만원과 60~190만원 탐색 범위(천마산 원가계산서 요율)가 계산에 들어간다", () => {
   assert.equal(p.indirect_per_day, 700000);
   assert.equal(rates.params.indirect_per_day.assumed, true);
   const v = vars.find((v) => v.key === "indirect_per_day");
-  assert.deepEqual([v.min, v.max], [500000, 900000]);
+  assert.deepEqual([v.min, v.max], [600000, 1900000]);
   const r = compare(q, p);
   assert.equal(r.selective.indirect, r.selective.days * p.indirect_per_day);
   const [effect] = tornado(q, p, [v]);
-  assert.ok(Math.abs(effect.span - r.deltaDays * 400000) < 1e-6);
+  assert.ok(Math.abs(effect.span - r.deltaDays * 1300000) < 1e-6);
   assert.notEqual(simulate(q, p, [v], { n: 50 }).p10, simulate(q, p, [v], { n: 50 }).p90);
 });
 
@@ -216,15 +218,16 @@ test("비주거 RC 면적 모드: 1,000㎡의 폐금속 추정량은 73t", () =>
 
 test("대지 협소·진입 제한: 소형 장비로 장비 시간이 늘고 크레인이 붙으며 구조체 공기가 길어진다", () => {
   const base = { ...q, floors: 5 };
-  const hours = (s) => s.rows.filter((r) => r.group === "장비비" && r.unit === "h").reduce((a, r) => a + r.qty, 0);
+  const hours = (s) => s.excavatorHours;
   const n = costScenario({ ...base, site: "normal" }, p, "crush");
   // 소형 지상 장비: 전체 부피를 소형 장비 해체량으로
   const small = costScenario({ ...base, equipment: "small" }, p, "crush");
   assert.ok(Math.abs(hours(small) / hours(n) - p.crush_m3_per_day / p.crush_m3_per_day_small) < 1e-9);
   for (const site of ["tight", "restricted"]) {
     const t = costScenario({ ...base, site }, p, "crush");
-    for (const r of t.rows.filter((r) => r.unit === "h")) assert.equal(r.price, p.excavator_per_h);
-    assert.ok(Math.abs(t.excavatorHours - hours(t)) < 1e-9);
+    // 장비비는 압쇄 표준시장단가 × 부피, 소형 장비 구간은 해체량 비율만큼 할증
+    for (const r of t.rows.filter((r) => r.unit === "㎥")) assert.ok(r.price >= p.crush_ssp_per_m3);
+    assert.ok(t.rows.some((r) => r.unit === "㎥" && Math.abs(r.price - p.crush_ssp_per_m3 * p.crush_m3_per_day / p.crush_m3_per_day_small) < 1e-6));
     // 탑재: 위층은 소형 장비, 지상 장비가 닿는 하부 층은 대형 장비
     const share = p.mounted_ground_floors / base.floors, V = base.concrete_m3;
     const expected = (V * (1 - share) / p.crush_m3_per_day_small + V * share / p.crush_m3_per_day) * p.hours_per_day;
@@ -243,7 +246,7 @@ test("대지 협소·진입 제한: 소형 장비로 장비 시간이 늘고 크
 test("분별 작업량의 단위와 일반해체 공수 차감을 확인한다", () => {
   const qq = { ...q, floors: 5, labor: "quantity", finishAreas: { board: 30, tile: 10, pvc: 10, aluminum: 10 }, generalFinishPd: 1.5 };
   const result = selExtra(qq, p);
-  const expected = 2 + 10 * (p.window_pvc_pd_per_m2 + p.window_al_pd_per_m2) - 1.5;
+  const expected = 30 * 0.028 + 10 * 0.068 + 10 * (0.0083 + 0.0109) - 1.5;
   assert.ok(Math.abs(result.persons - expected) < 1e-9);
   const s = costScenario(qq, p, "selective");
   assert.ok(Math.abs(s.schedule.selective - expected / p.crew_size) < 1e-9);
@@ -279,11 +282,35 @@ test("콘크리트 견적은 해당 물량만 대체하고 별도 매각분은 �
 
 test("목공 비율을 바꾸면 총공수는 같고 직종별 차액만 인건비에 반영된다", () => {
   const input = { ...q, labor: "quantity", generalFinishPd: 1 };
-  const initial = costScenario(input, p, "selective");
+  const initial = costScenario({ ...input, carpenterShare: 0 }, p, "selective");
   const split = costScenario({ ...input, carpenterShare: 50 }, p, "selective");
   const persons = selExtra(input, p).persons;
   assert.equal(initial.days, split.days);
   assert.ok(Math.abs(split.labor - initial.labor - persons / 2 * (p.wage_carpenter - p.wage_laborer)) < 0.01);
+});
+
+test("작업량 방식은 품셈의 직종을 적용하고 분별안 전용 바닥재는 공통 해체 공수로 차감하지 않는다", () => {
+  const input = { ...q, labor: "quantity", finishAreas: { board: 100, tile: 100, pvc: 0, woodFloor: 100, pvcFloor: 100 }, generalFinishPd: 0 };
+  const work = selExtra(input, p);
+  const byTrade = Object.fromEntries(work.rows.map(row => [row.wage, row.qty]));
+  for (const [trade, pd] of [["interior_finisher", 2.2], ["tiler", 4.1], ["laborer", 5.3]]) {
+    assert.ok(Math.abs(byTrade[trade] - pd) < 1e-9);
+    const s = costScenario(input, p, "selective");
+    assert.ok(s.rows.some(row => row.item === work.rows.find(item => item.wage === trade).item
+      && Math.abs(row.amount - pd * p[`wage_${trade}`]) < 1e-6));
+  }
+  assert.equal(selExtra({ ...input, generalFinishPd: 20 }, p).persons, 2);
+  assert.equal(selExtra({ ...input, labor: "paper" }, p).persons, selExtra(q, p).persons);
+});
+
+test("창짝과 창틀 공수를 재질별로 분리하고 입력한 창짝 품 0을 적용한다", () => {
+  const input = { ...q, labor: "quantity", finishAreas: { board: 0, tile: 0, pvc: 100, aluminum: 100 },
+    windowMode: "both", windowArea: 300, generalFinishPd: 0 };
+  assert.ok(Math.abs(windowOpeningRate(input, p) - 0.00115) < 1e-9);
+  const work = selExtra(input, p);
+  assert.ok(Math.abs(work.gross - 300 * (0.0096 + 0.00115)) < 1e-9);
+  assert.equal(work.persons, 0);
+  assert.equal(windowOpeningRate({ ...input, glassPdPerM2: 0 }, p), 0);
 });
 
 test("조적에는 별도 처리 단가를 적용하고 콘크리트에만 성상 가정을 적용한다", () => {

@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16171b">
-  <title>ReClaim Compare — 분별해체 vs 일괄 압쇄 경제성 비교</title>
-  <link rel="stylesheet" href="assets/css/styles.css">
-  <link rel="stylesheet" href="assets/css/app.css?v=team-style-1">
+  <meta name="theme-color" content="#efefed">
+  <title>ReClaim Compare — 부재별 해체 처리 방식 조합 비교</title>
+  <link rel="stylesheet" href="assets/css/styles.css?v=eco-20261203">
+  <link rel="stylesheet" href="assets/css/app.css?v=insight-20261203">
+  <link rel="stylesheet" href="assets/css/reclaim-shell.css?v=workspace-20261203">
+  <link rel="stylesheet" href="assets/css/reclaim-workspace.css?v=ifc-scenario-20261207">
   <link rel="stylesheet" href="assets/css/report.css?v=scope-report-20261123">
   <script type="importmap">
     {
@@ -19,12 +20,21 @@
   </script>
 </head>
 <body>
-<header class="top">
-  <div class="brand"><strong>ReClaim Compare</strong><span class="muted">BIM 기반 분별해체 vs 일괄 압쇄 경제성 비교</span></div>
-  <nav class="tabs" id="tabs" aria-label="단계"></nav>
+<header class="site-header">
+  <div class="site-mast">
+    <div class="site-brand"><span class="site-mark" aria-hidden="true"></span><strong>ReClaim</strong><span class="site-tagline">BIM 해체 공법 분석</span></div>
+    <div class="site-tools">
+      <span id="project-label" class="site-project" hidden></span>
+      <details class="site-library" id="analysis-menu">
+        <summary>분석 자료</summary>
+        <nav id="analysis-tabs" aria-label="분석 자료"></nav>
+      </details>
+    </div>
+  </div>
+  <nav class="site-nav" id="tabs" aria-label="분석 단계"></nav>
 </header>
-<main class="page" id="content"></main>
+<main class="page site-stage" id="content"></main>
 <div class="tip" id="tip" hidden></div>
-<script type="module" src="assets/js/app.js?v=pipeline-20261123"></script>
+<script type="module" src="assets/js/app.js?v=pipeline-20261208"></script>
 </body>
 </html>

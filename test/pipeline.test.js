@@ -68,3 +68,14 @@ test("외곽 치수로 추정한 면적은 확인 전까지 비교하지 않는�
   assert.match(r.comparisonLimit, /외곽 치수/);
   assert.ok(computeModel(model, { area: 200 }, { rates, defaults }).cmp, "면적을 넣으면 비교한다");
 });
+
+test("computeModel은 부재별 공법 조합을 고르고 부재마다 적용 공법(planKey)을 남긴다", () => {
+  const r = computeModel(smallModel(), {}, { rates, defaults });
+  assert.ok(r.plans?.best?.plan?.structure, "추천 조합이 있어야 한다");
+  assert.ok(["cost", "recovery", "balance", "carbon"].every(key => key in r.recommendations), "기준별 추천이 있어야 한다");
+  const slab = r.elementRows.find(row => row.tag === "101");
+  assert.equal(typeof slab.planKey, "string", "부재에 추천 조합의 공법 키가 있어야 한다");
+  const recovery = computeModel(smallModel(), { objective: "recovery" }, { rates, defaults });
+  assert.equal(recovery.state.objective, "recovery");
+  assert.ok(recovery.plans.best.rate >= r.plans.best.rate - 1e-9, "회수 최대 기준의 회수율은 비용 기준보다 낮지 않다");
+});

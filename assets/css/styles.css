@@ -1,22 +1,22 @@
 @import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
-@import url("https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap");
 
 /* ---------- tokens (design.md §8) ---------- */
 :root {
-  --color-primary: #E8742A;
-  --color-primary-strong: #B4530F;
-  --color-primary-soft: #FBE9DC;
+  --color-primary: #1E5BD8;
+  --color-primary-strong: #16449F;
+  --color-primary-soft: #E8EFFC;
   --color-secondary: #1E3A8A;
   --color-secondary-soft: #E6ECF7;
 
   --gray-0: #FFFFFF;
-  --gray-50: #F7F6F3;
-  --gray-100: #EDEBE7;
-  --gray-200: #DEDBD5;
+  --gray-50: #F5F6F4;
+  --gray-100: #EDEFEC;
+  --gray-200: #E3E5E2;
   --gray-400: #B2ABA1;
-  --gray-600: #6B6560;
+  --gray-600: #5B6168;
   --gray-800: #312D29;
-  --gray-900: #1C1D22;
+  --gray-900: #15191C;
   --gray-950: #16171B;
 
   --color-success: #2F7D4F;
@@ -32,7 +32,7 @@
   --state-reuse: #2F7D4F;
   --state-dispose: #B2ABA1;
   --state-review: #D9B23A;
-  --state-current-step: #E8742A;
+  --state-current-step: #1E5BD8;
   --route: #1E3A8A;
 
   --bg: var(--gray-50);
@@ -44,8 +44,8 @@
   --dark-card: var(--gray-900);
 
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  --font-display: "Sora", "Pretendard Variable", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "Pretendard Variable", Pretendard, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -65,8 +65,8 @@
     --border: #33343C;
     --text: #EDEBE7;
     --text-muted: #9C9A96;
-    --color-primary: #F29A4A;
-    --color-primary-soft: #3A2A1E;
+    --color-primary: #8FB4FF;
+    --color-primary-soft: #1D2640;
     --color-secondary: #6FA8FF;
     --color-secondary-soft: #1D2640;
     --color-success: #5FBF86;
@@ -86,8 +86,8 @@
   --border: #33343C;
   --text: #EDEBE7;
   --text-muted: #9C9A96;
-  --color-primary: #F29A4A;
-  --color-primary-soft: #3A2A1E;
+  --color-primary: #8FB4FF;
+  --color-primary-soft: #1D2640;
   --color-secondary: #6FA8FF;
   --color-secondary-soft: #1D2640;
   --color-success: #5FBF86;
@@ -149,7 +149,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn-primary { background: var(--color-primary-strong); color: #fff; }
-.btn-primary:hover { background: #9A450A; }
+.btn-primary:hover { background: #10357C; }
 .btn-secondary { background: var(--color-secondary); color: #fff; }
 .btn-secondary:hover { filter: brightness(1.1); }
 :root[data-theme="dark"] .btn-secondary { color: #16171B; }
