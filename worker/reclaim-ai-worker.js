@@ -37,7 +37,7 @@ export default {
 
     if (request.method === "OPTIONS") return new Response(null, { status: ok ? 204 : 403, headers: cors });
     // 키 값은 절대 돌려주지 않고, 설정 여부만 알려준다.
-    if (request.method === "GET") return reply({ ok: true, model: geminiModel, providers });
+    if (request.method === "GET") return reply({ ok: true, model: geminiModel, providers, maxBody: MAX_BODY });
     if (!ok) return fail("허용되지 않은 사이트에서 온 요청입니다.", 403);
     if (request.method !== "POST") return fail("POST만 받습니다.", 405);
 
