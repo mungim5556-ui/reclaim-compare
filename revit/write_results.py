@@ -137,6 +137,8 @@ except NameError:
 def read_revit_export(path):
     payload = json.loads(read_export_text(path))
     if not isinstance(payload, dict) or payload.get("schema") != "reclaim-revit-v1":
+        if isinstance(payload, dict) and "schema" not in payload and ("source" in payload or "results" in payload or "costs" in payload):
+            raise ValueError(u"사이트의 '요약 JSON'입니다. 내보내기 탭의 'Revit용 결과 다운로드'로 받은 .reclaim.json 파일을 고르세요.")
         raise ValueError("Invalid ReClaim export schema")
     summary, rows = payload["summary"], payload["elements"]
     if not isinstance(rows, list) or not rows or not summary["source"]:
