@@ -146,7 +146,9 @@ test("브레이커 철근 분리는 적용 층의 철근 회수·처리비·매�
   near(include.embeddedRebar - exclude.embeddedRebar, -additional);
   near(include.revenue - exclude.revenue, additional * p.price_scrap);
   near(include.disposal - exclude.disposal, -additional * p.fee_concrete);
-  near(include.carbon.net - exclude.carbon.net, -additional * p.co2_scrap_steel);
+  // 회수한 철근은 폐콘크리트로 반출하지 않으므로 운반 배출(C2)도 그만큼 줄어든다
+  near(include.carbon.haul - exclude.carbon.haul, -additional * p.haul_km_default * p.co2_haul_kg_per_tkm / 1000);
+  near(include.carbon.net - exclude.carbon.net, -additional * (p.co2_scrap_steel + p.haul_km_default * p.co2_haul_kg_per_tkm / 1000));
   assert.equal(include.recovery.concrete, crush.recovery.concrete);
   assert.equal(include.recovery.generated, crush.recovery.generated);
   assert.equal(exclude.recovery.tons, crush.recovery.tons);

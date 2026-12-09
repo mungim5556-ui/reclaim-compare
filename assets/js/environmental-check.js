@@ -1,4 +1,4 @@
-import { evaluatePlanOption } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { evaluatePlanOption } from "./scenario.js?v=haul-c2-20261209";
 import { mulberry32, triangular } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 import { environmentalPlanBudget, environmentalPlanDeltas, qualifiesEnvironmentalPlan } from "./environmental-plan.js?v=abatement-efficiency-20261207";
 

@@ -1,5 +1,5 @@
 import { CATEGORY_LABEL } from "./classify.js?v=ifc-assigned-input-20261207";
-import { STREAMS, STREAM_LABEL, EXCLUDED } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { STREAMS, STREAM_LABEL, EXCLUDED } from "./scenario.js?v=haul-c2-20261209";
 
 const MATERIAL_LABELS = { ...STREAM_LABEL, cable: "피복 폐전선" };
 const MATERIAL_ORDER = [...STREAMS, "cable"];
