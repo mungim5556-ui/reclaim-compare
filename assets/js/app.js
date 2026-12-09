@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=haul-c2-20261209";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=ifc-assigned-input-20261207";
 import { variables, tornado, breakEven, simulate, histogram, costVerdict } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 import { trainTree, predict, evaluate, rules } from "./insight.js?v=tree-20261207";
@@ -7,7 +7,7 @@ import { applyAreaMaterialQuantities, insightSnapshotMatches, isStructurePredict
 import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=ifc-assigned-input-20261207";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=ifc-assigned-input-20261207";
 import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=reclaim-workspace-20261203";
-import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-20261207";
+import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=haul-c2-20261209";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=ifc-assigned-input-20261207";
@@ -21,18 +21,19 @@ import { environmentalValue } from "./environmental-value.js?v=constrained-recov
 import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
 import { residueSavedRange } from "./residue-range.js?v=residue-ademe-20261209";
+import { loadHaulData, sidoNames, sggNames, dongRows, sggLabel, findDong, sggDistance, locateIfcSite } from "./haul-site.js?v=haul-c2-20261209";
 import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input-20261207";
 import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-20261207";
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
-import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=pipeline-20261208";
+import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=haul-c2-20261209";
 import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS } from "./ai-agent.js?v=ai-provider-20261209";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
-  json("rates.json?v=residue-ademe-20261209"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=haul-c2-20261209"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
   json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
@@ -184,6 +185,43 @@ const opts = (options, value) => Object.entries(options).map(([key, label]) =>
 const numeric = (key, label, { max = "", placeholder = "미입력" } = {}) =>
   `<label class="field">${label}<input class="input" type="number" ${key === "pvcPrice" ? "" : 'min="0"'} ${max === "" ? "" : `max="${max}"`} step="any" placeholder="${placeholder}" data-set="${key}" value="${state[key] ?? ""}"></label>`;
 
+// 현장 위치 → 처리장 운반거리 (행정동별 사전 계산 데이터, 처음 필요할 때 불러온다)
+let haulData = null, haulDataError = "";
+function ensureHaulData() {
+  if (haulData || haulDataError) return haulData;
+  loadHaulData("assets/data/haul-distance.json?v=haul-c2-20261209")
+    .then(data => { haulData = data; applyIfcSite(); render(); })
+    .catch(() => { haulDataError = "운반거리 데이터를 불러오지 못했습니다."; render(); });
+  return null;
+}
+function setSite(found, source) {
+  Object.assign(state, { siteSido: found?.sido, siteSgg: found?.sgg, siteDong: found?.code || undefined,
+    siteHaulKm: found?.km, siteNearestKm: found?.nearestKm, siteSource: found ? source : undefined });
+}
+// IFC에 현장 좌표·주소가 있고 아직 위치를 고르지 않았으면 자동으로 정한다
+function applyIfcSite() {
+  if (!haulData || state.source !== "ifc" || state.siteSource || !state.model?.site) return;
+  const found = locateIfcSite(haulData, state.model.site);
+  if (found) { setSite(found, found.from); save(); }
+}
+function siteLocationField() {
+  const data = ensureHaulData();
+  const label = `<label>현장 위치 (처리장 운반거리)</label>`;
+  if (!data) return `<div class="field">${label}<span class="caption muted">${haulDataError || "행정동 목록을 불러오는 중…"}</span></div>`;
+  const sido = state.siteSido, sgg = state.siteSgg;
+  const option = (value, text, selected) => `<option value="${esc(value)}" ${selected ? "selected" : ""}>${esc(text)}</option>`;
+  const select = (level, placeholder, items) => `<select class="select" data-site="${level}" aria-label="${placeholder}">${option("", placeholder, false)}${items}</select>`;
+  const from = { "ifc-coord": "IFC 현장 좌표에서 인식 · 확인 필요", "ifc-address": "IFC 주소에서 인식 · 확인 필요", manual: "직접 선택" }[state.siteSource] ?? "";
+  const summary = state.siteHaulKm != null
+    ? `가까운 처리시설 3곳 평균 ${num(state.siteHaulKm, 1)}km (최근접 ${num(state.siteNearestKm, 1)}km)${state.siteDong ? "" : " · 시군구 평균"}${from ? ` · ${from}` : ""}${state.haulDistanceKm != null ? " · 직접 입력한 운반거리가 우선" : ""} · 운반 탄소(C2)에만 적용`
+    : `미지정: 운반 탄소(C2)는 전국 기본 ${num(state.p.haul_km_default ?? 10, 0)}km`;
+  return `<div class="field site-location">${label}<div class="row">
+    ${select("sido", "시도", sidoNames(data).map(name => option(name, name, name === sido)).join(""))}
+    ${sido ? select("sgg", "시군구", sggNames(data, sido).map(name => option(name, sggLabel(name), name === sgg)).join("")) : ""}
+    ${sido && sgg ? select("dong", "행정동", dongRows(data, sido, sgg).map(row => option(row[1], row[0], row[1] === state.siteDong)).join("")) : ""}
+    </div><span class="caption muted">${summary}</span></div>`;
+}
+
 // 계산은 pipeline.js가 한다. 화면은 현재 상태를 넘기기만 한다.
 function derive() { return deriveState(state, { rates, defaults, sampleCases }); }
 function officeRecoveryEnabled() { return officeRecoveryEnabledFor(state); }
@@ -260,7 +298,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
   const version = ++loadVersion;
   state.busy = "IFC를 읽는 중입니다…"; state.error = ""; state.formError = ""; render();
   try {
-    const { parseIfc } = await import("./ifc.js?v=ifc-scenario-20261207");
+    const { parseIfc } = await import("./ifc.js?v=haul-c2-20261209");
     const model = await parseIfc(buffer);
     if (!model.elements.some(e => e.category !== "other" && e.volume > 0)) throw new Error("비용 산정에 사용할 건축 부재 물량을 찾지 못했습니다.");
     const digest = globalThis.crypto?.subtle ? await sha256(buffer) : null;
@@ -342,6 +380,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
     state.scenarioFloor = ""; state.scenarioMethod = "";
     state.reportUsesManual = Boolean(model.scenario);
     state.tab = model.scenario ? "compare" : "model"; state.colorMode = "stream";
+    if (!previous?.siteSource) applyIfcSite();
   } catch (e) {
     if (version !== loadVersion) return;
     state.tab = "model";
@@ -476,6 +515,7 @@ function modelTab(d) {
           concreteCaseFor(state.concreteCase))}</select><span class="caption muted">기본은 양쪽 순수 비율 66%. 중간·양호와 조사 B안은 선택형 가정입니다. 조사 B안의 공법별 비율은 ‘근거·민감도’에서 확인할 수 있습니다.</span></label>
         <div class="field"><label>용도·구조 (원단위 기준)</label><select class="select" data-set="usage">${Object.keys(rates.wasteUnits).map((u) => `<option ${u === state.usage ? "selected" : ""}>${u}</option>`).join("")}</select></div>
         <div class="field"><label>대지 조건 (장비 구성)</label><select class="select" data-set="site">${Object.entries(SITES).map(([k, v]) => `<option value="${k}" ${k === state.site ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        ${siteLocationField()}
         <div class="field"><label>발파 해체 검토</label><label class="row"><input type="checkbox" data-set="blastAllowed" ${state.blastAllowed ? "checked" : ""} ${state.site === "tight" || state.site === "restricted" ? "disabled" : ""}> 주변 이격·진동 허용 여건이 확인된 현장</label><span class="caption muted">인접 건물이 가깝거나 유동인구가 많은 도심은 발파를 쓰지 않으므로 기본은 꺼 둡니다.</span></div>
         ${state.source === "ifc" ? `<div class="field"><label>모델에 없는 내장재</label><label class="row"><input type="checkbox" data-set="supplement" ${d?.openSteelFrame ? "disabled" : state.supplement ? "checked" : ""}> ${d?.openSteelFrame ? "개방형 철골 · 보충 생략" : "원단위로 보충한다"}</label></div>` : ""}
       </div>
@@ -523,7 +563,7 @@ function modelTab(d) {
           ${numeric("haulDistanceKm", "현장→처리장 운반거리 (km)", { placeholder: "기본 30 km" })}
           ${numeric("transportCrush", "일괄 압쇄 수집·운반 견적 (원, VAT 별도)")}
           ${numeric("transportSel", "전면 분별 수집·운반 견적 (원, VAT 별도)")}
-          <p class="caption muted">양쪽 견적이 있으면 현장 견적을 사용합니다. 그 외에는 상차비에 30km 계약 단가를 거리 비례로 환산한 운반비를 더합니다. 처리 견적에 운반비가 포함돼 있다면 해당 운반 견적에 0원을 입력하세요.</p>
+          <p class="caption muted">입력한 운반거리는 운반비와 운반 탄소(C2)에 함께 씁니다. 비워 두면 운반비는 30km 계약 단가, 운반 탄소는 현장 위치의 처리시설 거리(위치가 없으면 전국 기본 10km)를 씁니다. 양쪽 견적이 있으면 운반비는 현장 견적을 사용합니다. 그 외에는 상차비에 30km 계약 단가를 거리 비례로 환산한 운반비를 더합니다. 처리 견적에 운반비가 포함돼 있다면 해당 운반 견적에 0원을 입력하세요.</p>
           <fieldset><legend>창틀 회수 · 현장 확인값</legend>
           ${d?.q.windowMode ? `<p>${WINDOW_ASSUMPTION}. 주택의 재질 미확인 창틀은 PVC, 그 외는 알루미늄으로 추정합니다. 창호 유리는 혼합 반출합니다.</p>${numeric("glassPdPerM2","창짝·유리 철거 공수 (인·일/㎡)",{placeholder:"미입력 시 창짝 실측 품 참조"})}` : ""}
           <p>유리·보강철을 제외한 프레임 중량을 입력하세요. 규격이 여러 개면 전체 순중량을 총 세트 수로 나눈 값을 사용하세요. 계근한 전체 중량은 1묶음으로 입력할 수 있습니다. 공법별 회수율이 같으면 같은 %를 입력하세요.</p>
@@ -1759,7 +1799,7 @@ function treeFeatures(data) {
 function ensureTreeModels() {
   if (treeData.status !== "idle") return;
   treeData.status = "loading";
-  json("insight-dataset.json?v=residue-ademe-20261209").then(data => {
+  json("insight-dataset.json?v=haul-c2-20261209").then(data => {
     const rows = data.rows.map(row => ({ ...row, ...Object.fromEntries(TREE_TARGETS.map(t => [t.key, t.of(row)])) }));
     const features = treeFeatures(data);
     const models = TREE_TARGETS.map(target => ({ target, tree: trainTree(rows, features, target.key, TREE_OPTS),
@@ -2243,6 +2283,7 @@ function impactTab(d) {
           ${row("장비 연료 (굴착기)", cc.ops, bc.ops, -1)}
           ${row("구조체 공법 차이", cc.method, bc.method, -1)}
           ${row("혼합잔재 처리 (매립·소각 평균)", cc.residue, bc.residue, -1)}
+          ${row(`운반 (C2 · ${num(cc.haulKm, 1)}km)`, cc.haul, bc.haul, -1)}
           ${row("소계 (C)", cc.emitted, bc.emitted, -1)}
           <tr><td colspan="4"><b>재활용 효과 (모듈 D · 시스템 경계 밖 이득, 별도 표기)</b></td></tr>
           ${row("철 재활용으로 피한 배출", -cc.credit.steel, -bc.credit.steel, -1)}
@@ -2273,7 +2314,7 @@ function impactTab(d) {
       </section>
       <section class="card">${basis}</section>
     </div>
-    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t, ADEME 혼합 건설폐기물 폐기 단계 평균)입니다. C2 운반 배출은 제외합니다. 혼합잔재 계수는 잔재 속 플라스틱 비율과 소각 비율에 따라 크게 달라지므로 ${num(rates.params.co2_mixed_residue.min * 1000, 1)}(전량 매립·장비 연료만)~${num(rates.params.co2_mixed_residue.max * 1000, 0)} kgCO₂/t 범위를 적용한 감축량을 함께 표시합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
+    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t, ADEME 혼합 건설폐기물 폐기 단계 평균), 운반(C2: 처리비를 내고 반출하는 톤수 × ${num(crush.carbon.haulKm, 1)}km × ${num(p.co2_haul_kg_per_tkm, 3)} kgCO₂e/t·km)입니다. 운반거리는 ${crush.carbon.haulBasis === "input" ? "직접 입력한 값" : crush.carbon.haulBasis === "site" ? "현장 위치(행정동)에서 가까운 중간처리업체 3곳까지의 평균 도로거리" : `현장 위치를 고르지 않아 전국 기본값(행정동별 가까운 처리시설 3곳 평균의 인구 가중 중앙값, 범위 ${num(rates.params.haul_km_default.min, 1)}~${num(rates.params.haul_km_default.max, 1)}km)`}입니다. 매각 자재의 운반과 매립 메탄은 제외합니다. 혼합잔재 계수는 잔재 속 플라스틱 비율과 소각 비율에 따라 크게 달라지므로 ${num(rates.params.co2_mixed_residue.min * 1000, 1)}(전량 매립·장비 연료만)~${num(rates.params.co2_mixed_residue.max * 1000, 0)} kgCO₂/t 범위를 적용한 감축량을 함께 표시합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
     </details></div>`;
 }
 
@@ -3383,6 +3424,13 @@ document.addEventListener("change", async (e) => {
     if (meta.optional && !t.value) state.p[key] = -1;
     else if (!meta.locked && t.value && validRate(key, v)) state.p[key] = v;
     else return render();
+  }
+  else if (t.dataset.site && haulData) {
+    const level = t.dataset.site, value = t.value || undefined;
+    if (level === "sido") setSite(value ? { sido: value } : null, "manual");
+    else if (level === "sgg") setSite(value ? sggDistance(haulData, state.siteSido, value) : { sido: state.siteSido }, "manual");
+    else setSite(value ? findDong(haulData, value) : sggDistance(haulData, state.siteSido, state.siteSgg), "manual");
+    if (state.siteHaulKm == null) state.siteSource = undefined;
   }
   else if (t.dataset.set === "estimateServiceArea") state.estimateServiceArea = t.checked;
   else if (t.dataset.set === "cutScopeChecked" || /^cutReference(Common|Crush|Sel)$/.test(t.dataset.set)) state[t.dataset.set] = t.checked;

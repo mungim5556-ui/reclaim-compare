@@ -23,6 +23,8 @@ test("기본 탄소계수로 배출과 재활용 효과를 따로 합산한다",
   assert.equal(parameters.co2_excavator_lph, 11.6);
   assert.equal(parameters.co2_diesel_kg_per_l, 2.6);
   assert.equal(parameters.co2_mixed_residue, 0.023);
+  assert.equal(parameters.co2_haul_kg_per_tkm, 0.197);
+  assert.equal(parameters.haul_km_default, 10);
 
   for (const mode of ["crush", "selective"]) {
     const result = costScenario(building, parameters, mode);
@@ -30,7 +32,8 @@ test("기본 탄소계수로 배출과 재활용 효과를 따로 합산한다",
     assert.ok(result.excavatorHours > 0 && result.mixed.tons > 0 && result.recovery.concrete > 0);
     close(carbon.ops, result.excavatorHours * 11.6 * 2.6 / 1000);
     close(carbon.residue, result.mixed.tons * 0.023);
-    close(carbon.emitted, carbon.ops + carbon.method + carbon.residue);
+    close(carbon.haul, result.haulTons * 10 * 0.197 / 1000);
+    close(carbon.emitted, carbon.ops + carbon.method + carbon.residue + carbon.haul);
     close(carbon.credit.concrete, result.recovery.concrete * 0.004);
     close(carbon.creditTotal, Object.values(carbon.credit).reduce((sum, value) => sum + value, 0));
     close(carbon.net, carbon.emitted - carbon.creditTotal);

@@ -1,7 +1,7 @@
 // 데이터 인사이트용 가상 건물 데이터셋 생성.
 // 건물 조건(용도·연면적·층수·대지·품 산정 방식)과 불확실 단가를 무작위로 바꿔 가며
 // 건물마다 부재별 공법 1,000개 조합을 최적화하고, 그 결과(최적 조합)를 한 행으로 남긴다.
-import { DEFAULT_CONCRETE_CASE, planOptions, quantitiesFromArea, paramValues, PRESS_FINISH_BASELINE, STRUCT_GROUPS, PLAN_GROUPS } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { DEFAULT_CONCRETE_CASE, planOptions, quantitiesFromArea, paramValues, PRESS_FINISH_BASELINE, STRUCT_GROUPS, PLAN_GROUPS } from "./scenario.js?v=haul-c2-20261209";
 import { ifcServiceInventory } from "./service-salvage.js?v=service-recovery-20261123";
 import { variables, mulberry32 } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 

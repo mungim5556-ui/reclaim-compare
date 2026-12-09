@@ -1,4 +1,4 @@
-import { FLOOR_STRUCT_METHODS, PLAN_GROUPS, costScenario } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { FLOOR_STRUCT_METHODS, PLAN_GROUPS, costScenario } from "./scenario.js?v=haul-c2-20261209";
 
 const STRUCTURE_GROUPS = new Map([
   ["wall", "wall"], ["slab", "slab"], ["roof", "slab"],

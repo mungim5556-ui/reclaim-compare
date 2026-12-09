@@ -1,7 +1,7 @@
 // 데이터 인사이트: "이 건물의 정답 하나" 대신, 조합 전체와 단가 불확실성을 돌려봐야 보이는 결론.
 //  A. 해체 탄소 감축 비용 곡선 — 공법 선택지마다 탄소 1t을 줄이는 비용, 탄소 가격에 따른 최적 조합의 전환점
 //  B. 결정 강건성과 정보 가치 — 단가가 흔들려도 같은 결정과 뒤집히는 결정, 결론을 가장 많이 바꾸는 데이터
-import { STRUCT_GROUPS, PLAN_GROUPS, evaluatePlanOption, planScore, compareScoredPlans, structMethodLabel } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { STRUCT_GROUPS, PLAN_GROUPS, evaluatePlanOption, planScore, compareScoredPlans, structMethodLabel } from "./scenario.js?v=haul-c2-20261209";
 import { mulberry32, triangular } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 
 // 통일된 시점의 참고 탄소 가격 (원/tCO₂). KAU25 월평균은 국회예산정책처 자료.

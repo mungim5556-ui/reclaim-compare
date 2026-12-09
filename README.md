@@ -80,7 +80,9 @@ node --test
 ### 탄소 계수와 산정 범위
 
 - 대표 0.7㎥ 무한궤도 굴착기 11.6 L/h와 경유 연소 2.6 kgCO₂/L를 적용합니다. [2026 건설기계 경비산출표 4쪽](https://www.cak.or.kr/download.do?uuid=b25d1f7d-c15d-4900-9806-f5f2d26239cf.pdf#page=4) · [IPCC 2006 지침 표 3.3.1](https://www.ipcc-nggip.iges.or.jp/public/2006gl/pdf/2_Volume2/V2_3_Ch3_Mobile_Combustion.pdf#page=36)
-- 혼합잔재 기본값 0.023 tCO₂e/t는 ADEME Base Carbone의 재활용하지 않은 비유해 혼합 건설·철거 폐기물 폐기 단계 계수(23 kgCO₂e/t)입니다. 실제 값은 잔재 속 플라스틱 비율과 소각 비율에 크게 좌우되므로 환경 효과 탭은 범위 0.0004~0.157 tCO₂e/t를 적용한 감축량 범위를 함께 표시합니다(`assets/js/residue-range.js`). 최소 0.0004는 전량 매립·장비 연료만 계상한 값으로 매립 메탄이 빠져 있고, 최대 0.157은 뉴질랜드 환경부(2024) 건설·철거 폐기물 계수입니다. 국내 혼합 건설폐기물은 매립 45.8%·소각 41.5%로 처리된다는 연구가 있습니다. 운반 배출은 계산 범위에서 빠집니다. [최두성 외 연구 표 5·6·9](https://doi.org/10.12813/kieae.2013.13.5.103) · [김다연 외 2022](https://doi.org/10.7844/kirr.2022.31.1.56) · [ADEME 계수(Climatiq)](https://www.climatiq.io/data/emission-factor/8e65e210-40c4-40f0-8214-4dc71395d5f9)
+- 혼합잔재 기본값 0.023 tCO₂e/t는 ADEME Base Carbone의 재활용하지 않은 비유해 혼합 건설·철거 폐기물 폐기 단계 계수(23 kgCO₂e/t)입니다. 실제 값은 잔재 속 플라스틱 비율과 소각 비율에 크게 좌우되므로 환경 효과 탭은 범위 0.0004~0.157 tCO₂e/t를 적용한 감축량 범위를 함께 표시합니다(`assets/js/residue-range.js`). 최소 0.0004는 전량 매립·장비 연료만 계상한 값으로 매립 메탄이 빠져 있고, 최대 0.157은 뉴질랜드 환경부(2024) 건설·철거 폐기물 계수입니다. 국내 혼합 건설폐기물은 매립 45.8%·소각 41.5%로 처리된다는 연구가 있습니다. [최두성 외 연구 표 5·6·9](https://doi.org/10.12813/kieae.2013.13.5.103) · [김다연 외 2022](https://doi.org/10.7844/kirr.2022.31.1.56) · [ADEME 계수(Climatiq)](https://www.climatiq.io/data/emission-factor/8e65e210-40c4-40f0-8214-4dc71395d5f9)
+- 운반 배출(C2)은 처리비를 내고 반출하는 톤수 × 운반거리 × 0.197 kgCO₂e/t·km(DEFRA 2025 디젤 단일차체 화물차, 평균 적재)입니다. 매각 자재는 인수자가 가져가므로 넣지 않습니다. 운반거리는 직접 입력값 > 현장 위치(행정동)의 처리시설 거리 > 전국 기본 10km 순서로 정합니다. 현장 위치는 운반 탄소에만 쓰고 운반비·추천에는 영향을 주지 않습니다. 운반비는 거리를 입력하지 않으면 계속 천마산 30km 계약 단가를 씁니다. [DEFRA 계수(Climatiq)](https://www.climatiq.io/data/emission-factor/1dc429e4-3da0-47c0-a51c-88ea01564c1e)
+- **현장 위치와 운반거리**: `assets/data/haul-distance.json`에 전국 행정동 3,559곳마다 영업 중인 건설폐기물 중간처분업체(575곳)까지의 최근접 거리와 가까운 3곳 평균 거리를 담았습니다(직선거리 × 우회계수 1.3). 조건 화면에서 시도 → 시군구 → 행정동을 고르면 3곳 평균 거리를 씁니다. IFC의 `IfcSite` 위경도(RefLatitude/RefLongitude)나 현장·건물 주소(`IfcPostalAddress`)가 있으면 자동으로 고르고 "확인 필요"로 표시합니다. 전국 기본 10km는 3곳 평균 거리의 인구 가중 중앙값(9.8km, 10~90% 5.5~17.6km)이고, 최근접 1곳 기준 중앙값은 7.0km입니다. 실제 처리업체는 단가·계약으로 정해지므로 최근접보다 멀 수 있습니다. 다시 만들 때는 행정동 경계([vuski/admdongkor](https://github.com/vuski/admdongkor)), 시군구 주민등록 인구, 공공데이터포털 '행정안전부_자원환경_건설폐기물처리업 조회서비스'를 준비하고 `python3 scripts/make_haul_distance.py`를 실행합니다(사용법은 파일 머리말). 업체 목록 자체는 저장소에 넣지 않습니다.
 - 화면에서 해체·처리 배출과 모듈 D의 재활용 대체 효과를 따로 표시합니다. 철과 알루미늄은 국제 문헌 자료를 사용합니다. 구리와 순환골재는 비교 대상과 생산 공정에 따라 효과가 달라집니다. [EuRIC 금속 재활용 자료](https://euric.org/resource-hub/reports-studies/metal-recycling-factsheet) · [International Aluminium Institute](https://international-aluminium.org/landing/as-well-as-aluminium-recycling-saving-95-of-the-energy-needed-for-primary-aluminium-production-the-recycling-process-saves-a-similar-percentage-in-greenhouse-gas-emissions/)
 
 ### AI 추천 (2026-12)
@@ -141,10 +143,12 @@ assets/data/rates.json      단가·품·원단위·밀도 (항목마다 출처,
 assets/data/plan-validation.json  해체계획서 검증표 및 가져오기 형식
 assets/data/paper2023_case.json   논문 사례 (검증 정답지)
 assets/data/sample.ifc      예시 모델 (scripts/make_sample_ifc.mjs 로 생성)
+assets/data/haul-distance.json  행정동별 처리시설 운반거리 (scripts/make_haul_distance.py 로 생성)
 assets/js/scenario.js       두 안의 비용 엔진, 논문 재현
 assets/js/sensitivity.js    손익분기, 토네이도, 몬테카를로
 assets/js/pipeline.js       계산 흐름 (입력값 → 분류 → 물량 → 부재별 공법 조합 비교). 화면과 서버가 같이 쓴다
 assets/js/ifc.js            IFC 읽기 (web-ifc)
+assets/js/haul-site.js      현장 위치(행정동·IFC 좌표·주소) → 처리장 운반거리
 assets/js/classify.js       부재 → 폐기물 성상·톤수, 부재별 결과 CSV
 assets/js/viewer3d.js, charts.js, app.js
 revit/                      공유 매개변수 파일, pyRevit 되쓰기 스크립트
@@ -167,7 +171,7 @@ revit/                      공유 매개변수 파일, pyRevit 되쓰기 스크
 - **작업조 인원**과 일당 간접비는 현장 실측으로 보정해야 합니다. 분별 추가 작업조 기본값은 기존 20명 대신 내부 철거와 같은 6명으로 가정했습니다. 보통인부 추가 품 0.025와 0.325는 두 해석의 비교값입니다.
 - **성상 분류**는 재료 이름 키워드 방식입니다. 틀린 그룹은 모델 화면에서 직접 고칩니다.
 - **창호·문**은 면적당 무게(가정)로 계산합니다. 창틀 속이 빈 형상이라 부피로는 계산할 수 없기 때문입니다.
-- **운반비**: 두 공법의 현장 견적을 함께 입력하면 각각의 견적을 적용합니다. 그 외에는 처리 반출량에 상차 단가와 거리 비례 운반 단가를 곱합니다. 기본값은 천마산 2025 계약 기준 상차 6,581원/t과 30km 운반 31,337원/t입니다. 상차 단가는 거리와 무관합니다. 운반 배출은 현행 탄소 산정 범위에서 빠집니다.
+- **운반비**: 두 공법의 현장 견적을 함께 입력하면 각각의 견적을 적용합니다. 그 외에는 처리 반출량에 상차 단가와 거리 비례 운반 단가를 곱합니다. 기본값은 천마산 2025 계약 기준 상차 6,581원/t과 30km 운반 31,337원/t입니다. 상차 단가는 거리와 무관합니다. 현장 위치(행정동)는 운반 배출(C2)에만 쓰고 운반비는 바꾸지 않습니다.
 - **데이터 인사이트 탭**: (A) 일괄 압쇄 대비 감축 비용과 탄소 가격에 따른 비용 최저 조합의 전환점. (B) 단가를 바꾼 300회 표본에서의 추천 유지율과 단가별 영향 (`assets/js/decision-insight.js`). (C) 고정 데이터셋(`insight-dataset.json`)에 있는 가상 건물 1,000건의 의사결정나무 분석입니다. 계획서에서 가져온 7개 참고 조건은 별도로 표시합니다. 가상 건물의 창호와 철골·SRC 물량은 면적 계산 화면과 같은 기본 규칙을 사용합니다. 검증 점수는 가상 표본에서의 계산 모델 일치율입니다. 계산 규칙이나 기본 단가를 고친 뒤에는 `node scripts/make_insight_dataset.mjs 1000`으로 다시 생성할 수 있습니다.
 - **부재별 공법 시트(Revit)** — 내보내기 탭에서 Revit용 결과 파일(`.reclaim.json`), 최신 공유 매개변수 파일(`ReClaim_SharedParams.txt`)과 가져오기 스크립트(`write_results.py`)를 받습니다. 공유 매개변수 파일은 이름을 유지해 스크립트와 같은 폴더에 둡니다. Revit에서 원본 모델을 열고 pyRevit으로 최신 스크립트를 실행한 뒤 결과 파일을 고릅니다. 스크립트가 부재별 적용 공법(`RC_PlanMethod`)을 기록하고 공법별 색상 필터를 적용합니다. 기존 RC-01~03은 유지하고 RC-04에는 3D 뷰와 범례를 배치합니다. 평면도는 Revit 레벨마다 `평면도_1F`, `평면도_2F`, `평면도_RF`, `평면도_GL`처럼 별도 시트를 만듭니다. `python revit/write_results.py`는 Revit 없이 수행하는 자체 검사입니다. 실제 시트 배치는 Revit 모델 사본에서 확인할 수 있습니다.
 - 시험 IFC(`test/fixtures/robust.ifc`)로 물량 추출을 검사합니다. 사이트를 띄운 주소에서 `/test/check-ifc.html`을 열면 부재 23개의 성상·톤수를 기대값과 비교합니다. 시험 IFC는 IFC4·mm 단위·한글 재료 이름(\X2\ 인코딩)·StandardCase 부재·재료 없는 강재(수량표 중량)·Qto 부피·모델 철근·Revit 파트·커튼월 중복·기타 객체를 포함합니다.

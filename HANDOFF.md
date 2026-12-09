@@ -54,6 +54,7 @@ IFC 또는 연면적으로 부재별 해체 공법 조합을 비교하는 정적
 - 단가와 각 항목의 출처·가정 여부는 `assets/data/rates.json`에 있습니다. 인양용 크레인과 탑재 장비용 크레인은 다른 단가 항목을 사용합니다.
 - 고정 인사이트 데이터셋에는 가상 건물 1,000건과 해체계획서 기반 참고 조건 7건이 들어 있습니다. 가상 건물과 면적 계산 화면은 창호 및 철골·SRC의 기본 물량 산정 규칙을 공유합니다. 검증 점수는 가상 표본의 계산 모델 일치율입니다.
 - 기본 단가나 계산 규칙을 수정한 후 `node scripts/make_insight_dataset.mjs 1000`으로 `assets/data/insight-dataset.json`을 다시 생성합니다.
+- 처리업체 목록이나 행정동 경계를 갱신하면 `python3 scripts/make_haul_distance.py`로 `assets/data/haul-distance.json`을 다시 만듭니다. 전국 기본 거리(`haul_km_default`)는 결과의 3곳 평균 중앙값에 맞춥니다.
 
 ## 7. 회귀 점검
 
