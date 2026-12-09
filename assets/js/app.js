@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-202612
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
-import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=playback-timeline-20261209";
+import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=breaker-playback-20261209";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -2819,7 +2819,7 @@ function methodMapSection(d) {
       <p class="caption muted">건물 전체의 예상 해체 순서입니다. 같은 공법이 반복되는 층은 묶어 보여줍니다.</p>
       <div class="map-playback-demos" role="group" aria-label="공법 동작 미리보기">
         <span>공법 동작 미리보기</span>
-        ${["crush", "cut", "opening"].map(key => `<button type="button" class="btn btn-sm btn-outline" data-playback-demo="${key}" disabled><i aria-hidden="true" style="background:${DEMOLITION_COLORS[key]}"></i>${MAP_LABEL[key]}</button>`).join("")}
+        ${["crush", "cut", "mech", "opening"].map(key => `<button type="button" class="btn btn-sm btn-outline" data-playback-demo="${key}" disabled><i aria-hidden="true" style="background:${DEMOLITION_COLORS[key]}"></i>${MAP_LABEL[key]}</button>`).join("")}
       </div>
     </div>
     <div class="method-map-views">
@@ -2860,7 +2860,7 @@ function mapPlaybackState(id, playback) {
 function mapColorOf(methods, playback = null) {
   return id => {
     const key = methods.get(id);
-    if (playback?.preview && playback.preview.id === id) return DEMOLITION_COLORS[playback.preview.method];
+    if (playback?.preview) return playback.preview.id === id ? DEMOLITION_COLORS[playback.preview.method] : null;
     if (!key || mapState.hidden.has(key)) return null;
     const phase = mapPlaybackState(id, playback);
     if (phase === "removed") return null;
@@ -2969,7 +2969,7 @@ async function mountMethodMap(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=floor-playback-20261209");
+    const { createViewer } = await import("./viewer3d.js?v=breaker-playback-20261209");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
     mapViewer = createViewer(box, model, mapColorOf(methods), id => {
@@ -2992,8 +2992,9 @@ async function mountMethodMap(d) {
     const opening = top.find(el => methods.get(el.expressID) === "opening" && el.category === "window")
       ?? top.find(el => methods.get(el.expressID) === "opening");
     const demos = new Map();
-    if (structure) for (const method of ["crush", "cut"]) {
-      demos.set(method, { id: structure.expressID, method, label: MAP_LABEL[method] });
+    if (structure) for (const method of ["crush", "cut", "mech"]) {
+      const label = method === "mech" ? `${MAP_LABEL[method]} (대형 브레이커)` : MAP_LABEL[method];
+      demos.set(method, { id: structure.expressID, method, label });
     }
     if (opening) demos.set("opening", { id: opening.expressID, method: "opening", label: MAP_LABEL.opening });
     mapState.stopPlayback = mountDemolitionPlayback(controls, timeline, {

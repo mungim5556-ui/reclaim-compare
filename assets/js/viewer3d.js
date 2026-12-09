@@ -1,7 +1,7 @@
 // IFC 형상을 색으로 구분해 보여주는 3D 화면 (three.js). 부재를 누르면 onPick(expressID)를 부른다.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { demolitionEffects } from "./demolition-effects.js?v=demolition-tools-20261209";
+import { demolitionEffects } from "./demolition-effects.js?v=breaker-playback-20261209";
 
 export function createViewer(container, model, colorOf, onPick, options = {}) {
   const w = options.width ?? (container.clientWidth || 800), h = options.height ?? 440;

@@ -116,6 +116,59 @@ export function crusherTool(scene, { bounds, center, dimensions }, extent) {
   };
 }
 
+export function breakerTool(scene, { bounds, center, dimensions }, extent) {
+  const [face, wide, long] = [...axes].sort((a, b) => dimensions[a] - dimensions[b]);
+  const radius = THREE.MathUtils.clamp(dimensions[long] * 0.29, extent * 0.029, extent * 0.070);
+  const root = new THREE.Group();
+  const tool = new THREE.Group();
+  tool.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axisVector(face));
+  tool.scale.setScalar(radius);
+  root.add(tool);
+
+  const steel = metal("#35495b"), amber = metal("#e3b641");
+  box(tool, amber, [0.53, 0.90, 0.54], [0, 0.47, 0]);
+  box(tool, steel, [0.34, 0.52, 0.35], [0, 1.04, 0]);
+  box(tool, steel, [0.50, 0.16, 0.49], [0, 0.11, 0]);
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.027, 0.62, 7), metal("#a7bbcd"));
+  tool.add(tip);
+
+  const point = (x, y) => {
+    const p = center.clone();
+    p[face] = bounds.max[face] + radius * 0.025;
+    p[wide] += x * dimensions[wide];
+    p[long] += y * dimensions[long];
+    return p;
+  };
+  const origin = point(0, 0);
+  const vertices = [
+    origin, point(0.08, 0.12), point(0.08, 0.12), point(-0.02, 0.25),
+    point(-0.02, 0.25), point(0.15, 0.42), point(0.08, 0.12), point(0.31, 0.21),
+    origin, point(-0.09, -0.14), point(-0.09, -0.14), point(0.04, -0.29),
+    point(0.04, -0.29), point(-0.14, -0.44), point(-0.09, -0.14), point(-0.31, -0.23),
+  ];
+  const crack = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(vertices),
+    new THREE.LineBasicMaterial({ color: "#fff0a9", depthTest: false, depthWrite: false, transparent: true }));
+  crack.renderOrder = 9;
+  root.add(crack);
+  scene.add(root);
+
+  return {
+    root,
+    frame(progress) {
+      const approach = ease(0, 0.22, progress);
+      const retreat = ease(0.62, 0.85, progress);
+      const pulse = progress > 0.17 && progress < 0.62 ? Math.abs(Math.sin(progress * 19 * Math.PI)) ** 3 : 0;
+      tool.visible = progress < 0.86;
+      tool.position.copy(center);
+      tool.position[face] = bounds.max[face] + radius * (0.51 + (1 - approach) * 1.3 + retreat * 1.4 - 0.11 * pulse);
+      tip.position.y = -0.21 - 0.07 * pulse;
+      crack.visible = progress >= 0.22 && progress < 0.69;
+      crack.geometry.setDrawRange(0, 2 * Math.ceil(ease(0.21, 0.48, progress) * vertices.length / 2));
+      crack.material.opacity = 1 - ease(0.52, 0.69, progress);
+    },
+  };
+}
+
 export function rubbleEffect(scene, { mesh, bounds, center, dimensions }, extent) {
   const ordered = [...axes].sort((a, b) => dimensions[b] - dimensions[a]);
   const [long, wide, thin] = ordered;

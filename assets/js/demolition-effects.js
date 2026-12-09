@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { crusherTool, disposeEffect, rubbleEffect, sawEffect } from "./demolition-tools.js?v=demolition-tools-20261209";
+import { breakerTool, crusherTool, disposeEffect, rubbleEffect, sawEffect } from "./demolition-tools.js?v=breaker-playback-20261209";
 
 const ease = (start, end, value) => THREE.MathUtils.smoothstep(value, start, end);
 
@@ -26,7 +26,7 @@ export function demolitionEffects(scene, meshes, size) {
   function setup(methodFor) {
     clear();
     selection = methodFor;
-    let sawAdded = false, rubbleCount = 0;
+    let sawAdded = false, breakerAdded = false, crusherAdded = false, rubbleCount = 0;
     for (const mesh of meshes) {
       const method = mesh.visible && methodFor(mesh.userData.expressID);
       if (!method) continue;
@@ -49,10 +49,12 @@ export function demolitionEffects(scene, meshes, size) {
           part.effects.push(sawEffect(scene, part, extent));
           sawAdded = true;
         }
-      } else if (method === "crush" && rubbleCount < 12) {
+      } else if ((method === "crush" || method === "mech") && rubbleCount < 12) {
         part.rubble = rubbleEffect(scene, part, extent);
         part.effects.push(part.rubble);
-        if (rubbleCount++ === 0) part.effects.push(crusherTool(scene, part, extent));
+        rubbleCount++;
+        if (method === "crush" && !crusherAdded) { part.effects.push(crusherTool(scene, part, extent)); crusherAdded = true; }
+        if (method === "mech" && !breakerAdded) { part.effects.push(breakerTool(scene, part, extent)); breakerAdded = true; }
       }
       for (const target of [mesh, part.copy].filter(Boolean)) {
         Object.assign(target.material, { transparent: true, depthWrite: false, needsUpdate: true });
@@ -75,6 +77,10 @@ export function demolitionEffects(scene, meshes, size) {
         planes[0].constant = -center[axis] - gap;
         planes[1].constant = center[axis] - gap;
         copy.material.opacity = opacity * fade;
+      } else if (method === "mech") {
+        mesh.position.y = Math.sin(progress * 110) * extent * 0.004 * ease(0.17, 0.34, progress);
+        if (rubble) mesh.material.opacity *= 1 - ease(0.48, 0.63, progress);
+        else mesh.scale.y = 1 - 0.75 * ease(0.55, 0.95, progress);
       } else if (method === "crush" || method === "together") {
         const compressed = rubble ? 0.24 * ease(0.34, 0.54, progress) : 0.84 * moving;
         mesh.scale.y = 1 - compressed;

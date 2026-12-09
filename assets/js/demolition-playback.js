@@ -5,7 +5,7 @@ const EARLY_STAGES = new Map([
   ["finish", "내장 마감재를 분리합니다"],
 ]);
 const LEVEL_ACTION = { cut: "절단", crush: "압쇄", mech: "기계·특수 공법" };
-export const DEMOLITION_COLORS = { cut: "#278fdb", crush: "#d97530", together: "#d97530", opening: "#248c73" };
+export const DEMOLITION_COLORS = { cut: "#278fdb", crush: "#d97530", together: "#d97530", opening: "#248c73", mech: "#bb9330" };
 
 export function demolitionTimeline(elements, methods, meshes, storeys) {
   const drawable = new Set(meshes.map(mesh => mesh.expressID));
