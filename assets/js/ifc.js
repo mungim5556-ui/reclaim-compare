@@ -576,7 +576,8 @@ export async function parseIfc(buffer) {
       if (definitionType === W.IFCPROPERTYSET) {
         for (const service of serviceObjects) service.properties.push(id);
         const set = read(id);
-        const name = set.Name?.value;
+        // Revit 2027 사용자 정의 특성 세트는 표준(Pset_)과 구분하려고 이름 앞에 e를 붙여 내보낸다(ePset_…).
+        const name = String(set.Name?.value ?? "").replace(/^ePset_/, "Pset_");
         if (name === "Pset_DemolitionScope") {
           const remove = (set.HasProperties ?? []).map(ref => read(ref.value)).find(property => property.Name?.value === "RemoveInPlan");
           if (remove?.NominalValue?.value === false) for (const object of relation.RelatedObjects ?? []) retained.add(object.value);
@@ -756,7 +757,7 @@ export async function parseIfc(buffer) {
     let survey = "";
     for (const id of ids(W.IFCPROPERTYSET)) {
       const properties = read(id);
-      if (properties.Name?.value !== "Pset_SurveyEvidence") continue;
+      if (String(properties.Name?.value ?? "").replace(/^ePset_/, "Pset_") !== "Pset_SurveyEvidence") continue;
       const source = (properties.HasProperties ?? []).map(ref => read(ref.value)).find(prop => prop.Name?.value === "Source");
       const title = source?.NominalValue?.value;
       if (typeof title === "string" && title.trim()) {
