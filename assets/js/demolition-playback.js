@@ -119,13 +119,45 @@ export function guidedDemolitionTimeline(elements, methods, meshes, storeys) {
   return { stages: guided, stageById, representative };
 }
 
-export function mountDemolitionPlayback(controls, { stages, stageById }, { onFrame, onProgress, demos }) {
+export function floorDemolitionTimeline(timeline, floorIds, methods, meshes, labelOf) {
+  const coordinates = new Map();
+  for (const mesh of meshes) {
+    if (!floorIds.has(mesh.expressID) || coordinates.has(mesh.expressID)) continue;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i], z = mesh.positions[i + 2];
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+    }
+    if (Number.isFinite(minX) && Number.isFinite(minZ)) coordinates.set(mesh.expressID, [(minX + maxX) / 2, (minZ + maxZ) / 2]);
+  }
+  const compare = (a, b) => {
+    const [ax, az] = coordinates.get(a) ?? [0, 0], [bx, bz] = coordinates.get(b) ?? [0, 0];
+    return ax - bx || bz - az || a - b;
+  };
+  const stages = timeline.stages.flatMap(stage => {
+    const ids = stage.ids.filter(id => floorIds.has(id)).sort(compare);
+    return ids.map(id => {
+      const method = methods.get(id);
+      const structural = Object.hasOwn(LEVEL_ACTION, method) || method === "together";
+      const duration = structural ? (ids.length > 12 ? 235 : 390)
+        : method === "opening" ? 325 : ids.length > 12 ? 130 : 260;
+      return { ids: [id], focus: id, label: labelOf(id, method), duration };
+    });
+  });
+  const stageById = new Map(stages.map((stage, index) => [stage.focus, index + 1]));
+  return { stages, stageById };
+}
+
+export function mountDemolitionPlayback(controls, { stages, stageById }, { onFrame, onProgress, demos, playLabel = "해체 과정 재생" }) {
   const play = controls.querySelector("[data-playback-play]");
   const reset = controls.querySelector("[data-playback-reset]");
   const slider = controls.querySelector("[data-playback-position]");
   const caption = controls.querySelector("[data-playback-caption]");
   const end = stages.length + 1;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
   let frame = 0, raf = null, elapsed = 0, previousTime = null, preview = null;
   const delay = () => preview ? DETAIL_DURATION : stages[frame - 1]?.duration ?? 3800;
 
@@ -133,7 +165,7 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     const text = preview ? `${preview.label} · 동작 미리보기`
       : frame === 0 ? "해체 전 · 재생을 누르면 공법별 순서를 볼 수 있습니다."
         : frame === end ? "시연 완료" : `${frame} / ${stages.length} · ${stages[frame - 1].label}`;
-    play.textContent = raf !== null && !preview ? "일시정지" : frame === end ? "다시 재생" : "해체 과정 재생";
+    play.textContent = raf !== null && !preview ? "일시정지" : frame === end ? "다시 재생" : playLabel;
     reset.disabled = frame === 0 && !preview;
     slider.value = frame;
     slider.setAttribute("aria-valuetext", text);
@@ -146,14 +178,19 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     raf = null;
     previousTime = null;
   }
+  function dispose() {
+    stop();
+    listeners.abort();
+  }
   function tick(time) {
     elapsed += previousTime === null ? 0 : Math.min(time - previousTime, 100);
     previousTime = time;
     let changed = false;
-    if (elapsed >= delay()) {
-      elapsed = 0;
-      if (preview) { preview = null; stop(); }
-      else if (++frame === end) stop();
+    const duration = delay();
+    if (elapsed >= duration) {
+      elapsed -= duration;
+      if (preview) { preview = null; elapsed = 0; stop(); }
+      else if (++frame === end) { elapsed = 0; stop(); }
       changed = true;
     }
     if (raf !== null) raf = requestAnimationFrame(tick);
@@ -163,7 +200,10 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
 
   if (!stages.length) {
     caption.textContent = "이 공법 지도에는 재생할 부재가 없습니다.";
-    return stop;
+    play.disabled = reset.disabled = slider.disabled = true;
+    slider.value = 0;
+    onFrame({ frame, stageById, preview });
+    return dispose;
   }
   slider.max = end;
   play.disabled = slider.disabled = false;
@@ -174,9 +214,9 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     preview = null;
     raf = requestAnimationFrame(tick);
     show();
-  });
-  reset.addEventListener("click", () => { stop(); frame = 0; elapsed = 0; preview = null; show(); });
-  slider.addEventListener("input", () => { stop(); frame = Number(slider.value); elapsed = 0; preview = null; show(); });
+  }, options);
+  reset.addEventListener("click", () => { stop(); frame = 0; elapsed = 0; preview = null; show(); }, options);
+  slider.addEventListener("input", () => { stop(); frame = Number(slider.value); elapsed = 0; preview = null; show(); }, options);
   for (const button of controls.querySelectorAll("[data-playback-demo]")) {
     const demo = demos.get(button.dataset.playbackDemo);
     if (!demo) continue;
@@ -187,8 +227,8 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
       preview = demo;
       raf = requestAnimationFrame(tick);
       show();
-    });
+    }, options);
   }
   show();
-  return stop;
+  return dispose;
 }

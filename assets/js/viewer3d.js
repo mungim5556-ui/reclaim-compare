@@ -36,9 +36,9 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     const mat = mesh.material;
     mat.color.set(color);
     mat.opacity = opacity;
+    if (mat.transparent !== (opacity < 1)) mat.needsUpdate = true;
     mat.transparent = opacity < 1;
     mat.depthWrite = opacity === 1;
-    mat.needsUpdate = true;
   };
   for (const m of model.meshes) {
     const c = colorOf(m.expressID); // 색, 또는 [색, 불투명도]

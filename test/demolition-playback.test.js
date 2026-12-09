@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { demolitionTimeline, guidedDemolitionTimeline } from "../assets/js/demolition-playback.js";
+import { demolitionTimeline, floorDemolitionTimeline, guidedDemolitionTimeline } from "../assets/js/demolition-playback.js";
 
 test("지도는 선철거와 분리 작업을 먼저, 구조체는 위층부터, 기초는 마지막에 재생한다", () => {
   const elements = [
@@ -53,4 +53,15 @@ test("대표층에서는 부재별로 확대하고 공법이 같은 아래층만
   assert.deepEqual(timeline.stages.filter(stage => stage.focus != null).map(stage => stage.focus), [33, 31, 32, 12, 11]);
   assert.deepEqual(timeline.stages.filter(stage => stage.repeat).map(stage => stage.repeat.map(floor => floor.level)), [[3], [1]]);
   assert.equal(timeline.stageById.size, elements.length);
+});
+
+test("층별 재생은 지정한 층의 부재를 공종 순서에 맞춰 한 개씩 처리한다", () => {
+  const timeline = { stages: [{ ids: [4, 3, 5] }, { ids: [1, 2] }] };
+  const methods = new Map([[4, "opening"], [3, "opening"], [5, "opening"], [1, "crush"], [2, "crush"]]);
+  const meshes = [1, 2, 3, 4, 5].map(id => ({ expressID: id, positions: [id, 0, 0, id + 1, 0, 1] }));
+  const floor = floorDemolitionTimeline(timeline, new Set([1, 3, 4]), methods, meshes, (_, method) => method);
+  assert.deepEqual(floor.stages.map(stage => stage.ids), [[3], [4], [1]]);
+  assert.deepEqual(floor.stages.map(stage => stage.label), ["opening", "opening", "crush"]);
+  assert(floor.stages.every(stage => stage.duration < 500));
+  assert.equal(floor.stageById.get(1), 3);
 });
