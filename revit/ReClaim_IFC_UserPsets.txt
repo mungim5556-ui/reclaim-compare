@@ -1,25 +1,33 @@
 ﻿# ReClaim 사용자 정의 특성 세트 (Revit IFC 내보내기용)
 # Revit: 파일 > 내보내기 > IFC > 설정 수정 > 특성 세트 > '사용자 정의 특성 세트 내보내기' 체크 후 이 파일 선택
+# 사이트는 IfcLabel 값만 읽으므로 글자 속성은 Label로 내보낸다.
 # 형식: PropertySet:<TAB>Pset 이름<TAB>I(인스턴스)<TAB>IFC 엔터티 목록 / <TAB>IFC 속성 이름<TAB>자료형<TAB>Revit 매개변수 이름
 #
 PropertySet:	Pset_ReClaimScenario	I	IfcBuilding
-	ScenarioVersion	Text	Pset_ReClaimScenario.ScenarioVersion
-	Purpose	Text	Pset_ReClaimScenario.Purpose
-	SourceSha256	Text	Pset_ReClaimScenario.SourceSha256
-	Scope	Text	Pset_ReClaimScenario.Scope
+	ScenarioVersion	Label	Pset_ReClaimScenario.ScenarioVersion
+	Purpose	Label	Pset_ReClaimScenario.Purpose
+	SourceSha256	Label	Pset_ReClaimScenario.SourceSha256
+	Scope	Label	Pset_ReClaimScenario.Scope
 #
 PropertySet:	Pset_ReClaimScenarioAssignment	I	IfcColumn,IfcBeam,IfcWall,IfcWallStandardCase,IfcSlab,IfcStair,IfcStairFlight,IfcRoof,IfcPlate,IfcFooting,IfcMember,IfcRailing,IfcCovering,IfcWindow,IfcDoor,IfcBuildingElementProxy
-	Method	Text	Pset_ReClaimScenarioAssignment.Method
+	Method	Label	Pset_ReClaimScenarioAssignment.Method
 #
-PropertySet:	Pset_SurveyEvidence	I	IfcColumn,IfcBeam,IfcWall,IfcWallStandardCase,IfcSlab,IfcStair,IfcStairFlight,IfcRoof,IfcPlate,IfcFooting,IfcMember,IfcRailing,IfcCovering,IfcWindow,IfcDoor,IfcBuildingElementProxy
-	Source	Text	Pset_SurveyEvidence.Source
-	GeometryStatus	Text	Pset_SurveyEvidence.GeometryStatus
-	EvidencePages	Text	Pset_SurveyEvidence.EvidencePages
+PropertySet:	Pset_SurveyEvidence	I	IfcColumn,IfcBeam,IfcWall,IfcWallStandardCase,IfcSlab,IfcStair,IfcStairFlight,IfcRoof,IfcPlate,IfcFooting,IfcMember,IfcRailing,IfcCovering,IfcWindow,IfcDoor,IfcBuildingElementProxy,IfcBuilding
+	Source	Label	Pset_SurveyEvidence.Source
+	GeometryStatus	Label	Pset_SurveyEvidence.GeometryStatus
+	EvidencePages	Label	Pset_SurveyEvidence.EvidencePages
+	MaterialStatus	Label	Pset_SurveyEvidence.MaterialStatus
 #
 PropertySet:	Pset_해체계획	I	IfcColumn,IfcBeam,IfcWall,IfcWallStandardCase,IfcSlab,IfcStair,IfcStairFlight,IfcRoof,IfcPlate,IfcFooting,IfcMember,IfcRailing,IfcCovering,IfcWindow,IfcDoor,IfcBuildingElementProxy
-	부재구분	Text	Pset_해체계획.부재구분
+	부재구분	Label	Pset_해체계획.부재구분
 	예상폐기물량_t	Real	Pset_해체계획.예상폐기물량_t
-	해체공법	Text	Pset_해체계획.해체공법
+	해체공법	Label	Pset_해체계획.해체공법
 	해체대상	Boolean	Pset_해체계획.해체대상
-	해체순서설명	Text	Pset_해체계획.해체순서설명
-	해체층	Text	Pset_해체계획.해체층
+	해체순서설명	Label	Pset_해체계획.해체순서설명
+	해체층	Label	Pset_해체계획.해체층
+#
+PropertySet:	Pset_해체공사개요	I	IfcBuilding
+	공사명	Label	Pset_해체공사개요.공사명
+	구조	Label	Pset_해체공사개요.구조
+	규모	Label	Pset_해체공사개요.규모
+	모델범위	Label	Pset_해체공사개요.모델범위

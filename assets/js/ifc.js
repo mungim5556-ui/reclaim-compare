@@ -584,7 +584,7 @@ export async function parseIfc(buffer) {
         } else if (name === SCENARIO_MARKER || name === SCENARIO_ASSIGNMENT) {
           const properties = (set.HasProperties ?? []).map(ref => read(ref.value))
             .filter(property => property?.type === W.IFCPROPERTYSINGLEVALUE)
-            .map(property => ({ name: property.Name?.value, value: property.NominalValue?.name === "IFCLABEL" ? property.NominalValue.value : null }));
+            .map(property => ({ name: property.Name?.value, value: ["IFCLABEL", "IFCTEXT", "IFCIDENTIFIER"].includes(property.NominalValue?.name) ? property.NominalValue.value : null }));
           scenarioPropertySets.push({ name, objectIds: (relation.RelatedObjects ?? []).map(object => object.value), properties });
         }
       }
