@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-202612
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
-import { demolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=demolition-playback-20261209";
+import { demolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=demolition-motion-20261209";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -82,7 +82,7 @@ const state = {
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
-let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null };
+let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, motion: null, progress: 0 };
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function manualPlanWithMethod(d, key, floor, method) {
@@ -2813,6 +2813,12 @@ function methodMapSection(d) {
       </div>
       <p data-playback-caption role="status">3D 모델 불러오는 중</p>
       <p class="caption muted">예상 해체 순서 · 주황색은 작업 중인 부재입니다. 재생 시간은 시연용입니다.</p>
+      <div class="map-playback-demos" role="group" aria-label="공법 동작 미리보기">
+        <span>공법 동작 미리보기</span>
+        <button type="button" class="btn btn-sm btn-outline" data-playback-demo="crush" disabled>압쇄</button>
+        <button type="button" class="btn btn-sm btn-outline" data-playback-demo="cut" disabled>절단</button>
+        <button type="button" class="btn btn-sm btn-outline" data-playback-demo="opening" disabled>창호 선철거</button>
+      </div>
     </div>
     <div class="method-map-views">
       <figure class="method-map-3d"><figcaption>입체 모델 <small>끌어서 돌리고 휠로 확대</small></figcaption>
@@ -2827,6 +2833,7 @@ function methodMapSection(d) {
 function mapColorOf(methods, playback = null) {
   return id => {
     const key = methods.get(id);
+    if (playback?.preview) return playback.preview.id === id ? "#ed7625" : null;
     if (!key || mapState.hidden.has(key)) return null;
     const stage = playback?.stageById.get(id);
     if (stage !== undefined) {
@@ -2842,10 +2849,16 @@ function mapColorOf(methods, playback = null) {
 function paintMethodPlayback(methods) {
   const playback = mapState.playback;
   mapViewer?.recolor(mapColorOf(methods, playback));
+  mapState.motion = !playback ? null : id => {
+    if (playback.preview) return playback.preview.id === id && playback.preview.method;
+    return playback.stageById.get(id) === playback.frame && methods.get(id);
+  };
+  mapViewer?.demolitionFrame(mapState.motion, mapState.progress);
   for (const element of $("#map-plan").querySelectorAll("[data-map-element]")) {
-    const stage = playback?.stageById.get(Number(element.dataset.mapElement));
+    const id = Number(element.dataset.mapElement);
+    const stage = playback?.stageById.get(id);
     element.classList.toggle("is-demolished", stage !== undefined && stage < playback.frame);
-    element.classList.toggle("is-demolishing", stage !== undefined && stage === playback.frame);
+    element.classList.toggle("is-demolishing", playback?.preview?.id === id || (stage !== undefined && stage === playback.frame));
   }
 }
 
@@ -2864,6 +2877,8 @@ function updateMethodMap() {
 async function mountMethodMap(d) {
   mapState.stopPlayback?.();
   mapState.stopPlayback = mapState.playback = null;
+  mapState.motion = null;
+  mapState.progress = 0;
   mapViewer?.dispose(); mapViewer = null;
   mapState.d = d;
   const box = $("#method-viewer");
@@ -2873,18 +2888,38 @@ async function mountMethodMap(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+    const { createViewer } = await import("./viewer3d.js?v=demolition-motion-20261209");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
     mapViewer = createViewer(box, model, mapColorOf(methods), id => {
       const e = byId.get(id);
       const key = methods.get(id);
       pick.innerHTML = e ? `<strong style="color:${MAP_COLOR[key]}">● ${esc(MAP_LABEL[key] ?? "–")}</strong> · ${esc(CATEGORY_LABEL[e.category] ?? e.category)} ${esc(e.name)} · ${e.floor}층 · ${num(e.tons, 3)} t` : "부재를 누르면 적용 공법이 나옵니다.";
-    }, { keepHidden: true });
+    }, { keepHidden: true, demolition: true });
     const timeline = demolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
-    mapState.stopPlayback = mountDemolitionPlayback(controls, timeline, playback => {
-      mapState.playback = playback;
-      paintMethodPlayback(methods);
+    const top = d.classified.filter(el => timeline.stageById.has(el.expressID))
+      .sort((a, b) => (b.storeyIndex ?? 0) - (a.storeyIndex ?? 0));
+    const structure = top.find(el => el.category === "wall" && ["crush", "cut", "mech"].includes(methods.get(el.expressID)))
+      ?? top.find(el => ["crush", "cut", "mech"].includes(methods.get(el.expressID)));
+    const opening = top.find(el => methods.get(el.expressID) === "opening" && el.category === "window")
+      ?? top.find(el => methods.get(el.expressID) === "opening");
+    const demos = new Map();
+    if (structure) for (const method of ["crush", "cut"]) {
+      demos.set(method, { id: structure.expressID, method, label: MAP_LABEL[method] });
+    }
+    if (opening) demos.set("opening", { id: opening.expressID, method: "opening", label: MAP_LABEL.opening });
+    mapState.stopPlayback = mountDemolitionPlayback(controls, timeline, {
+      demos,
+      onFrame(playback) {
+        mapState.playback = playback;
+        mapState.progress = 0;
+        paintMethodPlayback(methods);
+        mapViewer?.focusDemolition(playback.preview?.id);
+      },
+      onProgress(progress) {
+        mapState.progress = progress;
+        mapViewer?.demolitionFrame(mapState.motion, progress);
+      },
     });
   } catch {
     if (box.isConnected) {

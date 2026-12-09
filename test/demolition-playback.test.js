@@ -23,3 +23,16 @@ test("지도는 선철거와 분리 작업을 먼저, 구조체는 위층부터,
   assert.match(timeline.stages[2].label, /2F/);
   assert.equal(timeline.stageById.size, 6);
 });
+
+test("같은 층의 절단과 압쇄는 별도 단계로 재생한다", () => {
+  const elements = [
+    { expressID: 7, category: "beam", storeyIndex: 3 },
+    { expressID: 8, category: "wall", storeyIndex: 3 },
+    { expressID: 9, category: "covering", storeyIndex: 3 },
+  ];
+  const methods = new Map([[7, "cut"], [8, "crush"], [9, "together"]]);
+  const timeline = demolitionTimeline(elements, methods, elements, []);
+  assert.deepEqual(timeline.stages.map(stage => stage.ids), [[7], [8, 9]]);
+  assert.match(timeline.stages[0].label, /절단/);
+  assert.match(timeline.stages[1].label, /압쇄/);
+});

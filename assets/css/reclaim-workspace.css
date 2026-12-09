@@ -921,6 +921,8 @@
 #content .map-playback-controls input { flex: 1 1 12rem; min-width: 0; margin: 0; }
 #content .map-playback p { margin: 6px 0 0; }
 #content .map-playback [role="status"] { font-weight: 600; }
+#content .map-playback-demos { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#content .map-playback-demos span { color: var(--muted, #6b7280); font-size: 13px; }
 #content .map-plan .is-demolished { display: none; }
 #content .map-plan .is-demolishing { opacity: 1; }
 #content .map-plan .is-demolishing path { fill: #ed7625; stroke: #9e410a; }

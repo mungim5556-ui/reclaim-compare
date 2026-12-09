@@ -4,6 +4,7 @@ const EARLY_STAGES = new Map([
   ["metal", "매각할 금속을 분리합니다"],
   ["finish", "내장 마감재를 분리합니다"],
 ]);
+const LEVEL_ACTION = { cut: "절단", crush: "압쇄", mech: "기계·특수 공법" };
 
 export function demolitionTimeline(elements, methods, meshes, storeys) {
   const drawable = new Set(meshes.map(mesh => mesh.expressID));
@@ -24,46 +25,66 @@ export function demolitionTimeline(elements, methods, meshes, storeys) {
     else if (el.category === "footing") foundation.ids.push(id);
     else if (whole.has(method)) whole.get(method).ids.push(id);
     else if (Number.isInteger(level) && level > 0) {
-      if (!levels.has(level)) {
-        const name = storeys[level - 1]?.name?.trim() || `레벨 ${level}`;
-        levels.set(level, { label: `${name} 부재를 해체합니다`, ids: [] });
-      }
-      levels.get(level).ids.push(id);
+      if (!levels.has(level)) levels.set(level, new Map());
+      const methodsOnLevel = levels.get(level);
+      const key = method === "together" ? "crush" : method;
+      const ids = methodsOnLevel.get(key) ?? [];
+      ids.push(id);
+      methodsOnLevel.set(key, ids);
     } else unknown.ids.push(id);
   }
-  const byLevel = [...levels.keys()].sort((a, b) => b - a).map(level => levels.get(level));
+  const byLevel = [...levels.keys()].sort((a, b) => b - a).flatMap(level => {
+    const name = storeys[level - 1]?.name?.trim() || `레벨 ${level}`;
+    return Object.entries(LEVEL_ACTION).flatMap(([key, action]) => {
+      const ids = levels.get(level).get(key);
+      return ids ? [{ label: `${name} 부재 · ${action}`, ids }] : [];
+    });
+  });
   const stages = [...early.values(), ...byLevel, ...whole.values(), unknown, foundation].filter(stage => stage.ids.length);
   const stageById = new Map(stages.flatMap((stage, index) => stage.ids.map(id => [id, index + 1])));
   return { stages, stageById };
 }
 
-export function mountDemolitionPlayback(controls, { stages, stageById }, onFrame) {
+export function mountDemolitionPlayback(controls, { stages, stageById }, { onFrame, onProgress, demos }) {
   const play = controls.querySelector("[data-playback-play]");
   const reset = controls.querySelector("[data-playback-reset]");
   const slider = controls.querySelector("[data-playback-position]");
   const caption = controls.querySelector("[data-playback-caption]");
   const end = stages.length + 1;
-  const delay = Math.min(1800, Math.max(450, 24000 / end));
-  let frame = 0, timer = null;
+  const delay = Math.min(2100, Math.max(650, 24000 / end));
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let frame = 0, raf = null, elapsed = 0, previousTime = null, preview = null;
 
   function show() {
-    const text = frame === 0 ? "해체 전 · 재생을 누르면 공법별 순서를 볼 수 있습니다."
-      : frame === end ? "시연 완료" : `${frame} / ${stages.length} · ${stages[frame - 1].label}`;
-    play.textContent = timer !== null ? "일시정지" : frame === end ? "다시 재생" : "해체 과정 재생";
-    reset.disabled = frame === 0 && timer === null;
+    const text = preview ? `${preview.label} · 동작 미리보기`
+      : frame === 0 ? "해체 전 · 재생을 누르면 공법별 순서를 볼 수 있습니다."
+        : frame === end ? "시연 완료" : `${frame} / ${stages.length} · ${stages[frame - 1].label}`;
+    play.textContent = raf !== null && !preview ? "일시정지" : frame === end ? "다시 재생" : "해체 과정 재생";
+    reset.disabled = frame === 0 && !preview;
     slider.value = frame;
     slider.setAttribute("aria-valuetext", text);
-    caption.textContent = text;
-    onFrame({ frame, stageById });
+    if (caption.textContent !== text) caption.textContent = text;
+    onFrame({ frame, stageById, preview });
+    onProgress(reduceMotion ? 0 : elapsed / delay);
   }
   function stop() {
-    clearTimeout(timer);
-    timer = null;
+    cancelAnimationFrame(raf);
+    raf = null;
+    previousTime = null;
   }
-  function advance() {
-    frame++;
-    timer = frame < end ? setTimeout(advance, delay) : null;
-    show();
+  function tick(time) {
+    elapsed += previousTime === null ? 0 : Math.min(time - previousTime, 100);
+    previousTime = time;
+    let changed = false;
+    if (elapsed >= delay) {
+      elapsed = 0;
+      if (preview) { preview = null; stop(); }
+      else if (++frame === end) stop();
+      changed = true;
+    }
+    if (raf !== null) raf = requestAnimationFrame(tick);
+    if (changed) show();
+    else if (!reduceMotion) onProgress(elapsed / delay);
   }
 
   if (!stages.length) {
@@ -73,13 +94,27 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, onFrame
   slider.max = end;
   play.disabled = slider.disabled = false;
   play.addEventListener("click", () => {
-    if (timer !== null) { stop(); show(); return; }
-    if (frame === end) frame = 0;
-    if (frame === 0) advance();
-    else { timer = setTimeout(advance, delay); show(); }
+    if (raf !== null && !preview) { stop(); show(); return; }
+    stop();
+    if (preview || frame === 0 || frame === end) { frame = 1; elapsed = 0; }
+    preview = null;
+    raf = requestAnimationFrame(tick);
+    show();
   });
-  reset.addEventListener("click", () => { stop(); frame = 0; show(); });
-  slider.addEventListener("input", () => { stop(); frame = Number(slider.value); show(); });
+  reset.addEventListener("click", () => { stop(); frame = 0; elapsed = 0; preview = null; show(); });
+  slider.addEventListener("input", () => { stop(); frame = Number(slider.value); elapsed = 0; preview = null; show(); });
+  for (const button of controls.querySelectorAll("[data-playback-demo]")) {
+    const demo = demos.get(button.dataset.playbackDemo);
+    if (!demo) continue;
+    button.disabled = false;
+    button.addEventListener("click", () => {
+      stop();
+      frame = elapsed = 0;
+      preview = demo;
+      raf = requestAnimationFrame(tick);
+      show();
+    });
+  }
   show();
   return stop;
 }
