@@ -9,7 +9,7 @@ export const DEMOLITION_COLORS = { cut: "#278fdb", crush: "#d97530", together: "
 
 export function demolitionTimeline(elements, methods, meshes, storeys) {
   const drawable = new Set(meshes.map(mesh => mesh.expressID));
-  const early = new Map([...EARLY_STAGES].map(([key, label]) => [key, { label, ids: [] }]));
+  const early = new Map([...EARLY_STAGES].map(([method, label]) => [method, { method, label, ids: [] }]));
   const levels = new Map();
   const whole = new Map([
     ["topple", { label: "전도 공법 대상 구조체를 해체합니다", ids: [] }],
@@ -38,12 +38,85 @@ export function demolitionTimeline(elements, methods, meshes, storeys) {
     const name = storeys[level - 1]?.name?.trim() || `레벨 ${level}`;
     return Object.entries(LEVEL_ACTION).flatMap(([key, action]) => {
       const ids = levels.get(level).get(key);
-      return ids ? [{ label: `${name} 부재 · ${action}`, ids }] : [];
+      return ids ? [{ label: `${name} 부재 · ${action}`, level, method: key, ids }] : [];
     });
   });
   const stages = [...early.values(), ...byLevel, ...whole.values(), unknown, foundation].filter(stage => stage.ids.length);
   const stageById = new Map(stages.flatMap((stage, index) => stage.ids.map(id => [id, index + 1])));
   return { stages, stageById };
+}
+
+const STRUCTURAL_PARTS = { slab: "슬래브", roof: "슬래브", wall: "벽체", beam: "보·기둥", column: "보·기둥" };
+const DETAIL_DURATION = 5200;
+
+export function guidedDemolitionTimeline(elements, methods, meshes, storeys) {
+  const { stages } = demolitionTimeline(elements, methods, meshes, storeys);
+  const byId = new Map(elements.map(el => [el.expressID, el]));
+  const floorName = level => storeys[level - 1]?.name?.trim() || `레벨 ${level}`;
+  const levelOf = id => byId.get(id)?.storeyIndex;
+  const partOf = id => STRUCTURAL_PARTS[byId.get(id)?.category] ?? "기타 부재";
+  const byFloor = new Map();
+  for (const stage of stages) {
+    if (!stage.level) continue;
+    const floorStages = byFloor.get(stage.level) ?? [];
+    floorStages.push(stage);
+    byFloor.set(stage.level, floorStages);
+  }
+  const levels = [...byFloor.keys()];
+  const modeledLevels = new Set(stages.flatMap(stage => stage.ids.map(levelOf)));
+  const representative = levels.find(level => !storeys[level - 1]?.roof && !storeys[level - 1]?.basement)
+    ?? levels[0] ?? Math.max(0, ...[...modeledLevels].filter(Number.isInteger));
+
+  function closeup(stage, preferredLevel, part = "") {
+    const order = (id, el) => (levelOf(id) === preferredLevel ? 8 : 0) + (methods.get(id) === stage.method ? 4 : 0)
+      + (el?.category === "window" ? 2 : 0) + (el?.category === "wall" ? 1 : 0);
+    const id = stage.ids.reduce((best, candidate) => order(candidate, byId.get(candidate)) > order(best, byId.get(best)) ? candidate : best);
+    const level = levelOf(id);
+    const headline = part ? `${floorName(level)} ${part} · ${LEVEL_ACTION[stage.method]}` : stage.label;
+    return { ...stage, label: headline, level, focus: id, duration: DETAIL_DURATION + 500 };
+  }
+  const early = stages.filter(stage => EARLY_STAGES.has(stage.method));
+  const guided = early.map(stage => closeup(stage, representative));
+  const earlyByLevel = new Map();
+  for (const stage of early) for (const id of stage.ids) {
+    const level = levelOf(id);
+    if (!earlyByLevel.has(level)) earlyByLevel.set(level, new Set());
+    earlyByLevel.get(level).add(stage.method);
+  }
+  const signature = level => [Boolean(storeys[level - 1]?.basement), Boolean(storeys[level - 1]?.roof), [...(earlyByLevel.get(level) ?? [])],
+    ...byFloor.get(level).map(stage => [stage.method, [...new Set(stage.ids.map(partOf))].sort()])];
+
+  for (let index = 0; index < levels.length; index++) {
+    const level = levels[index];
+    for (const stage of byFloor.get(level)) {
+      const byPart = new Map();
+      for (const id of stage.ids) {
+        const part = partOf(id);
+        const ids = byPart.get(part) ?? [];
+        ids.push(id);
+        byPart.set(part, ids);
+      }
+      for (const part of ["슬래브", "벽체", "보·기둥", "기타 부재"]) {
+        const ids = byPart.get(part);
+        if (ids) guided.push(closeup({ ...stage, ids }, level, part));
+      }
+    }
+
+    const repeat = [], pattern = JSON.stringify(signature(level));
+    while (levels[index + 1] === levels[index] - 1 && levels[index + 1] !== representative
+      && JSON.stringify(signature(levels[index + 1])) === pattern) {
+      const next = levels[++index];
+      repeat.push({ level: next, name: floorName(next), ids: byFloor.get(next).flatMap(stage => stage.ids) });
+    }
+    if (repeat.length) {
+      const span = repeat.length === 1 ? repeat[0].name : `${repeat[0].name} → ${repeat.at(-1).name}`;
+      guided.push({ label: `${span} · ${floorName(level)}와 같은 공법 반복`, ids: repeat.flatMap(floor => floor.ids), repeat,
+        duration: Math.max(4800, repeat.length * 1100) });
+    }
+  }
+  guided.push(...stages.filter(stage => !stage.level && !EARLY_STAGES.has(stage.method)).map(stage => closeup(stage)));
+  const stageById = new Map(guided.flatMap((stage, index) => stage.ids.map(id => [id, index + 1])));
+  return { stages: guided, stageById, representative };
 }
 
 export function mountDemolitionPlayback(controls, { stages, stageById }, { onFrame, onProgress, demos }) {
@@ -52,10 +125,9 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
   const slider = controls.querySelector("[data-playback-position]");
   const caption = controls.querySelector("[data-playback-caption]");
   const end = stages.length + 1;
-  const duration = Math.min(2800, Math.max(850, 30000 / end));
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let frame = 0, raf = null, elapsed = 0, previousTime = null, preview = null;
-  const delay = () => preview ? 3400 : duration;
+  const delay = () => preview ? DETAIL_DURATION : stages[frame - 1]?.duration ?? 3800;
 
   function show() {
     const text = preview ? `${preview.label} · 동작 미리보기`
@@ -66,8 +138,8 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     slider.value = frame;
     slider.setAttribute("aria-valuetext", text);
     if (caption.textContent !== text) caption.textContent = text;
-    onFrame({ frame, stageById, preview });
-    onProgress(reduceMotion ? 0 : elapsed / delay());
+    onFrame({ frame, stage: stages[frame - 1], stageById, preview });
+    onProgress(elapsed / delay(), reduceMotion);
   }
   function stop() {
     cancelAnimationFrame(raf);
@@ -86,7 +158,7 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     }
     if (raf !== null) raf = requestAnimationFrame(tick);
     if (changed) show();
-    else if (!reduceMotion) onProgress(elapsed / delay());
+    else onProgress(elapsed / delay(), reduceMotion);
   }
 
   if (!stages.length) {

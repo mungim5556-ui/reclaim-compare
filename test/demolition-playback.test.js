@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { demolitionTimeline } from "../assets/js/demolition-playback.js";
+import { demolitionTimeline, guidedDemolitionTimeline } from "../assets/js/demolition-playback.js";
 
 test("지도는 선철거와 분리 작업을 먼저, 구조체는 위층부터, 기초는 마지막에 재생한다", () => {
   const elements = [
@@ -35,4 +35,22 @@ test("같은 층의 절단과 압쇄는 별도 단계로 재생한다", () => {
   assert.deepEqual(timeline.stages.map(stage => stage.ids), [[7], [8, 9]]);
   assert.match(timeline.stages[0].label, /절단/);
   assert.match(timeline.stages[1].label, /압쇄/);
+});
+
+test("대표층에서는 부재별로 확대하고 공법이 같은 아래층만 묶는다", () => {
+  const elements = Array.from({ length: 4 }, (_, index) => [
+    { expressID: index * 10 + 1, storeyIndex: index + 1, category: "wall" },
+    { expressID: index * 10 + 2, storeyIndex: index + 1, category: "slab" },
+    { expressID: index * 10 + 3, storeyIndex: index + 1, category: "window" },
+  ]).flat();
+  const methods = new Map(elements.map(el => [el.expressID, el.category === "window" ? "opening"
+    : (el.category === "wall") === (el.storeyIndex >= 3) ? "cut" : "crush"]));
+  const storeys = ["1F", "2F", "3F", "4F"].map(name => ({ name }));
+  const timeline = guidedDemolitionTimeline(elements, methods, elements, storeys);
+  assert.equal(timeline.representative, 4);
+  assert.equal(timeline.stages[0].focus, 33);
+  assert.equal(timeline.stages[0].level, 4);
+  assert.deepEqual(timeline.stages.filter(stage => stage.focus != null).map(stage => stage.focus), [33, 31, 32, 12, 11]);
+  assert.deepEqual(timeline.stages.filter(stage => stage.repeat).map(stage => stage.repeat.map(floor => floor.level)), [[3], [1]]);
+  assert.equal(timeline.stageById.size, elements.length);
 });

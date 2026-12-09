@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-202612
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
-import { DEMOLITION_COLORS, demolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=demolition-tools-20261209";
+import { DEMOLITION_COLORS, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=guided-demolition-20261209";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -82,7 +82,8 @@ const state = {
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
-let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, motion: null, progress: 0 };
+let viewer = null, sim = null, mapViewer = null, mapDetailViewer = null;
+const mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, motion: null, progress: 0, detail: null };
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function manualPlanWithMethod(d, key, floor, method) {
@@ -2801,6 +2802,7 @@ function methodMapSection(d) {
   if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
   const plan = mapPlanOf(d);
   const { floors, plan: planSvg } = methodMapPlan(d, plan);
+  const detailLevels = mapLevels(d.classified, state.model.storeys);
   return `<section class="card workspace-panel method-map" id="method-map">
     <div class="method-map-head"><h2>부재별 해체 공법 지도</h2>
       <p class="caption muted"><b data-map-scenario>${mapScenarioLabel(d)}</b> 기준으로 부재마다 적용되는 공법을 색으로 표시합니다. 범례를 누르면 그 공법을 숨기거나 다시 보입니다.</p></div>
@@ -2812,55 +2814,96 @@ function methodMapSection(d) {
         <input type="range" min="0" max="1" value="0" step="1" aria-label="해체 단계" data-playback-position disabled>
       </div>
       <p data-playback-caption role="status">3D 모델 불러오는 중</p>
-      <p class="caption muted">예상 해체 순서 · 작업 중인 부재는 공법별 색으로 강조합니다. 재생 시간은 시연용입니다.</p>
+      <p class="caption muted" data-playback-note>왼쪽은 전체 진행, 오른쪽은 층별 상세입니다. 같은 공법이 반복되는 층은 묶어 보여줍니다.</p>
       <div class="map-playback-demos" role="group" aria-label="공법 동작 미리보기">
         <span>공법 동작 미리보기</span>
         ${["crush", "cut", "opening"].map(key => `<button type="button" class="btn btn-sm btn-outline" data-playback-demo="${key}" disabled><i aria-hidden="true" style="background:${DEMOLITION_COLORS[key]}"></i>${MAP_LABEL[key]}</button>`).join("")}
       </div>
     </div>
     <div class="method-map-views">
-      <figure class="method-map-3d"><figcaption>입체 모델 <small>끌어서 돌리고 휠로 확대</small></figcaption>
+      <figure class="method-map-3d"><figcaption>건물 전체 <small>전체 해체 진행</small></figcaption>
         <div class="viewer method-viewer" id="method-viewer"><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div></div></figure>
-      <figure class="method-map-plan"><figcaption>층별 평면도 <small>위에서 내려다본 모습</small></figcaption>
-        <div class="map-floors no-print" id="map-floors">${floors}</div>
-        <div class="map-plan" id="map-plan">${planSvg}</div></figure>
+      <figure class="method-map-3d"><figcaption>층별 상세 <small id="map-detail-title"></small></figcaption>
+        <div class="viewer method-viewer" id="method-detail-viewer"></div>
+        <label class="map-detail-floor no-print">상세 층 <select id="map-detail-floor" ${detailLevels.length ? "" : "disabled"}>
+          <option value="auto">재생 중인 층 따라가기</option>
+          ${detailLevels.map(level => `<option value="${esc(level.key)}">${esc(level.label)}</option>`).join("")}
+        </select></label></figure>
     </div>
+    <details class="map-floor-drawing"><summary>층별 평면도</summary>
+      <div class="map-floors no-print" id="map-floors">${floors}</div>
+      <div class="map-plan" id="map-plan">${planSvg}</div></details>
   </section>`;
+}
+
+function mapPlaybackState(id, playback) {
+  if (!playback) return "waiting";
+  if (playback.preview?.id === id) return "working";
+  const stage = playback.stageById.get(id);
+  if (stage === undefined || stage > playback.frame) return "waiting";
+  if (stage < playback.frame) return "removed";
+  const repeated = playback.repeatOrder.get(id);
+  if (repeated === undefined || repeated === playback.repeatAt) return "working";
+  return repeated < playback.repeatAt ? "removed" : "waiting";
 }
 
 function mapColorOf(methods, playback = null) {
   return id => {
     const key = methods.get(id);
-    if (playback?.preview) return playback.preview.id === id ? DEMOLITION_COLORS[playback.preview.method] : null;
+    if (playback?.preview && playback.preview.id === id) return DEMOLITION_COLORS[playback.preview.method];
     if (!key || mapState.hidden.has(key)) return null;
-    const stage = playback?.stageById.get(id);
-    if (stage !== undefined) {
-      if (stage < playback.frame) return null;
-      if (stage === playback.frame) return DEMOLITION_COLORS[key] ?? MAP_COLOR[key];
-    }
+    const phase = mapPlaybackState(id, playback);
+    if (phase === "removed") return null;
+    if (phase === "working") return DEMOLITION_COLORS[key] ?? MAP_COLOR[key];
     if (key === "together") return [MAP_COLOR.together, 0.28];
     if (key === "opening") return [MAP_COLOR.opening, 0.7];
     return MAP_COLOR[key];
   };
 }
 
+function paintDetailPlayback(methods, color, focus) {
+  const detail = mapState.detail;
+  if (!mapDetailViewer || !detail) return;
+  const { byFloor, byId, baseFloor, select, title } = detail;
+  const playback = mapState.playback;
+  const repeat = playback?.stage?.repeat?.[playback.repeatAt];
+  const activeFloor = repeat?.level ?? byId.get(focus)?.storeyIndex ?? playback?.stage?.level;
+  const followsPlayback = select.value === "auto" || Boolean(playback?.preview);
+  const level = followsPlayback ? (byFloor.has(activeFloor) ? activeFloor : baseFloor) : Number(select.value);
+  const ids = byFloor.get(level);
+  const closeup = ids?.has(focus) && color(focus) != null;
+  const method = playback?.preview?.method ?? methods.get(focus);
+  const name = select.querySelector(`option[value="${level}"]`)?.textContent ?? "해체 범위";
+  const activity = closeup ? ` · ${MAP_LABEL[method] ?? "해체"} 대상 확대` : repeat?.level === level ? " · 같은 공법 반복" : " · 층 전체";
+  title.textContent = name + activity;
+  mapDetailViewer.recolor(id => {
+    const base = (!ids || ids.has(id)) && color(id);
+    if (!base) return null;
+    return closeup && id !== focus ? ["#a9b1b4", 0.10] : base;
+  });
+  if (closeup) mapDetailViewer.focusDemolition(focus, method);
+  else if (ids) mapDetailViewer.focusFloor(level, ids);
+  else mapDetailViewer.focusDemolition();
+  mapDetailViewer.demolitionFrame(closeup ? mapState.motion : null, mapState.progress);
+  detail.working = closeup ? mapState.motion : null;
+}
+
 function paintMethodPlayback(methods) {
   const playback = mapState.playback;
-  mapViewer?.recolor(mapColorOf(methods, playback));
-  mapState.motion = !playback ? null : id => {
-    if (playback.preview) return playback.preview.id === id && playback.preview.method;
-    return playback.stageById.get(id) === playback.frame && methods.get(id);
-  };
+  const color = mapColorOf(methods, playback);
+  const focus = playback?.preview?.id ?? playback?.stage?.focus;
+  const method = playback?.preview?.method ?? methods.get(focus);
+  mapState.motion = focus !== undefined && method ? id => id === focus && (method === "together" ? "crush" : method) : null;
+  mapViewer?.recolor(color);
   mapViewer?.demolitionFrame(mapState.motion, mapState.progress);
+  paintDetailPlayback(methods, color, focus);
   for (const element of $("#map-plan").querySelectorAll("[data-map-element]")) {
     const id = Number(element.dataset.mapElement);
-    const stage = playback?.stageById.get(id);
-    const previewed = playback?.preview?.id === id;
-    const working = previewed || (stage !== undefined && stage === playback.frame);
-    element.classList.toggle("is-demolished", stage !== undefined && stage < playback.frame);
-    element.classList.toggle("is-demolishing", working);
-    if (working) {
-      const method = previewed ? playback.preview.method : methods.get(id);
+    const phase = mapPlaybackState(id, playback);
+    element.classList.toggle("is-demolished", phase === "removed");
+    element.classList.toggle("is-demolishing", phase === "working");
+    if (phase === "working") {
+      const method = playback?.preview?.id === id ? playback.preview.method : methods.get(id);
       element.style.setProperty("--demolition-color", DEMOLITION_COLORS[method] ?? MAP_COLOR[method]);
     }
   }
@@ -2884,6 +2927,8 @@ async function mountMethodMap(d) {
   mapState.motion = null;
   mapState.progress = 0;
   mapViewer?.dispose(); mapViewer = null;
+  mapDetailViewer?.dispose(); mapDetailViewer = null;
+  mapState.detail = null;
   mapState.d = d;
   const box = $("#method-viewer");
   if (!box || !d || !state.model) return;
@@ -2892,7 +2937,7 @@ async function mountMethodMap(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=demolition-tools-20261209");
+    const { createViewer } = await import("./viewer3d.js?v=guided-demolition-20261209");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
     mapViewer = createViewer(box, model, mapColorOf(methods), id => {
@@ -2900,7 +2945,22 @@ async function mountMethodMap(d) {
       const key = methods.get(id);
       pick.innerHTML = e ? `<strong style="color:${MAP_COLOR[key]}">● ${esc(MAP_LABEL[key] ?? "–")}</strong> · ${esc(CATEGORY_LABEL[e.category] ?? e.category)} ${esc(e.name)} · ${e.floor}층 · ${num(e.tons, 3)} t` : "부재를 누르면 적용 공법이 나옵니다.";
     }, { keepHidden: true, demolition: true });
-    const timeline = demolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
+    const timeline = guidedDemolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
+    const byFloor = new Map();
+    for (const el of d.classified) if (Number.isInteger(el.storeyIndex) && el.storeyIndex > 0) {
+      if (!byFloor.has(el.storeyIndex)) byFloor.set(el.storeyIndex, new Set());
+      byFloor.get(el.storeyIndex).add(el.expressID);
+    }
+    const select = $("#map-detail-floor"), title = $("#map-detail-title");
+    mapState.detail = { byFloor, byId, baseFloor: timeline.representative, select, title, working: null };
+    try {
+      mapDetailViewer = createViewer($("#method-detail-viewer"), model, mapColorOf(methods), null,
+        { keepHidden: true, demolition: true, grid: false });
+      select.addEventListener("change", () => paintMethodPlayback(methods));
+    } catch {
+      select.disabled = true;
+      title.textContent = "상세 3D 화면을 표시하지 못했습니다.";
+    }
     const top = d.classified.filter(el => timeline.stageById.has(el.expressID))
       .sort((a, b) => (b.storeyIndex ?? 0) - (a.storeyIndex ?? 0));
     const structure = top.find(el => el.category === "wall" && ["crush", "cut", "mech"].includes(methods.get(el.expressID)))
@@ -2915,14 +2975,26 @@ async function mountMethodMap(d) {
     mapState.stopPlayback = mountDemolitionPlayback(controls, timeline, {
       demos,
       onFrame(playback) {
+        playback.repeatAt = 0;
+        playback.repeatOrder = new Map(playback.stage?.repeat?.flatMap((row, index) => row.ids.map(id => [id, index])));
         mapState.playback = playback;
         mapState.progress = 0;
         paintMethodPlayback(methods);
-        mapViewer?.focusDemolition(playback.preview?.id, playback.preview?.method);
+        controls.querySelector("[data-playback-note]").textContent = playback.stage?.repeat
+          ? "같은 공법을 쓰는 층은 전체 화면에서 한 층씩 빠르게 정리합니다."
+          : playback.stage?.focus !== undefined ? "오른쪽에서 대표 부재의 해체 동작을 가까이 보여줍니다."
+            : "왼쪽은 전체 진행, 오른쪽은 층별 상세입니다. 예상 해체 순서를 시연합니다.";
       },
-      onProgress(progress) {
-        mapState.progress = progress;
-        mapViewer?.demolitionFrame(mapState.motion, progress);
+      onProgress(progress, reduceMotion) {
+        mapState.progress = reduceMotion ? 0 : progress;
+        const playback = mapState.playback;
+        const repeated = playback.stage?.repeat;
+        if (repeated) {
+          const index = Math.min(repeated.length - 1, Math.floor(progress * repeated.length));
+          if (index !== playback.repeatAt) { playback.repeatAt = index; paintMethodPlayback(methods); }
+        }
+        mapViewer?.demolitionFrame(mapState.motion, mapState.progress);
+        mapDetailViewer?.demolitionFrame(mapState.detail?.working, mapState.progress);
       },
     });
   } catch {

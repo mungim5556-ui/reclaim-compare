@@ -932,6 +932,10 @@
 #content .method-map-views figcaption { font-weight: 600; font-size: 14px; }
 #content .method-map-views figcaption small { font-weight: 400; color: var(--muted, #6b7280); margin-left: 6px; }
 #content .method-viewer { min-height: 440px; }
+#content .map-detail-floor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+#content .map-floor-drawing { margin-top: 16px; }
+#content .map-floor-drawing summary { cursor: pointer; font-weight: 600; }
+#content .map-floor-drawing .map-floors { margin: 8px 0; }
 #content .map-floors { display: flex; flex-wrap: wrap; gap: 6px; }
 #content .map-plan { border: 1px solid var(--workspace-rule, #d5d8d2); background: #f7f8f6; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 #content .map-plan svg { width: 100%; height: 100%; display: block; }

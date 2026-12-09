@@ -56,6 +56,33 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
   const motion = options.demolition ? demolitionEffects(scene, meshes, model.size) : null;
   let focusId = null, previousView = null;
 
+  function focusGeometry(key, includes, padding) {
+    if (key === focusId) return;
+    if (key === null) {
+      focusId = null;
+      if (previousView) {
+        camera.position.copy(previousView.position);
+        controls.target.copy(previousView.target);
+        previousView = null;
+      }
+      return;
+    }
+    const bounds = new THREE.Box3();
+    for (const mesh of meshes) if (includes(mesh.userData.expressID)) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      bounds.union(mesh.geometry.boundingBox);
+    }
+    if (bounds.isEmpty()) return;
+    focusId = key;
+    previousView ??= { position: camera.position.clone(), target: controls.target.clone() };
+    const direction = previousView.position.clone().sub(previousView.target).normalize();
+    const range = bounds.getSize(new THREE.Vector3()).length() * 0.5 + Math.max(W, H, D) * padding;
+    const halfAngle = THREE.MathUtils.degToRad(camera.fov / 2);
+    const fit = Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * camera.aspect));
+    bounds.getCenter(controls.target);
+    camera.position.copy(controls.target).addScaledVector(direction, range / Math.sin(fit));
+  }
+
   const ray = new THREE.Raycaster(), pt = new THREE.Vector2();
   let down = null;
   renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
@@ -84,32 +111,8 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
       for (const mesh of meshes) paint(mesh, nextColorOf(mesh.userData.expressID));
     },
     demolitionFrame(methodFor, progress) { motion?.frame(methodFor, progress); },
-    focusDemolition(id = null, method) {
-      if (id === focusId) return;
-      focusId = id;
-      if (id === null) {
-        if (previousView) {
-          camera.position.copy(previousView.position);
-          controls.target.copy(previousView.target);
-          previousView = null;
-        }
-        return;
-      }
-      const bounds = new THREE.Box3();
-      for (const mesh of meshes) if (mesh.userData.expressID === id) {
-        mesh.geometry.computeBoundingBox();
-        bounds.union(mesh.geometry.boundingBox);
-      }
-      if (bounds.isEmpty()) return;
-      previousView ??= { position: camera.position.clone(), target: controls.target.clone() };
-      const direction = previousView.position.clone().sub(previousView.target).normalize();
-      const padding = method === "opening" ? 0.1 : 0.065;
-      const range = bounds.getSize(new THREE.Vector3()).length() * 0.5 + Math.max(W, H, D) * padding;
-      const halfAngle = THREE.MathUtils.degToRad(camera.fov / 2);
-      const fit = Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * camera.aspect));
-      bounds.getCenter(controls.target);
-      camera.position.copy(controls.target).addScaledVector(direction, range / Math.sin(fit));
-    },
+    focusDemolition(id = null, method) { focusGeometry(id, target => target === id, method === "opening" ? 0.1 : 0.065); },
+    focusFloor(level, ids) { focusGeometry(`floor:${level}`, id => ids.has(id), 0.015); },
     // 보고서용 그림: 한 번 그린 직후 캔버스를 PNG로 읽는다.
     snapshot() {
       renderer.render(scene, camera);
