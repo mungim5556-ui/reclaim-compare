@@ -1,5 +1,5 @@
 {
-  "endpoint": "",
+  "endpoint": "https://reclaim-ai.ss6-1.workers.dev",
   "model": "gemini-4-hydrogen",
   "note": "endpoint에 Cloudflare Worker 주소(https://….workers.dev)를 넣으면 'AI 추천' 탭이 Gemini를 사용합니다. 비어 있으면 규칙 기반 요약을 보여줍니다."
 }

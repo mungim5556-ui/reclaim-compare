@@ -33,7 +33,7 @@ const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
   json("rates.json?v=environmental-value-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
-  json("ai-config.json?v=ai-20261209").catch(() => ({})),
+  json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
 const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
