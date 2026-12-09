@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { floorSheetLabel, floorSheets, reportHtml } from "../assets/js/report.js";
+
+test("층 이름은 Revit 시트와 같은 약어로 바꾼다", () => {
+  assert.equal(floorSheetLabel("지상1층"), "1F");
+  assert.equal(floorSheetLabel("Level 03"), "3F");
+  assert.equal(floorSheetLabel("지하1층"), "B1");
+  assert.equal(floorSheetLabel("B2"), "B2");
+  assert.equal(floorSheetLabel("지붕층"), "RF");
+  assert.equal(floorSheetLabel("GL"), "GL");
+  assert.equal(floorSheetLabel("PH 기계실"), "PH 기계실");
+});
+
+test("층별 시트는 RC-05부터 번호를 매기고 같은 약어는 (2)를 붙인다", () => {
+  const sheets = floorSheets([{ name: "지하1층" }, { name: "1F" }, { name: "지상1층" }]);
+  assert.deepEqual(sheets.map(s => [s.number, s.sheetName]), [["RC-05", "평면도_B1"], ["RC-06", "평면도_1F"], ["RC-07", "평면도_1F (2)"]]);
+});
+
+test("상세 보고서에 RC-04와 층별 공법 평면도가 들어간다", () => {
+  const methods = [{ key: "crush", label: "압쇄", color: "#8a8f96", count: 10, tons: 120 }, { key: "cut", label: "절단", color: "#3f7fd6", count: 5, tons: 30 }];
+  const html = reportHtml({
+    summary: { source: "a.ifc", crush_total_won: 1, selective_total_won: 2, delta_won: 1 }, elements: [], crushElements: [],
+    logo: "", url: "", stamp: "",
+    planMethods: { scenario: "추천 조합", methods, modelPng: "data:image/png;base64,AA", floors: floorSheets([{ name: "지상1층", svg: "<svg></svg>", methods }, { name: "지붕층", svg: "", methods }]) },
+  });
+  assert.match(html, /RC-04&nbsp;&nbsp;부재별 해체 공법/);
+  assert.match(html, /RC-05&nbsp;&nbsp;평면도_1F/);
+  assert.match(html, /RC-06&nbsp;&nbsp;평면도_RF/);
+  assert.match(html, /80\.0%/); // 압쇄 120t / 150t
+  assert.equal((html.match(/class="rp-sheet/g) ?? []).length, 4); // RC-01, 04, 05, 06
+});

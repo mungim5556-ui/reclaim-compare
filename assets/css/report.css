@@ -76,3 +76,19 @@
 .rp-total { flex: none; }
 .rp-total td { vertical-align: middle; }
 .rp-hint { font-size: 3.6mm; font-weight: 400; color: #444; }
+
+/* RC-04·층별 공법 평면도 */
+.rp-plan { gap: 5mm; }
+.rp-plan-head h1 { margin: 0 0 2mm; font-size: 10mm; }
+.rp-plan-head p { margin: 0; font-size: 4.5mm; }
+.rp-plan-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 190mm; gap: 6mm; }
+.rp-side { display: flex; flex-direction: column; gap: 4mm; overflow: hidden; }
+.rp-floor svg { flex: 1; min-height: 0; width: 100%; height: 100%; }
+.rp-legend-table, .rp-index { width: 100%; border-collapse: collapse; font-size: 4.6mm; }
+.rp-legend-table th, .rp-legend-table td, .rp-index th, .rp-index td { border-bottom: 0.3mm solid #6e849b; padding: 1.8mm 1.5mm; text-align: left; }
+.rp-legend-table th, .rp-index th { font-weight: 700; border-bottom-width: 0.5mm; }
+.rp-legend-table .r, .rp-index .r { text-align: right; }
+.rp-legend-table td i { display: inline-block; width: 8mm; height: 5mm; border: 0.2mm solid #333; vertical-align: middle; }
+.rp-legend-table tfoot td { font-weight: 700; border-top: 0.5mm solid #6e849b; border-bottom: 0; }
+.rp-index { font-size: 4mm; }
+.rp-index td, .rp-index th { padding: 1.2mm 1.5mm; }

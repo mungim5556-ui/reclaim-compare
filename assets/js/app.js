@@ -12,7 +12,7 @@ import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
 import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=minute-overview-20261209";
-import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
+import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=plan-sheets-20261210";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
@@ -2925,9 +2925,9 @@ function exportTab(d) {
       <p>숫자형 Revit ID가 담긴 부재 ${num(count)}개 / ${num(d.classified.length)}개. ${count === 0 ? "원본 Revit 모델의 부재 ID를 포함한 IFC를 사용해야 부재 속성을 기록할 수 있습니다." : "실제 기록 가부는 Revit에서 원본 부재와 대조합니다."}</p>
       <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
         <li><strong>Revit용 결과 다운로드</strong>로 부재별 결과, 순비용 요약, 공법별 비용 구성 그래프가 담긴 파일을 받습니다.</li>
-        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=revit-floor-sheets-20261207" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=revit-floor-sheets-20261207" download="write_results.py">가져오기 스크립트 다운로드</a></li>
+        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=plan-sheets-20261210" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=plan-sheets-20261210" download="write_results.py">가져오기 스크립트 다운로드</a></li>
         <li>Revit에서 원본 모델을 열고 pyRevit으로 가져오기 스크립트를 실행한 뒤 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 적용 공법(<span class="mono">RC_PlanMethod</span>), 성상, 중량, 처리비와 매각수익이 기록됩니다.</li>
-        <li>기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
+        <li>상세 보고서 인쇄(A1)에도 Revit과 같은 <b>RC-01~03</b>, <b>RC-04</b>(공법 3D·범례), <b>RC-05~</b>(층별 공법 평면도)가 모두 들어갑니다. 기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
         <li>.rvt로 저장합니다.</li>
       </ol></section>
       ${methodMapSection(d)}
@@ -3264,13 +3264,14 @@ async function printReport(d) {
   }));
   const elements = state.source === "ifc" ? named(exportElementRows(d), true) : [];
   const crushElements = state.source === "ifc" ? named(exportElementRows(d, "crush")) : [];
-  const [chartPng, modelPng] = await Promise.all([
+  const [chartPng, modelPng, planMethods] = await Promise.all([
     revitCostChart(d).catch(() => null),
     modelSnapshot(d).catch(() => null),
+    planMethodSheets(d).catch(() => null),
   ]);
   const report = $("#print-report") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "print-report" }));
   report.innerHTML = reportHtml({
-    summary: summary(d), elements, crushElements, unattributed: state.source === "ifc" ? unattributedCosts(d) : null, chartPng, modelPng,
+    summary: summary(d), elements, crushElements, unattributed: state.source === "ifc" ? unattributedCosts(d) : null, chartPng, modelPng, planMethods,
     costs: Object.fromEntries(["selective", "crush"].map((key) => {
       const { disposal, revenue } = exportResult(d, key);
       return [key, { disposal, revenue }];
@@ -3285,6 +3286,49 @@ async function printReport(d) {
   const done = () => { document.body.classList.remove("rp-printing"); report.innerHTML = ""; };
   window.addEventListener("afterprint", done, { once: true });
   window.print();
+}
+
+// RC-04(공법 색 3D·범례)와 RC-05~(층별 공법 평면도) 자료. Revit용 결과와 같은 조합(mapPlanOf) 기준.
+async function planMethodSheets(d) {
+  if (state.source !== "ifc" || !state.model?.meshes?.length) return null;
+  const plan = mapPlanOf(d);
+  const methods = methodById(d.classified, plan);
+  if (!methods.size) return null;
+  const legend = rows => MAP_KEYS.filter(({ key }) => rows.has(key)).map(({ key, label, color }) => ({ key, label, color, ...rows.get(key) }));
+  const tally = list => {
+    const rows = new Map();
+    for (const el of list) {
+      const key = methods.get(el.expressID);
+      if (!key) continue;
+      const row = rows.get(key) ?? { count: 0, tons: 0 };
+      row.count++; row.tons += Number.isFinite(el.tons) ? el.tons : 0;
+      rows.set(key, row);
+    }
+    return rows;
+  };
+  const bounds = planBounds(state.model.meshes, new Set(methods.keys()));
+  const floors = mapLevels(d.classified, state.model.storeys).map(level => ({
+    name: level.label,
+    svg: floorPlanSvg({ meshes: state.model.meshes, classified: d.classified, floorKey: level.key, methods, bounds,
+      title: el => `${CATEGORY_LABEL[el.category] ?? el.category} ${el.name ?? ""}`.trim() })?.svg ?? "",
+    methods: legend(tally(d.classified.filter(el => String(el.storeyIndex) === level.key))),
+  })).filter(floor => floor.methods.length);
+  const color = id => {
+    const key = methods.get(id);
+    if (!key) return null;
+    if (key === "together") return [MAP_COLOR.together, 0.28];
+    if (key === "opening") return [MAP_COLOR.opening, 0.7];
+    return MAP_COLOR[key];
+  };
+  const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
+  document.body.append(box);
+  let modelPng = null;
+  try {
+    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+    const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
+    try { modelPng = view.snapshot(); } finally { view.dispose(); }
+  } finally { box.remove(); }
+  return { scenario: reportManual(d) ? "내 선택" : "추천 조합", methods: legend(tally(d.classified)), modelPng, floors: floorSheets(floors) };
 }
 
 // 보고서용 3D 그림: 분별 대상은 초록, 압쇄 대상은 회색으로 화면 밖에서 한 번 그린다.
