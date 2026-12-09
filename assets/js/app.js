@@ -259,6 +259,7 @@ function drawingPanel() {
       ${claude ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-read" data-v="claude">Claude로 판독</button>` : ""}
       <button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button></div>` : job.thumbs.length ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button>` : "";
     return `<div class="drawing-panel">${head}<p class="audit-warn">${esc(job.error)}</p>
+      ${job.location ? `<p class="caption muted">Cloudflare가 요청을 Gemini 미지원 지역(홍콩 등) 서버로 보낸 경우입니다. Worker 설정에서 실행 지역을 미국으로 고정하면 해결됩니다(worker/README.md).</p>` : ""}
       ${job.busy ? `<p class="caption muted">Gemini 서버가 붐벼서 생긴 일시적인 오류입니다. 잠시 뒤 다시 시도하거나${claude ? " Claude로 판독하세요(Claude 크레딧 사용)" : " 페이지 수를 줄여 보세요"}.</p>` : ""}
       ${retry}</div>`;
   }
@@ -351,7 +352,7 @@ async function readDrawingJob(provider = "gemini") {
     job.status = "done";
   } catch (e) {
     if (drawingJob !== job) return;
-    job.status = "error"; job.error = `판독하지 못했습니다: ${e.message}`; job.busy = Boolean(e.busy);
+    job.status = "error"; job.error = `판독하지 못했습니다: ${e.message}`; job.busy = Boolean(e.busy); job.location = Boolean(e.location);
   }
   drawingPaint();
 }

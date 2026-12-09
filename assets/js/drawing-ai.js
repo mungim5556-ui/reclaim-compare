@@ -182,9 +182,11 @@ export async function readDrawings({ endpoint, images, fileName, provider = "gem
     data = await res.json().catch(() => ({}));
     if (res.ok) break;
     const message = data?.error?.message || `AI 서버 오류 (${res.status})`;
-    const busy = [429, 503, 529].includes(res.status) || BUSY.test(message);
+    // 위치 오류는 Cloudflare가 요청을 홍콩 등 미지원 지역 서버로 보낼 때 생긴다. 다음 요청은 다른 서버로 갈 수 있어 다시 보낸다.
+    const location = /location is not supported/i.test(message);
+    const busy = [429, 503, 529].includes(res.status) || BUSY.test(message) || location;
     if (!busy || attempt >= retryDelays.length) {
-      const error = new Error(message); error.busy = busy; throw error;
+      const error = new Error(message); error.busy = busy && !location; error.location = location; throw error;
     }
     onRetry(attempt + 1, retryDelays[attempt]);
     await sleep(retryDelays[attempt]);

@@ -27,3 +27,14 @@ GitHub Pages 사이트  →  Cloudflare Worker (키 보관)  →  Gemini API 또
 - 모델은 서버에서 고정하고, 답 길이(32,768토큰)와 요청 크기(20MB, 도면 이미지 포함)에 상한이 있습니다.
 - 무료 등급 키를 쓰면 한도를 넘어도 요금이 나가지 않고 요청만 거절됩니다.
 - 키가 노출되면 Google AI Studio에서 그 키를 삭제하고 새 키를 Worker Secret에 다시 넣으세요.
+
+## "User location is not supported" 오류가 날 때
+
+한국 요청이 Cloudflare 홍콩 데이터센터로 가면 Gemini·Claude API가 위치를 이유로 거절합니다. Worker 실행 지역을 미국으로 고정하면 해결됩니다. `wrangler.toml`의 `[placement] region = "gcp:us-central1"`이 그 설정이고, 대시보드 편집기로는 지정할 수 없어 GitHub Actions(`.github/workflows/deploy-worker.yml`)로 배포합니다.
+
+1. Cloudflare → 오른쪽 위 프로필 → **My Profile → API Tokens → Create Token → "Edit Cloudflare Workers" 템플릿** → Create → 토큰 복사
+2. GitHub 저장소 → **Settings → Secrets and variables → Actions → New repository secret**
+   - `CLOUDFLARE_API_TOKEN` = 1번 토큰
+   - `CLOUDFLARE_ACCOUNT_ID` = Cloudflare Workers & Pages 화면 오른쪽의 Account ID
+3. GitHub 저장소 → **Actions → Deploy AI Worker → Run workflow**
+4. 이후 `worker/` 폴더가 바뀌면 자동으로 배포됩니다. 대시보드의 Secret(API 키)은 그대로 유지됩니다.
