@@ -20,6 +20,7 @@ import { environmentalPlan, environmentalPlanDeltas, ENVIRONMENTAL_PLAN_DEFAULT_
 import { environmentalValue } from "./environmental-value.js?v=constrained-recovery-20261207";
 import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
+import { residueSavedRange } from "./residue-range.js?v=residue-ademe-20261209";
 import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input-20261207";
 import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-20261207";
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
@@ -31,7 +32,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
-  json("rates.json?v=environmental-value-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=residue-ademe-20261209"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
   json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
@@ -1579,6 +1580,15 @@ function optimizeTab(d) {
 }
 
 const tco2 = (v, d = 1) => `${v < 0 ? "−" : ""}${num(Math.abs(v), d)}`;
+// 혼합잔재 처리 계수 범위(단가 표 최소~최대)를 적용한 감축량 범위 문구
+// 혼합잔재 톤수가 같아 범위가 한 값이면 표시하지 않는다.
+const residueRangeText = (crush, result, p, d = 1) => {
+  const range = residueSavedRange(crush, result, p, rates.params.co2_mixed_residue);
+  if (!range || range.hi - range.lo < 0.5 * 10 ** -d) return "";
+  if (range.lo >= 0) return `감축 ${num(range.lo, d)}~${num(range.hi, d)} tCO₂`;
+  if (range.hi <= 0) return `증가 ${num(-range.hi, d)}~${num(-range.lo, d)} tCO₂`;
+  return `${tco2(range.lo, d)}~${tco2(range.hi, d)} tCO₂ (음수 = 증가)`;
+};
 function scenarioPicker(id, label, useManual = false) {
   return `<div class="seg scenario-picker" role="group" aria-label="${label}">
     <input type="radio" id="${id}-manual" name="${id}" value="manual" ${useManual ? "checked" : ""}><label for="${id}-manual">내 선택</label>
@@ -1602,7 +1612,7 @@ const IMPACT_PHOTOS = [
 ];
 
 // 환경 효과를 건물 규모·비용 기준으로 환산: 연면적당 감축량, 감축 1t당 비용, 폐콘크리트 회수, 혼합 폐기물 감소.
-function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUptake) {
+function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUptake, p) {
   const kets = CARBON_REFS[0].value;
   const rows = scenarios.map(({ key, result }) => {
     const saved = crush.carbon.net - result.carbon.net;
@@ -1612,6 +1622,8 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
     const recoveredShare = concreteTons > 0 ? Math.abs(recovered) / concreteTons * 100 : null;
     const perArea = area > 0 ? Math.abs(saved) * 1000 / area : null;
     const treeNote = annualTreeUptake > 0 && Math.abs(saved) > 0 ? ` · 소나무 ${num(Math.abs(saved) / annualTreeUptake)}그루의 1년 흡수량` : "";
+    const rangeText = residueRangeText(crush, result, p);
+    const rangeNote = rangeText ? ` · 혼합잔재 계수 범위 적용 시 ${rangeText}` : "";
     const abates = saved >= 1;
     const perTon = abates ? cost / saved : null;
     const costCaption = saved <= 1e-6 ? "일괄 압쇄보다 탄소가 줄지 않는 조합입니다."
@@ -1624,7 +1636,7 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
         total: perArea == null ? "" : `총 ${saved < 0 ? "증가" : "감축"} ${num(Math.abs(saved), 1)} tCO₂`,
         value: perArea == null ? num(Math.abs(saved), 1) : num(perArea, 1),
         unit: perArea == null ? "tCO₂" : "kgCO₂/㎡",
-        caption: perArea == null ? "일괄 압쇄 대비 예상 순배출 변화" : `연면적 ${num(area)}㎡ 기준${treeNote}`,
+        caption: perArea == null ? `일괄 압쇄 대비 예상 순배출 변화${rangeNote}` : `연면적 ${num(area)}㎡ 기준${treeNote}${rangeNote}`,
       },
       {
         label: "탄소 감축 1t당 비용",
@@ -1747,7 +1759,7 @@ function treeFeatures(data) {
 function ensureTreeModels() {
   if (treeData.status !== "idle") return;
   treeData.status = "loading";
-  json("insight-dataset.json?v=environmental-value-20261207").then(data => {
+  json("insight-dataset.json?v=residue-ademe-20261209").then(data => {
     const rows = data.rows.map(row => ({ ...row, ...Object.fromEntries(TREE_TARGETS.map(t => [t.key, t.of(row)])) }));
     const features = treeFeatures(data);
     const models = TREE_TARGETS.map(target => ({ target, tree: trainTree(rows, features, target.key, TREE_OPTS),
@@ -2188,6 +2200,7 @@ function impactTab(d) {
       <span class="impact-scenario-label">${esc(label)}</span>
       <strong class="impact-scenario-value${saved <= -0.005 ? " is-increase" : ""}">${Math.abs(saved) < 0.005 ? "순배출 변화 0.01t 미만" : `${num(Math.abs(saved), 2)} tCO₂ ${saved < 0 ? "증가" : "감축"}`}</strong>
       <span class="impact-scenario-recovery">고품질 회수율 ${pct(result.recovery.rate)}</span>
+      ${residueRangeText(crush, result, p, 2) ? `<span class="impact-scenario-range caption muted">혼합잔재 계수 범위 적용 시 ${residueRangeText(crush, result, p, 2)}</span>` : ""}
     </label>`;
   }).join("");
   const chartRows = scenarios.map(({ key, label, result }) => [
@@ -2229,7 +2242,7 @@ function impactTab(d) {
           <tr><td colspan="4"><b>해체·처리 단계 (C1–C4 중 산정 항목)</b></td></tr>
           ${row("장비 연료 (굴착기)", cc.ops, bc.ops, -1)}
           ${row("구조체 공법 차이", cc.method, bc.method, -1)}
-          ${row("혼합잔재 처리 (기본: 매립 장비 연료)", cc.residue, bc.residue, -1)}
+          ${row("혼합잔재 처리 (매립·소각 평균)", cc.residue, bc.residue, -1)}
           ${row("소계 (C)", cc.emitted, bc.emitted, -1)}
           <tr><td colspan="4"><b>재활용 효과 (모듈 D · 시스템 경계 밖 이득, 별도 표기)</b></td></tr>
           ${row("철 재활용으로 피한 배출", -cc.credit.steel, -bc.credit.steel, -1)}
@@ -2245,7 +2258,7 @@ function impactTab(d) {
     ${ifcBasisNotice(d)}
     <div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택">${tiles}</div>
     ${impactCarbonBalance(crush, scenarios)}
-    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year)}
+    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year, p)}
     <div class="impact-comparison grid-2">
       <section class="card workspace-panel"><h2>조합별 탄소 감축량</h2><p class="caption muted">일괄 압쇄 대비 · 음수는 탄소 배출이 늘어난 경우입니다.</p>${barGroup(chartRows)}</section>
       <section class="card workspace-panel"><h2>고품질 자재 회수율</h2>${scenarios.map(recoveryShare).join("")}</section>
@@ -2260,7 +2273,7 @@ function impactTab(d) {
       </section>
       <section class="card">${basis}</section>
     </div>
-    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t)입니다. C2 운반 배출과 매립 메탄은 제외합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
+    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t, ADEME 혼합 건설폐기물 폐기 단계 평균)입니다. C2 운반 배출은 제외합니다. 혼합잔재 계수는 잔재 속 플라스틱 비율과 소각 비율에 따라 크게 달라지므로 ${num(rates.params.co2_mixed_residue.min * 1000, 1)}(전량 매립·장비 연료만)~${num(rates.params.co2_mixed_residue.max * 1000, 0)} kgCO₂/t 범위를 적용한 감축량을 함께 표시합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
     </details></div>`;
 }
 

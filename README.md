@@ -80,7 +80,7 @@ node --test
 ### 탄소 계수와 산정 범위
 
 - 대표 0.7㎥ 무한궤도 굴착기 11.6 L/h와 경유 연소 2.6 kgCO₂/L를 적용합니다. [2026 건설기계 경비산출표 4쪽](https://www.cak.or.kr/download.do?uuid=b25d1f7d-c15d-4900-9806-f5f2d26239cf.pdf#page=4) · [IPCC 2006 지침 표 3.3.1](https://www.ipcc-nggip.iges.or.jp/public/2006gl/pdf/2_Volume2/V2_3_Ch3_Mobile_Combustion.pdf#page=36)
-- 혼합잔재 기본값 0.0004 tCO₂/t는 매립 장비 연료에 해당합니다. 일반폐기물 소각 0.123은 처리 방식이 달라 별도 비교값으로 표시합니다. 운반 배출과 매립 메탄은 계산 범위에서 빠집니다. [최두성 외 연구 표 5·6·9](https://doi.org/10.12813/kieae.2013.13.5.103)
+- 혼합잔재 기본값 0.023 tCO₂e/t는 ADEME Base Carbone의 재활용하지 않은 비유해 혼합 건설·철거 폐기물 폐기 단계 계수(23 kgCO₂e/t)입니다. 실제 값은 잔재 속 플라스틱 비율과 소각 비율에 크게 좌우되므로 환경 효과 탭은 범위 0.0004~0.157 tCO₂e/t를 적용한 감축량 범위를 함께 표시합니다(`assets/js/residue-range.js`). 최소 0.0004는 전량 매립·장비 연료만 계상한 값으로 매립 메탄이 빠져 있고, 최대 0.157은 뉴질랜드 환경부(2024) 건설·철거 폐기물 계수입니다. 국내 혼합 건설폐기물은 매립 45.8%·소각 41.5%로 처리된다는 연구가 있습니다. 운반 배출은 계산 범위에서 빠집니다. [최두성 외 연구 표 5·6·9](https://doi.org/10.12813/kieae.2013.13.5.103) · [김다연 외 2022](https://doi.org/10.7844/kirr.2022.31.1.56) · [ADEME 계수(Climatiq)](https://www.climatiq.io/data/emission-factor/8e65e210-40c4-40f0-8214-4dc71395d5f9)
 - 화면에서 해체·처리 배출과 모듈 D의 재활용 대체 효과를 따로 표시합니다. 철과 알루미늄은 국제 문헌 자료를 사용합니다. 구리와 순환골재는 비교 대상과 생산 공정에 따라 효과가 달라집니다. [EuRIC 금속 재활용 자료](https://euric.org/resource-hub/reports-studies/metal-recycling-factsheet) · [International Aluminium Institute](https://international-aluminium.org/landing/as-well-as-aluminium-recycling-saving-95-of-the-energy-needed-for-primary-aluminium-production-the-recycling-process-saves-a-similar-percentage-in-greenhouse-gas-emissions/)
 
 ### AI 추천 (2026-12)

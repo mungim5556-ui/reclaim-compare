@@ -22,14 +22,14 @@ function close(actual, expected) {
 test("기본 탄소계수로 배출과 재활용 효과를 따로 합산한다", () => {
   assert.equal(parameters.co2_excavator_lph, 11.6);
   assert.equal(parameters.co2_diesel_kg_per_l, 2.6);
-  assert.equal(parameters.co2_mixed_residue, 0.0004);
+  assert.equal(parameters.co2_mixed_residue, 0.023);
 
   for (const mode of ["crush", "selective"]) {
     const result = costScenario(building, parameters, mode);
     const { carbon } = result;
     assert.ok(result.excavatorHours > 0 && result.mixed.tons > 0 && result.recovery.concrete > 0);
     close(carbon.ops, result.excavatorHours * 11.6 * 2.6 / 1000);
-    close(carbon.residue, result.mixed.tons * 0.0004);
+    close(carbon.residue, result.mixed.tons * 0.023);
     close(carbon.emitted, carbon.ops + carbon.method + carbon.residue);
     close(carbon.credit.concrete, result.recovery.concrete * 0.004);
     close(carbon.creditTotal, Object.values(carbon.credit).reduce((sum, value) => sum + value, 0));
@@ -40,7 +40,7 @@ test("기본 탄소계수로 배출과 재활용 효과를 따로 합산한다",
 test("혼합잔재 처리 계수 편집은 처리 단계 배출을 바꾼다", () => {
   const base = costScenario(building, parameters, "crush");
   const alternative = costScenario(building, { ...parameters, co2_mixed_residue: 0.123 }, "crush");
-  const difference = base.carbon.residueTons * (0.123 - 0.0004);
+  const difference = base.carbon.residueTons * (0.123 - parameters.co2_mixed_residue);
   assert.ok(difference > 0);
   close(alternative.carbon.emitted - base.carbon.emitted, difference);
   close(alternative.carbon.net - base.carbon.net, difference);
