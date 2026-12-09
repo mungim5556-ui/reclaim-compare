@@ -1,10 +1,12 @@
 // IFC 형상을 색으로 구분해 보여주는 3D 화면 (three.js). 부재를 누르면 onPick(expressID)를 부른다.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { demolitionEffects } from "./demolition-effects.js?v=breaker-playback-20261209";
 
 export function createViewer(container, model, colorOf, onPick, options = {}) {
   const w = options.width ?? (container.clientWidth || 800), h = options.height ?? 440;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.localClippingEnabled = options.demolition === true;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w, h);
   container.prepend(renderer.domElement);
@@ -34,9 +36,9 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     const mat = mesh.material;
     mat.color.set(color);
     mat.opacity = opacity;
+    if (mat.transparent !== (opacity < 1)) mat.needsUpdate = true;
     mat.transparent = opacity < 1;
     mat.depthWrite = opacity === 1;
-    mat.needsUpdate = true;
   };
   for (const m of model.meshes) {
     const c = colorOf(m.expressID); // 색, 또는 [색, 불투명도]
@@ -50,6 +52,35 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     mesh.userData.expressID = m.expressID;
     scene.add(mesh);
     meshes.push(mesh);
+  }
+  const motion = options.demolition ? demolitionEffects(scene, meshes, model.size) : null;
+  let focusId = null, previousView = null;
+
+  function focusGeometry(key, includes, padding) {
+    if (key === focusId) return;
+    if (key === null) {
+      focusId = null;
+      if (previousView) {
+        camera.position.copy(previousView.position);
+        controls.target.copy(previousView.target);
+        previousView = null;
+      }
+      return;
+    }
+    const bounds = new THREE.Box3();
+    for (const mesh of meshes) if (includes(mesh.userData.expressID)) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      bounds.union(mesh.geometry.boundingBox);
+    }
+    if (bounds.isEmpty()) return;
+    focusId = key;
+    previousView ??= { position: camera.position.clone(), target: controls.target.clone() };
+    const direction = previousView.position.clone().sub(previousView.target).normalize();
+    const range = bounds.getSize(new THREE.Vector3()).length() * 0.5 + Math.max(W, H, D) * padding;
+    const halfAngle = THREE.MathUtils.degToRad(camera.fov / 2);
+    const fit = Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * camera.aspect));
+    bounds.getCenter(controls.target);
+    camera.position.copy(controls.target).addScaledVector(direction, range / Math.sin(fit));
   }
 
   const ray = new THREE.Raycaster(), pt = new THREE.Vector2();
@@ -76,8 +107,12 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
   return {
     // 색을 다시 칠한다 (null이면 숨김). 장면을 새로 만들지 않는다.
     recolor(nextColorOf) {
+      motion?.clear();
       for (const mesh of meshes) paint(mesh, nextColorOf(mesh.userData.expressID));
     },
+    demolitionFrame(methodFor, progress) { motion?.frame(methodFor, progress); },
+    focusDemolition(id = null, method) { focusGeometry(id, target => target === id, method === "opening" ? 0.1 : 0.065); },
+    focusFloor(level, ids) { focusGeometry(`floor:${level}`, id => ids.has(id), 0.015); },
     // 보고서용 그림: 한 번 그린 직후 캔버스를 PNG로 읽는다.
     snapshot() {
       renderer.render(scene, camera);
@@ -85,6 +120,8 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     },
     dispose() {
       alive = false;
+      motion?.clear();
+      controls.dispose();
       for (const m of meshes) { m.geometry.dispose(); m.material.dispose(); }
       renderer.dispose();
       renderer.domElement.remove();
