@@ -162,23 +162,45 @@ export function parseJsonText(text) {
   }
 }
 
-// images = ["data:image/jpeg;base64,…", …]
-export async function readDrawings({ endpoint, images, fileName, fetchImpl = fetch, signal }) {
-  const parts = [{ text: DRAWING_PROMPT }];
-  images.forEach((url, i) => {
-    parts.push({ text: `페이지 ${i + 1}` });
-    parts.push({ inlineData: { mimeType: "image/jpeg", data: url.slice(url.indexOf(",") + 1) } });
-  });
-  const res = await fetchImpl(endpoint, {
-    method: "POST", headers: { "content-type": "application/json" }, signal,
-    body: JSON.stringify({ provider: "gemini", contents: [{ role: "user", parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 32768, responseMimeType: "application/json" } }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message || `AI 서버 오류 (${res.status})`);
-  const text = (data?.candidates?.[0]?.content?.parts ?? []).filter(p => p.text && !p.thought).map(p => p.text).join("");
-  if (!text) throw new Error(data?.candidates?.[0]?.finishReason === "MAX_TOKENS" ? "도면이 커서 답이 잘렸습니다. 페이지를 줄여 다시 시도하세요." : "AI가 빈 답을 보냈습니다.");
-  const usage = data.usageMetadata ? { input: data.usageMetadata.promptTokenCount ?? 0, output: (data.usageMetadata.candidatesTokenCount ?? 0) + (data.usageMetadata.thoughtsTokenCount ?? 0), total: data.usageMetadata.totalTokenCount ?? 0 } : null;
-  return { ...normalizePlan(parseJsonText(text), { fileName }), usage };
+const BUSY = /high demand|overloaded|unavailable|try again later|rate limit|resource.?exhausted/i;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// images = ["data:image/jpeg;base64,…", …]. provider = "gemini" | "claude".
+// 서버가 붐빌 때(503·429·529)는 잠시 기다렸다가 두 번까지 다시 보낸다.
+export async function readDrawings({ endpoint, images, fileName, provider = "gemini", fetchImpl = fetch, signal, onRetry = () => {}, retryDelays = [5000, 15000] }) {
+  const b64 = url => url.slice(url.indexOf(",") + 1);
+  const body = provider === "claude"
+    ? { provider, max_tokens: 32768, temperature: 0.1, messages: [{ role: "user", content: [
+        ...images.flatMap((url, i) => [{ type: "text", text: `페이지 ${i + 1}` }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64(url) } }]),
+        { type: "text", text: DRAWING_PROMPT },
+      ] }] }
+    : { provider, contents: [{ role: "user", parts: [{ text: DRAWING_PROMPT }, ...images.flatMap((url, i) => [{ text: `페이지 ${i + 1}` }, { inlineData: { mimeType: "image/jpeg", data: b64(url) } }])] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 32768, responseMimeType: "application/json" } };
+  let data;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetchImpl(endpoint, { method: "POST", headers: { "content-type": "application/json" }, signal, body: JSON.stringify(body) });
+    data = await res.json().catch(() => ({}));
+    if (res.ok) break;
+    const message = data?.error?.message || `AI 서버 오류 (${res.status})`;
+    const busy = [429, 503, 529].includes(res.status) || BUSY.test(message);
+    if (!busy || attempt >= retryDelays.length) {
+      const error = new Error(message); error.busy = busy; throw error;
+    }
+    onRetry(attempt + 1, retryDelays[attempt]);
+    await sleep(retryDelays[attempt]);
+  }
+  let text, usage = null, truncated;
+  if (provider === "claude") {
+    text = (data?.content ?? []).filter(b => b.type === "text").map(b => b.text).join("");
+    truncated = data?.stop_reason === "max_tokens";
+    if (data.usage) usage = { input: data.usage.input_tokens ?? 0, output: data.usage.output_tokens ?? 0, total: (data.usage.input_tokens ?? 0) + (data.usage.output_tokens ?? 0) };
+  } else {
+    text = (data?.candidates?.[0]?.content?.parts ?? []).filter(p => p.text && !p.thought).map(p => p.text).join("");
+    truncated = data?.candidates?.[0]?.finishReason === "MAX_TOKENS";
+    if (data.usageMetadata) usage = { input: data.usageMetadata.promptTokenCount ?? 0, output: (data.usageMetadata.candidatesTokenCount ?? 0) + (data.usageMetadata.thoughtsTokenCount ?? 0), total: data.usageMetadata.totalTokenCount ?? 0 };
+  }
+  if (!text) throw new Error(truncated ? "도면이 커서 답이 잘렸습니다. 페이지를 줄여 다시 시도하세요." : "AI가 빈 답을 보냈습니다.");
+  return { ...normalizePlan(parseJsonText(text), { fileName, provider: provider === "claude" ? "Claude" : "Gemini" }), usage, provider };
 }
 
 // 평면 미리보기 SVG (기둥 점, 보 가는 선, 벽 굵은 선, 슬래브 면).

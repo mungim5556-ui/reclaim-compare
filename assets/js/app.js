@@ -252,12 +252,20 @@ function drawingPanel() {
   const ready = aiEndpoint && providerInfo("gemini").ready;
   const head = `<div class="drawing-head"><b>${esc(job.fileName)}</b><span class="muted">${job.pageCount ? `${num(job.pageCount)}쪽` : ""}</span>
     <button type="button" class="btn-link" data-act="drawing-clear">닫기</button></div>`;
-  if (job.status === "error") return `<div class="drawing-panel">${head}<p class="audit-warn">${esc(job.error)}</p>
-    ${job.thumbs.length ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button>` : ""}</div>`;
+  if (job.status === "error") {
+    const claude = providerInfo("claude").ready, gemini = providerInfo("gemini").ready;
+    const retry = job.images?.length ? `<div class="row">
+      ${gemini ? `<button type="button" class="btn btn-primary btn-sm" data-act="drawing-read" data-v="gemini">Gemini로 다시 시도</button>` : ""}
+      ${claude ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-read" data-v="claude">Claude로 판독</button>` : ""}
+      <button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button></div>` : job.thumbs.length ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button>` : "";
+    return `<div class="drawing-panel">${head}<p class="audit-warn">${esc(job.error)}</p>
+      ${job.busy ? `<p class="caption muted">Gemini 서버가 붐벼서 생긴 일시적인 오류입니다. 잠시 뒤 다시 시도하거나${claude ? " Claude로 판독하세요(Claude 크레딧 사용)" : " 페이지 수를 줄여 보세요"}.</p>` : ""}
+      ${retry}</div>`;
+  }
   if (job.status === "opening") return `<div class="drawing-panel">${head}<p class="muted">PDF를 여는 중…</p></div>`;
   if (job.status === "reading") return `<div class="drawing-panel">${head}
     <div class="ai-step is-run"><div class="ai-step-head"><span class="ai-dot">AI</span><b>${esc(job.stage)}</b><span class="ai-spin" aria-label="진행 중"></span></div>
-    <p class="caption muted">선택한 ${num(job.selected.size)}쪽을 Gemini가 읽고 있습니다. 도면이 많으면 1~2분 걸릴 수 있습니다.</p></div></div>`;
+    <p class="caption muted">선택한 ${num(job.selected.size)}쪽을 ${job.provider === "claude" ? "Claude" : "Gemini"}가 읽고 있습니다. 도면이 많으면 1~2분 걸릴 수 있습니다.</p></div></div>`;
   if (job.status === "done") {
     const r = job.result, p = r.plan, b = p.building;
     const typical = p.levels[Math.floor((p.levels.length - 1) / 2)]?.layout ?? p.levels[0].layout;
@@ -275,7 +283,7 @@ function drawingPanel() {
             <div><span>판독 신뢰도</span><b>${r.confidence == null ? "미표시" : num(r.confidence * 100, 0) + "%"}</b></div>
           </div>
           <p class="caption">${Object.entries(r.kinds).map(([k, n]) => `${kindLabel[k] ?? k} ${num(n)}개`).join(" · ")} · 층 ${p.levels.map(lv => esc(lv.name)).join(", ")}</p>
-          ${r.usage ? `<p class="caption muted">사용 토큰: 입력 ${num(r.usage.input)} · 출력 ${num(r.usage.output)} (합계 ${num(r.usage.total)})</p>` : ""}
+          ${r.usage ? `<p class="caption muted">${r.provider === "claude" ? "Claude" : "Gemini"} 사용 토큰: 입력 ${num(r.usage.input)} · 출력 ${num(r.usage.output)} (합계 ${num(r.usage.total)})</p>` : ""}
         </div>
       </div>
       ${r.warnings.length ? `<p class="audit-warn">자동으로 고친 점: ${r.warnings.map(esc).join(" / ")}</p>` : ""}
@@ -316,27 +324,34 @@ async function startDrawing(file) {
     job.status = "error"; job.error = `PDF를 열지 못했습니다: ${e.message}`; drawingPaint();
   }
 }
-async function readDrawingJob() {
+async function readDrawingJob(provider = "gemini") {
   const job = drawingJob;
   if (!job?.doc) return;
+  job.provider = provider;
   const typed = ($("#drawing-pages")?.value ?? "").split(",").flatMap(part => {
     const [a, b] = part.split("-").map(v => parseInt(v, 10));
     return Number.isFinite(a) ? Array.from({ length: Math.max(1, (Number.isFinite(b) ? b : a) - a + 1) }, (_, i) => a + i) : [];
   }).filter(n => n >= 1 && n <= job.pageCount);
   for (const n of typed) if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
   const pages = [...job.selected].sort((a, b) => a - b).slice(0, MAX_DRAWING_PAGES);
-  job.status = "reading"; job.stage = "페이지를 고해상도 이미지로 바꾸는 중"; drawingPaint();
+  const pageKey = pages.join(",");
+  job.status = "reading"; job.stage = "페이지를 고해상도 이미지로 바꾸는 중"; job.busy = false; drawingPaint();
+  const label = provider === "claude" ? "Claude" : "Gemini";
   try {
-    const images = [];
-    for (const n of pages) images.push(await renderPage(job.doc, n, 2000, 0.85));
+    if (job.imageKey !== pageKey) {
+      job.images = [];
+      for (const n of pages) job.images.push(await renderPage(job.doc, n, 2000, 0.85));
+      job.imageKey = pageKey;
+    }
     if (drawingJob !== job) return;
-    job.stage = "Gemini가 도면을 읽는 중"; drawingPaint();
-    job.result = await readDrawings({ endpoint: aiEndpoint, images, fileName: job.fileName });
+    job.stage = `${label}가 도면을 읽는 중`; drawingPaint();
+    job.result = await readDrawings({ endpoint: aiEndpoint, images: job.images, fileName: job.fileName, provider,
+      onRetry: (n, ms) => { if (drawingJob === job) { job.stage = `${label} 서버가 붐벼 ${Math.round(ms / 1000)}초 뒤 다시 보내는 중 (${n}번째)`; drawingPaint(); } } });
     if (drawingJob !== job) return;
     job.status = "done";
   } catch (e) {
     if (drawingJob !== job) return;
-    job.status = "error"; job.error = `판독하지 못했습니다: ${e.message}`;
+    job.status = "error"; job.error = `판독하지 못했습니다: ${e.message}`; job.busy = Boolean(e.busy);
   }
   drawingPaint();
 }
@@ -3310,7 +3325,7 @@ document.addEventListener("click", async (e) => {
     if (job.selected.has(n)) job.selected.delete(n); else if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
     return drawingPaint();
   }
-  if (act === "drawing-read") return readDrawingJob();
+  if (act === "drawing-read") return readDrawingJob(t.dataset.v === "claude" ? "claude" : "gemini");
   if (act === "drawing-back") { if (drawingJob) { drawingJob.status = drawingJob.doc ? "pick" : "error"; drawingPaint(); } return; }
   if (act === "drawing-clear") { drawingJob?.doc?.destroy?.(); drawingJob = null; return drawingPaint(); }
   if (act === "drawing-json") {

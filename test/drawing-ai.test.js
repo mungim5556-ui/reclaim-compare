@@ -47,3 +47,26 @@ test("도면 판독: Gemini 요청에 이미지와 JSON 응답 형식을 보낸�
   assert.equal(r.usage.total, 4500);
   assert.equal(r.plan.source.document, "a.pdf");
 });
+
+test("도면 판독: 서버가 붐비면 기다렸다 다시 보내고, Claude 형식도 지원한다", async () => {
+  let calls = 0;
+  const retries = [];
+  const fetchImpl = async () => {
+    calls++;
+    if (calls === 1) return { ok: false, status: 503, json: async () => ({ error: { message: "This model is currently experiencing high demand." } }) };
+    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(example) }] } }] }) };
+  };
+  const r = await readDrawings({ endpoint: "x", images: ["data:image/jpeg;base64,AAAA"], fetchImpl, retryDelays: [1, 1], onRetry: n => retries.push(n) });
+  assert.equal(calls, 2); assert.deepEqual(retries, [1]); assert.ok(r.plan.levels.length);
+  const always = async () => ({ ok: false, status: 503, json: async () => ({ error: { message: "high demand" } }) });
+  await assert.rejects(readDrawings({ endpoint: "x", images: [], fetchImpl: always, retryDelays: [1] }), e => e.busy === true);
+
+  let body;
+  const claude = async (url, init) => { body = JSON.parse(init.body); return { ok: true, json: async () => ({
+    content: [{ type: "text", text: "```json\n" + JSON.stringify(example) + "\n```" }], usage: { input_tokens: 4000, output_tokens: 2000 } }) }; };
+  const c = await readDrawings({ endpoint: "x", images: ["data:image/jpeg;base64,BBBB"], provider: "claude", fetchImpl: claude });
+  assert.equal(body.provider, "claude");
+  assert.equal(body.messages[0].content.find(b => b.type === "image").source.data, "BBBB");
+  assert.equal(c.usage.total, 6000);
+  assert.match(c.plan.source.note, /Claude/);
+});
