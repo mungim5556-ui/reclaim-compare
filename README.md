@@ -83,6 +83,18 @@ node --test
 - 혼합잔재 기본값 0.0004 tCO₂/t는 매립 장비 연료에 해당합니다. 일반폐기물 소각 0.123은 처리 방식이 달라 별도 비교값으로 표시합니다. 운반 배출과 매립 메탄은 계산 범위에서 빠집니다. [최두성 외 연구 표 5·6·9](https://doi.org/10.12813/kieae.2013.13.5.103)
 - 화면에서 해체·처리 배출과 모듈 D의 재활용 대체 효과를 따로 표시합니다. 철과 알루미늄은 국제 문헌 자료를 사용합니다. 구리와 순환골재는 비교 대상과 생산 공정에 따라 효과가 달라집니다. [EuRIC 금속 재활용 자료](https://euric.org/resource-hub/reports-studies/metal-recycling-factsheet) · [International Aluminium Institute](https://international-aluminium.org/landing/as-well-as-aluminium-recycling-saving-95-of-the-energy-needed-for-primary-aluminium-production-the-recycling-process-saves-a-similar-percentage-in-greenhouse-gas-emissions/)
 
+### AI 추천 (2026-12)
+
+`AI 추천` 탭은 다섯 단계로 진행한다 (`assets/js/ai-agent.js`).
+
+1. IFC에서 읽은 건물 정보 정리
+2. 해체계획서 사례 DB(`plan-validation.json`)에서 연면적·층수·구조·높이·대지 여건의 가중 거리로 비슷한 사례 3건 찾기 (k-최근접 이웃)
+3. 부재별 공법 조합 계산 (`planOptions`)
+4. 주의사항 체크리스트: 해체 허가·신고 구분, 석면, 환경 신고, 장비·높이, 대지 여건, 발파·전도·절단 조건, 폐기물 발생량 여유(천마산 실적 +44%), 가정 단가, 사이트 계산 점검 항목
+5. Gemini 에이전트가 도구(`get_building_summary`, `find_similar_cases`, `evaluate_methods`, `get_checklist`)를 불러 조건을 바꿔 재계산해 보고 최종 추천안을 쓴다
+
+AI는 현재 조건에서 계산된 후보(순비용 최소·재활용 최대·환경·회수 절충·탄소 최소·비용 상위 5개) 중 하나를 `choose_plan` 도구로 고르고, 그 조합이 `결과 비교`의 "AI 추천" 카드(내가 고른 공법 · AI 추천 · 순비용 최소 · 재활용 최대)에 들어간다. 서버가 없으면 환경·회수 절충 규칙으로 고른 후보를 "규칙 기반"으로 표시한다. 숫자는 모두 사이트 계산과 사례 DB에서 나오고 LLM은 선택과 설명만 맡는다. API 키는 Cloudflare Worker(`worker/`)에만 두며, 서버가 없거나 응답에 실패하면 같은 형식의 규칙 기반 요약을 보여준다. 설정 방법은 `worker/README.md`.
+
 ### IFC의 해체 범위와 공정표
 
 모델 탭의 현장 조건에서 지상부·지하부·전체·부분해체를 선택합니다. 부분해체에는 대상 부재 IFC를 사용합니다. 지상·지하를 나눠 집계할 때 경계 슬래브·지붕 후보는 기본적으로 지하부에 귀속합니다. 계획서나 모델 탭에서 귀속 범위를 지정할 수 있고, 지하부의 기초 포함 여부도 조정할 수 있습니다. 전체 프로젝트의 비용은 공통 가설비와 간접비를 고려해 전체 범위에서 비교합니다.

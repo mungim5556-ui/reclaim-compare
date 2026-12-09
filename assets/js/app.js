@@ -25,18 +25,20 @@ import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-202
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=pipeline-20261208";
+import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS } from "./ai-agent.js?v=ai-provider-20261209";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
-const [rates, paper, validationDoc, kalisCases] = await Promise.all([
+const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
   json("rates.json?v=environmental-value-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
+  json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
 const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
 
-const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["insight", "데이터 인사이트"], ["export", "내보내기"]];
+const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai", "AI 추천"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["insight", "데이터 인사이트"], ["export", "내보내기"]];
 const ANALYSIS_TABS = [["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"]];
 const STREAM_COLOR = { masonry: "#aa7259", concrete: "#9c9084", metal: "#4a6fa5", wood: "#b0783c", resin: "#c05a9a", glass: "#58b8d8", tile: "#9180a6", panel: "#ad9c5a", board: "#d9b23a", mixed: "#6f747d", copper: "#c8642a", aluminum: "#b8c4d0", excluded: "#d6d3ce" };
 const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
@@ -1223,10 +1225,11 @@ function methodsTab(d) {
   </section>`;
 }
 
-const RESULT_OPTIONS = { manual: "내가 고른 기법", environmental: "환경·회수 절충 (AI 추천)",
+const RESULT_OPTIONS = { manual: "내가 고른 공법", ai: "AI 추천",
   cost: OBJECTIVES.cost, recovery: OBJECTIVES.recovery };
 
 function resultOption(d, key) {
+  if (key === "ai") return aiPickOption(d);
   return key === "environmental" ? d.environmental?.option : d.recommendations[key];
 }
 
@@ -1344,20 +1347,26 @@ function environmentalBasis(d, assessment) {
 
 function resultCards(d, selection) {
   const reference = d.recommendations.cost.result;
-  const matchesRecovery = d.environmental.option === d.recommendations.recovery;
   const focus = key => `data-act="result-focus" data-v="${key}" aria-pressed="${key === selection}" aria-controls="selected-result"`;
   return `<section class="result-alternatives" aria-labelledby="alternative-heading">
     <h2 id="alternative-heading">우선순위별 대안</h2>
     <div class="result-cards" role="group" aria-label="우선순위별 네 가지 대안">
       ${comparisonScenarios(d).map(({ key, label, result }) => {
+        if (!result && key === "ai") return `<button type="button" class="result-card result-card-ai is-empty" data-tab="ai">
+          <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
+          <span class="result-card-plan">아직 받지 않았습니다</span>
+          <span class="caption muted">AI 추천 탭에서 유사 사례·체크리스트를 근거로 조합을 고릅니다.</span>
+          <span class="btn btn-primary btn-sm">AI 추천 받기</span>
+        </button>`;
         if (!result) return `<button type="button" class="result-card" ${focus(key)}>
           <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span><span class="result-card-plan">조건 충족안 없음</span>
         </button>`;
         const planName = key === "manual" ? (d.manualPlan.structureByElement ? "IFC 부재별 공법 배치"
           : d.manualPlan.structureBySegment ? "직접 지정한 층별 공법" : planLabel(d.manualPlan)) : resultOption(d, key).label;
         const abatement = key === "environmental" ? d.environmental.deltas.abatementCostPerTon : null;
-        return `<button type="button" class="result-card" ${focus(key)}>
-          <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
+        const aiBadge = key === "ai" ? `<span class="ai-badge ${aiRun.pick?.source === "ai" ? "is-ai" : ""}">${aiRun.pick?.source === "ai" ? esc(PROVIDERS[aiRun.pick.provider] ?? "AI") : "규칙 기반"}</span>` : "";
+        return `<button type="button" class="result-card${key === "ai" ? " result-card-ai" : ""}" ${focus(key)}>
+          <span class="result-card-title"><span>${esc(label)} ${aiBadge}</span><span aria-hidden="true">↗</span></span>
           <span class="result-card-plan">${esc(planName)}</span>
           <span class="result-card-price"><span class="result-card-caption">${d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용"}</span>
             <span class="result-card-cost">${mil(result.total, 2)} <small>백만원</small></span></span>
@@ -1372,7 +1381,6 @@ function resultCards(d, selection) {
         </button>`;
       }).join("")}
     </div>
-    ${matchesRecovery ? '<p class="caption muted">절충안과 재활용 최대안에서 같은 조합이 선정됐습니다.</p>' : ""}
   </section>`;
 }
 
@@ -1387,7 +1395,7 @@ function resultBasis(d, selection, verdict, description) {
   const review = [...new Set([...quoteNotes, ...d.review])];
   return `<section class="card workspace-panel result-basis" aria-labelledby="result-basis-title">
     <h2 id="result-basis-title">계산 조건과 근거</h2>
-    <label class="environmental-budget">절충안 추가 비용 상한 (%) <input class="input sm" id="environmental-budget" type="number" min="0" max="100" step="any" value="${d.environmental.maxExtraPct}"></label>
+    <label class="environmental-budget">환경·회수 절충 후보 추가 비용 상한 (%) <input class="input sm" id="environmental-budget" type="number" min="0" max="100" step="any" value="${d.environmental.maxExtraPct}"></label>
     <p class="caption muted">카드의 비용·공기·순탄소·회수율 차이는 순비용 최소안 대비입니다.</p>
     <p class="caption muted"><strong>층별 공법 탐색</strong> · ${esc(floorSearchNote(d.floorSearch))}</p>
     ${description ? `<p class="caption muted">${esc(description)}</p>` : ""}
@@ -1449,6 +1457,13 @@ function optimizeTab(d) {
   const { plans, q } = d, p = state.p;
   const selection = state.resultFocus ?? plans.objective;
   const heading = '<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div></div>';
+  if (selection === "ai" && !aiPickOption(d)) {
+    return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
+      <section class="hero" id="selected-result" aria-label="AI 추천 결과">
+        <div class="hero-main"><div class="hero-k">AI 추천</div><p><strong>${aiRun.pick ? "입력이 바뀌어 다시 받아야 합니다" : "아직 AI 추천을 받지 않았습니다"}</strong></p></div>
+        <p><button class="btn btn-primary" data-tab="ai">AI 추천 받기 ↗</button></p>
+      </section>${resultBasis(d, selection, null, "")}`;
+  }
   if (selection === "environmental" && !d.environmental.option) {
     return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
       <section class="hero" id="selected-result" aria-label="환경·회수 절충안 결과">
@@ -1510,7 +1525,7 @@ function optimizeTab(d) {
   const metric = (label, value, unit = "", note = "") => `<div><span>${label}</span><b>${value}${unit ? `<small>${unit}</small>` : ""}</b>${note ? `<small class="hero-stat-detail">${note}</small>` : ""}</div>`;
   const reference = d.recommendations.cost.result;
   const ecoDeltas = isEnvironmental ? d.environmental.deltas : null;
-  const verdict = isManual || isEnvironmental ? null : recommendationVerdict(d);
+  const verdict = isManual || isEnvironmental || selection === "ai" ? null : recommendationVerdict(d);
   const shareOf = q.structureShares;
   const shareNote = shareOf
     ? `구조 부재 비중은 IFC 물량 기준입니다: ${STRUCT_GROUPS.map(g => `${g.label} ${num((shareOf[g.key] ?? 0) * 100)}%`).join(" · ")}${q.structureOther > 0.005 ? ` · 기타 콘크리트(기초·계단 등, 압쇄) ${num(q.structureOther * 100)}%` : ""}.`
@@ -1522,6 +1537,7 @@ function optimizeTab(d) {
       <div class="hero-main">
         <div class="hero-k">${esc(RESULT_OPTIONS[selection])}</div>
         <div class="hero-v" aria-label="${costLabel} ${mil(detailResult.total, 2)} 백만원">${mil(detailResult.total, 2)} <small>백만원</small></div>
+        ${selection === "ai" && aiRun.pick?.reason ? `<p class="ai-pick-reason"><b>${esc(selectedOption.label)}</b> · ${esc(aiRun.pick.reason)} <button class="btn-link" data-tab="ai">AI 판단 근거 보기 ↗</button></p>` : ""}
       </div>
       <div class="hero-stats">
         ${metric(isEnvironmental ? "추가 순비용" : "순비용 차이", won(detailResult.total - reference.total), "", isEnvironmental ? "순비용 최소안 대비" : "")}
@@ -1957,6 +1973,197 @@ function impactCarbonBalance(crush, scenarios) {
   </section>`;
 }
 
+/* ---------------- AI 추천 ---------------- */
+// 단계 1~4는 사이트 계산(즉시·결정적), 단계 5는 LLM 에이전트(도구 호출). 서버가 없거나 실패하면 규칙 기반 요약.
+const rawCaseById = new Map(validationDoc.cases.map(c => [c.id, c]));
+const AI_ENDPOINT_KEY = "rc.aiEndpoint";
+let aiEndpoint = store.getItem(AI_ENDPOINT_KEY) ?? aiConfig.endpoint ?? "";
+let aiRun = { key: "", running: false, steps: [], final: null, ctx: null, pick: null };
+let aiServer = { checked: "", ok: null, model: "", providers: null };
+const AI_PROVIDER_KEY = "rc.aiProvider";
+let aiProvider = PROVIDERS[store.getItem(AI_PROVIDER_KEY)] ? store.getItem(AI_PROVIDER_KEY) : "gemini";
+// 이전 Worker(Gemini 전용)는 providers를 돌려주지 않는다.
+const providerInfo = key => aiServer.providers?.[key] ?? (key === "gemini" && aiServer.ok ? { ready: true, model: aiServer.model } : { ready: false, model: "" });
+let aiEndpointError = "";
+const aiSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// 결과 비교 카드에서 순위 기준(objective)을 바꿔도 AI 추천은 유지되도록 기준은 키에서 뺀다.
+const aiKeyOf = d => [state.site, state.blastAllowed, state.asbestosStatus, state.sortScope, state.environmentalBudgetPct, d.q.floors, Math.round(d.q.area_m2 ?? 0), d.plans.options.length, Math.round(d.plans.crush.total), JSON.stringify(state.p)].join("|");
+// AI가 고른 조합을 현재 계산 결과에서 찾는다(입력이 바뀌었으면 없음).
+function aiPickOption(d) {
+  const pick = aiRun.pick;
+  if (!pick || !d?.plans || aiRun.key !== aiKeyOf(d)) return null;
+  return d.plans.options.find(o => o.label === pick.label) ?? (d.plans.candidates ?? []).find(o => o.label === pick.label) ?? pick.option;
+}
+const LEVEL_LABEL = { must: "법·안전", caution: "공법·현장", data: "데이터·입력" };
+const STATUS_ICON = { ok: "✓", warn: "!", todo: "□" };
+
+function aiContext(d) {
+  const q = d.q, target = targetOf(q);
+  const cases = allCases().map(c => ({ ...rawCaseById.get(c.id), ...c }));
+  const similar = similarCases(target, cases, 3);
+  const items = checklist({ q, plans: d.plans, similar, review: d.review });
+  const ranked = [...(d.plans.candidates ?? d.plans.options)].sort((a, b) => a.total - b.total);
+  const candidates = candidateRows([
+    { tag: "순비용 최소", option: d.recommendations.cost },
+    { tag: "재활용 최대", option: d.recommendations.recovery },
+    { tag: "환경·회수 절충", option: d.environmental?.option },
+    { tag: "탄소 최소", option: d.recommendations.carbon },
+    ...ranked.slice(0, 5).map(option => ({ tag: "", option })),
+  ], d.plans.crush);
+  const rulePick = d.environmental?.option ?? d.recommendations.cost;
+  return { q, p: state.p, objective: state.objective, target, cases, similar, items, candidates, crush: d.plans.crush,
+    pick: rulePick ? { option: rulePick, crush: d.plans.crush } : null, summary: buildingSummary(q, d.review), digest: planDigest(d.plans, 5) };
+}
+
+function aiStepBody(step, ctx) {
+  if (step.id === "building") {
+    const s = ctx.summary;
+    const cell = (k, v) => `<div><span>${k}</span><b>${esc(v ?? "미상")}</b></div>`;
+    return `<div class="ai-facts">${cell("구조", s.structure)}${cell("층수", s.floors ? s.floors + "층" + (s.basement_floors ? ` (지하 ${s.basement_floors})` : "") : null)}${cell("연면적", s.area_m2 ? num(s.area_m2) + "㎡" : null)}${cell("높이", s.height_m ? s.height_m + "m" : null)}${cell("대지 여건", s.site)}${cell("석면", s.asbestos)}</div>`;
+  }
+  if (step.id === "cases") {
+    if (!ctx.similar.length) return `<p class="muted">비교할 수 있는 사례가 없습니다. 검증·보정 화면에서 사례를 추가하세요.</p>`;
+    return `<ol class="ai-cases">${ctx.similar.map(c => `<li>
+      <div class="ai-case-head"><b>${esc(c.name)}</b><span class="ai-sim"><i style="width:${Math.round(c.similarity * 100)}%"></i></span><span class="mono">${Math.round(c.similarity * 100)}%</span></div>
+      <p>${esc(c.approach)}${c.total_days ? ` · 계획 ${num(c.total_days)}작업일` : ""}${c.structure_days ? ` (구조체 ${num(c.structure_days)}일)` : ""}</p>
+      <p class="caption">${c.reasons.map(r => `<span class="ai-reason${r.close ? " is-close" : ""}">${esc(r.label)} ${esc(r.text)}</span>`).join("")}</p></li>`).join("")}</ol>
+      <p class="caption muted">사례 ${num(ctx.cases.length)}건 중 연면적·층수·구조·높이·대지 여건의 가중 거리로 찾았습니다. 사례가 적어 유사도는 참고용입니다.</p>`;
+  }
+  if (step.id === "methods") {
+    const g = ctx.digest;
+    return `<p>${num(g.combinations)}개 조합을 계산했습니다 (${esc(g.objective)} 기준).</p>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>조합</th><th class="r">압쇄 대비</th><th class="r">회수율</th><th class="r">공기</th></tr></thead><tbody>
+      ${g.top.slice(0, 3).map((o, i) => `<tr${i === 0 ? ' class="rank-best"' : ""}><td>${i + 1}</td><td>${esc(o.label)}</td><td class="r mono">${o.vs_crush_manwon >= 0 ? "+" : "−"}${num(Math.abs(o.vs_crush_manwon))}만</td><td class="r mono">${o.recovery_pct}%</td><td class="r mono">${o.days}일</td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+  if (step.id === "checklist") {
+    const shown = ctx.items.slice(0, step.count ?? ctx.items.length);
+    return `<ul class="ai-check">${shown.map(it => `<li class="is-${it.status}"><i aria-hidden="true">${STATUS_ICON[it.status]}</i><div><b>${esc(it.title)}</b> <span class="ai-level">${LEVEL_LABEL[it.level]}</span><p>${esc(it.detail)}</p><span class="caption muted">${esc(it.basis)}</span></div></li>`).join("")}</ul>`;
+  }
+  if (step.id === "agent") {
+    const calls = (step.calls ?? []).map(c => `<li class="${c.done ? "is-done" : ""}">${esc(TOOL_LABEL[c.name] ?? c.name)}${Object.keys(c.args).length ? ` <span class="muted">${esc(Object.entries(c.args).map(([k, v]) => `${k}=${v}`).join(", "))}</span>` : ""}${c.summary ? ` → ${esc(c.summary)}` : ""}</li>`).join("");
+    return calls ? `<ul class="ai-calls">${calls}</ul>` : `<p class="muted">${step.status === "run" ? "자료를 보내고 답을 기다리는 중…" : ""}</p>`;
+  }
+  return "";
+}
+
+function aiRunHtml() {
+  const { steps, final, ctx } = aiRun;
+  if (!steps.length) return "";
+  return `<ol class="ai-steps">${steps.map((step, i) => `<li class="ai-step is-${step.status}">
+      <div class="ai-step-head"><span class="ai-dot">${step.status === "done" ? "✓" : i + 1}</span><b>${esc(step.title)}</b>${step.status === "run" ? '<span class="ai-spin" aria-label="진행 중"></span>' : ""}</div>
+      ${step.status !== "wait" ? `<div class="ai-step-body">${aiStepBody(step, ctx)}</div>` : ""}</li>`).join("")}</ol>
+    ${final ? `<section class="card ai-final"><div class="ai-final-head"><h2>최종 AI 추천안</h2><span class="ai-badge ${final.source === "ai" ? "is-ai" : ""}">${final.source === "ai" ? `${esc(PROVIDERS[final.provider] ?? "AI")}${final.model ? " · " + esc(final.model) : ""}` : "규칙 기반 요약"}</span></div>
+      ${final.note ? `<p class="audit-warn">${esc(final.note)}</p>` : ""}
+      ${aiRun.pick ? `<div class="ai-pick"><span>결과 비교에 넣은 조합</span><b>${esc(aiRun.pick.label)}</b>${aiRun.pick.reason ? `<p>${esc(aiRun.pick.reason)}</p>` : ""}<button type="button" class="btn btn-primary btn-sm" data-tab="compare" data-result-focus="ai">결과 비교에서 보기 ↗</button></div>` : ""}
+      <div class="ai-md">${final.html}</div>
+      <p class="caption muted">숫자는 사이트 계산과 사례 DB에서 나온 값이고, AI는 근거를 모아 설명만 합니다. 법령·허가 판단은 관할 허가권자 확인이 필요합니다.</p></section>` : ""}`;
+}
+function aiPaint() { const box = $("#ai-run"); if (box) box.innerHTML = aiRunHtml(); }
+
+async function startAi(d) {
+  const key = aiKeyOf(d);
+  const ctx = aiContext(d);
+  aiRun = { key, running: true, steps: [], final: null, ctx, pick: null };
+  const rulePick = reason => ctx.pick && { label: ctx.pick.option.label, option: ctx.pick.option, source: "rule", reason };
+  const RULE_REASON = `환경·회수 절충 규칙(순비용 최소안 대비 추가 비용 ${num(state.environmentalBudgetPct)}% 안에서 탄소를 줄이고 회수율을 지키는 조합)으로 고른 후보입니다.`;
+  const alive = () => aiRun.key === key && aiRun.ctx === ctx;
+  const add = (id, title) => { const step = { id, title, status: "run" }; aiRun.steps.push(step); aiPaint(); return step; };
+  const done = step => { step.status = "done"; aiPaint(); };
+  render();
+  try {
+    for (const [id, title] of [["building", "IFC에서 건물 정보 읽기"], ["cases", "해체계획서 사례 DB에서 비슷한 현장 찾기"], ["methods", "부재별 공법 조합 계산"]]) {
+      const step = add(id, title);
+      await aiSleep(500); if (!alive()) return;
+      done(step);
+    }
+    const check = add("checklist", "주의사항 점검");
+    for (let i = 1; i <= ctx.items.length; i++) { check.count = i; aiPaint(); await aiSleep(140); if (!alive()) return; }
+    done(check);
+    const fallback = () => mdToHtml(fallbackReport(ctx));
+    if (!aiEndpoint) {
+      aiRun.pick = rulePick(RULE_REASON);
+      aiRun.final = { html: fallback(), source: "rule", note: "AI 서버가 연결되지 않아 규칙 기반 요약을 보여줍니다. 아래 'AI 서버 설정'에서 Worker 주소를 넣으면 Gemini나 Claude가 판단합니다." };
+    } else {
+      const agent = add("agent", "AI가 근거를 모아 종합 판단");
+      agent.calls = [];
+      try {
+        const provider = aiProvider, model = providerInfo(provider).model;
+        const { text, choice } = await runAgent({ endpoint: aiEndpoint, ctx, provider, onEvent: ev => {
+          if (!alive()) return;
+          if (ev.type === "tool") agent.calls.push({ name: ev.name, args: ev.args, done: false });
+          if (ev.type === "tool-done") {
+            const call = [...agent.calls].reverse().find(c => c.name === ev.name && !c.done);
+            if (call) { call.done = true; call.summary = ev.result?.best?.label ?? (Array.isArray(ev.result) ? `${ev.result.length}건` : ""); }
+          }
+          aiPaint();
+        } });
+        if (!alive()) return;
+        done(agent);
+        const row = choice && ctx.candidates.find(c => c.id === choice.id);
+        aiRun.pick = row ? { label: row.label, option: row.option, source: "ai", provider, reason: choice.reason } : rulePick(RULE_REASON);
+        aiRun.final = { html: mdToHtml(text), source: "ai", provider, model, note: row ? "" : "AI가 후보를 지정하지 않아 결과 비교에는 규칙 기반 후보를 넣었습니다." };
+      } catch (error) {
+        if (!alive()) return;
+        agent.status = "done";
+        aiRun.pick = rulePick(RULE_REASON);
+        aiRun.final = { html: fallback(), source: "rule", note: `AI 서버 응답 실패(${error.message}) — 규칙 기반 요약으로 대신합니다.` };
+      }
+    }
+  } finally {
+    if (alive()) { aiRun.running = false; if (state.tab === "ai") render(); }
+  }
+}
+
+async function checkAiServer() {
+  if (!aiEndpoint) { aiServer = { checked: "", ok: null, model: "", providers: null }; return; }
+  if (aiServer.checked === aiEndpoint) return;
+  aiServer = { checked: aiEndpoint, ok: null, model: "", providers: null };
+  try {
+    const res = await fetch(aiEndpoint, { method: "GET" });
+    const data = await res.json();
+    aiServer = { checked: aiEndpoint, ok: res.ok && data.ok === true, model: data.model ?? "", providers: data.providers ?? null };
+    if (aiServer.ok && !providerInfo(aiProvider).ready) {
+      const ready = Object.keys(PROVIDERS).find(key => providerInfo(key).ready);
+      if (ready) aiProvider = ready;
+    }
+  } catch { aiServer = { checked: aiEndpoint, ok: false, model: "", providers: null }; }
+  if (state.tab === "ai") render();
+}
+
+function aiTab(d) {
+  if (!d) return empty();
+  if (d.comparisonLimit) return planLimitNotice(d);
+  if (d.openSteelFrame) return openSteelNotice(d);
+  checkAiServer();
+  const stale = aiRun.steps.length && !aiRun.running && aiRun.key !== aiKeyOf(d);
+  const current = providerInfo(aiProvider);
+  const serverLabel = !aiEndpoint ? "AI 서버 미연결 (규칙 기반 요약)" : aiServer.ok === true
+    ? (current.ready ? `${PROVIDERS[aiProvider]} 연결됨${current.model ? " · " + current.model : ""}` : `${PROVIDERS[aiProvider]} 키가 Worker에 없음`)
+    : aiServer.ok === false ? "AI 서버에 연결할 수 없음" : "AI 서버 확인 중…";
+  const providerSeg = aiEndpoint && aiServer.ok ? `<div class="seg ai-provider" role="group" aria-label="AI 모델">${Object.entries(PROVIDERS).map(([key, label]) => {
+    const info = providerInfo(key);
+    return `<button type="button" class="btn btn-sm ${aiProvider === key ? "btn-secondary" : "btn-outline"}" data-act="ai-provider" data-v="${key}" aria-pressed="${aiProvider === key}" ${info.ready && !aiRun.running ? "" : "disabled"} title="${info.ready ? esc(info.model) : "Worker에 키가 없습니다"}">${label}</button>`;
+  }).join("")}</div>` : "";
+  return `<section class="card workspace-panel ai-intro">
+      <div class="ai-intro-row">
+        <div><h2>IFC → 유사 사례 → 공법 → 체크리스트 → AI 추천안</h2>
+          <p class="muted">사례 ${num(allCases().length)}건과 ${num(d.plans.options.length)}개 공법 조합을 근거로 판단합니다.</p>
+          <p class="ai-server ${aiServer.ok === true && current.ready ? "is-ok" : ""}"><i aria-hidden="true"></i>${esc(serverLabel)}</p>
+          ${providerSeg}</div>
+        <button type="button" class="btn btn-primary" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${aiRun.running ? "분석 중…" : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
+      </div>
+      ${stale ? `<p class="audit-warn">입력이 바뀌었습니다. 다시 분석하면 새 조건으로 판단합니다.</p>` : ""}
+      <details class="ai-settings"${aiEndpointError || !aiEndpoint ? " open" : ""}><summary>AI 서버 설정</summary>
+        <label>Cloudflare Worker 주소 <input id="ai-endpoint" type="url" placeholder="https://reclaim-ai.계정명.workers.dev" value="${esc(aiEndpoint)}"></label>
+        <button type="button" class="btn btn-outline btn-sm" data-act="ai-endpoint-save">저장</button>
+        ${aiEndpointError ? `<p class="audit-warn">${esc(aiEndpointError)}</p>` : ""}
+        <p class="caption muted">API 키는 Worker에만 저장되고 이 사이트에는 들어가지 않습니다. 주소는 이 브라우저에만 저장됩니다. 설정 방법은 저장소의 worker/README.md를 보세요.</p>
+      </details>
+    </section>
+    <div id="ai-run" aria-live="polite">${aiRunHtml()}</div>`;
+}
+
 function impactTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
@@ -1973,7 +2180,7 @@ function impactTab(d) {
   const tiles = alternatives.map(({ key, label, result }) => {
     if (!result) return `<label class="impact-scenario result-card-unavailable">
       <input type="radio" name="impact" id="impact-${key}" value="${key}" disabled>
-      <span class="impact-scenario-label">${esc(label)}</span><span class="caption muted">조건 충족안 없음</span>
+      <span class="impact-scenario-label">${esc(label)}</span><span class="caption muted">${key === "ai" ? "AI 추천 전" : "조건 충족안 없음"}</span>
     </label>`;
     const saved = cc.net - result.carbon.net;
     return `<label class="impact-scenario">
@@ -2781,6 +2988,7 @@ const HEAD = {
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
   methods: ["부재별 공법", "부재를 골라 적용할 공법과 예상 결과를 확인합니다."],
   compare: ["결과 비교", "일괄 압쇄와 내 선택을 기준으로 추천 조합을 비교합니다."],
+  ai: ["AI 추천", "해체계획서 사례 DB에서 비슷한 현장을 찾고, 공법 조합 계산과 주의사항을 모아 AI가 최종 추천안을 정리합니다."],
   insight: ["데이터 인사이트", "조합 전체와 단가 불확실성을 돌려 탄소 감축 비용, 결정의 강건성, 먼저 모아야 할 데이터를 찾습니다."],
   impact: ["환경 효과", "조합별 탄소 감축량과 자재 회수율을 확인합니다."],
   evidence: ["이 결론은 얼마나 믿을 만한가", "추천 조합과 일괄 압쇄의 비용 구성, 결론을 뒤집는 단가, 단가 변동 시뮬레이션과 상세 내역입니다."],
@@ -2806,7 +3014,7 @@ function render() {
   const scenarioTab = d && state.model?.scenario && state.tab === "methods"
     ? ifcScenarioView(state.model, d.classified, { fileName: state.fileName, floor: state.scenarioFloor, method: state.scenarioMethod,
       assignments: d.manualPlan?.structureByElement, editable: Boolean(d.manualPlan) }) : null;
-  const body = scenarioTab ?? { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, impact: impactTab, insight: insightTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
+  const body = scenarioTab ?? { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, ai: aiTab, impact: impactTab, insight: insightTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
   const [title, intro] = HEAD[state.tab];
   const displayTitle = { model: "MODEL INDEX", methods: "METHOD SELECT" }[state.tab];
   const hasBodyHeading = scenarioTab || (["compare", "impact", "export"].includes(state.tab) && /<h1[\s>]/.test(body));
@@ -2830,9 +3038,9 @@ document.addEventListener("click", async (e) => {
   if (!t) return;
   if (t.dataset.tab) {
     state.tab = t.dataset.tab;
-    if (state.tab === "compare" && t.dataset.resultFocus === "manual") {
-      state.resultFocus = "manual";
-      state.impactFocus = "manual";
+    if (state.tab === "compare" && Object.hasOwn(RESULT_OPTIONS, t.dataset.resultFocus ?? "")) {
+      state.resultFocus = t.dataset.resultFocus;
+      state.impactFocus = t.dataset.resultFocus;
     }
     if (state.tab === "impact" && t.dataset.impactFocus) state.impactFocus = t.dataset.impactFocus;
     if (state.tab === "evidence") state.colorMode = "method";
@@ -2938,6 +3146,20 @@ document.addEventListener("click", async (e) => {
   if (act === "sort-scope") {
     if (!Object.hasOwn(SORT_SCOPES, t.dataset.v) || state.sortScope === t.dataset.v) return;
     state.sortScope = t.dataset.v; sim = null; save(); return render();
+  }
+  if (act === "ai-provider") {
+    if (!PROVIDERS[t.dataset.v] || !providerInfo(t.dataset.v).ready || aiRun.running) return;
+    aiProvider = t.dataset.v; store.setItem(AI_PROVIDER_KEY, aiProvider); return render();
+  }
+  if (act === "ai-run") { if (d?.plans && !aiRun.running) startAi(d); return; }
+  if (act === "ai-endpoint-save") {
+    const value = ($("#ai-endpoint")?.value ?? "").trim().replace(/\/+$/, "");
+    if (value && !/^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(value)) { aiEndpointError = "https:// 로 시작하는 Worker 주소를 넣어 주세요."; return render(); }
+    aiEndpointError = "";
+    aiEndpoint = value;
+    if (value) store.setItem(AI_ENDPOINT_KEY, value); else store.removeItem(AI_ENDPOINT_KEY);
+    aiServer = { checked: "", ok: null, model: "", providers: null };
+    return render();
   }
   if (act === "reset") { state.p = { ...defaults }; sim = null; save(); return render(); }
   if (["csv", "json", "revit"].includes(act) && !d?.cmp) return;
