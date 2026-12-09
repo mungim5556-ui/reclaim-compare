@@ -1070,3 +1070,17 @@
 #content .result-card-ai .ai-badge { margin-left: 4px; font-size: 11px; font-weight: 500; vertical-align: middle; }
 #content .result-card-ai.is-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; background: #f5f8fd; border-style: dashed; }
 #content .ai-provider { margin-top: 8px; }
+
+/* 도면 PDF → AI 판독 */
+#content .drawing-panel { margin-top: 12px; padding: 14px; border: 1px solid var(--workspace-rule, #d5d8d2); background: var(--surface, #fff); display: flex; flex-direction: column; gap: 10px; }
+#content .drawing-head { display: flex; gap: 10px; align-items: baseline; }
+#content .drawing-head .btn-link { margin-left: auto; }
+#content .drawing-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 420px; overflow: auto; padding: 2px; }
+#content .drawing-thumb { position: relative; padding: 4px; border: 2px solid #e1e3df; background: #fff; cursor: pointer; }
+#content .drawing-thumb img { display: block; width: 100%; height: auto; }
+#content .drawing-thumb span { position: absolute; left: 4px; bottom: 4px; padding: 0 5px; font-size: 11px; background: rgba(0,0,0,.6); color: #fff; }
+#content .drawing-thumb.is-on { border-color: #3f7fd6; box-shadow: 0 0 0 2px #cfe0f7; }
+#content .drawing-result { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+#content .drawing-preview { display: flex; flex-direction: column; gap: 6px; }
+#content .drawing-preview svg { max-width: 100%; height: auto; background: #fafbf9; border: 1px solid #e6e8e4; }
+@media (max-width: 720px) { #content .drawing-result { grid-template-columns: 1fr; } }

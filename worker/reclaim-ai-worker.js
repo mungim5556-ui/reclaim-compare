@@ -10,8 +10,8 @@
 const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
 const DEFAULT_ORIGINS = "https://prettyapple03.github.io";
-const MAX_BODY = 200_000;        // 요청 크기 상한(바이트)
-const MAX_OUTPUT_TOKENS = 8192;  // 답 길이 상한
+const MAX_BODY = 20_000_000;     // 요청 크기 상한(바이트) — 도면 이미지 포함
+const MAX_OUTPUT_TOKENS = 32768; // 답 길이 상한 — 도면 판독 JSON이 길다
 
 export default {
   async fetch(request, env) {

@@ -27,6 +27,7 @@ import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-202
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=haul-c2-20261209";
+import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
 import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS } from "./ai-agent.js?v=ai-provider-20261209";
 
 const $ = (s) => document.querySelector(s);
@@ -240,6 +241,102 @@ async function loadPlan(plan, name, planExample = null) {
   } catch (e) {
     state.error = `계획서 데이터를 읽지 못했습니다: ${e.message}`; render();
   }
+}
+
+/* ---------------- 도면 PDF → AI 판독 → 구조체 모델 ---------------- */
+let drawingJob = null;
+const DRAWING_THUMBS = 60;
+function drawingPanel() {
+  const job = drawingJob;
+  if (!job) return "";
+  const ready = aiEndpoint && providerInfo("gemini").ready;
+  const head = `<div class="drawing-head"><b>${esc(job.fileName)}</b><span class="muted">${job.pageCount ? `${num(job.pageCount)}쪽` : ""}</span>
+    <button type="button" class="btn-link" data-act="drawing-clear">닫기</button></div>`;
+  if (job.status === "error") return `<div class="drawing-panel">${head}<p class="audit-warn">${esc(job.error)}</p>
+    ${job.thumbs.length ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button>` : ""}</div>`;
+  if (job.status === "opening") return `<div class="drawing-panel">${head}<p class="muted">PDF를 여는 중…</p></div>`;
+  if (job.status === "reading") return `<div class="drawing-panel">${head}
+    <div class="ai-step is-run"><div class="ai-step-head"><span class="ai-dot">AI</span><b>${esc(job.stage)}</b><span class="ai-spin" aria-label="진행 중"></span></div>
+    <p class="caption muted">선택한 ${num(job.selected.size)}쪽을 Gemini가 읽고 있습니다. 도면이 많으면 1~2분 걸릴 수 있습니다.</p></div></div>`;
+  if (job.status === "done") {
+    const r = job.result, p = r.plan, b = p.building;
+    const typical = p.levels[Math.floor((p.levels.length - 1) / 2)]?.layout ?? p.levels[0].layout;
+    const kindLabel = { column: "기둥", beam: "보", wall: "벽", slab: "슬래브", finish: "바닥 마감" };
+    return `<div class="drawing-panel">${head}
+      <div class="drawing-result">
+        <div class="drawing-preview">${layoutSvg(p, typical)}<span class="caption muted">${esc(typical)} 평면 · 주황 기둥, 굵은 선 벽, 가는 선 보, 파란 면 슬래브</span></div>
+        <div>
+          <div class="ai-facts">
+            <div><span>층</span><b>지상 ${num(b.floors_above)}${b.floors_below ? ` · 지하 ${num(b.floors_below)}` : ""}</b></div>
+            <div><span>연면적</span><b>${num(b.area_m2)}㎡</b></div>
+            <div><span>높이</span><b>${num(b.height_m, 1)}m</b></div>
+            <div><span>구조체 부피</span><b>${num(r.volumes.structure, 0)}㎥</b></div>
+            <div><span>폐콘크리트 추정</span><b>${num(r.concreteTons, 0)}t</b></div>
+            <div><span>판독 신뢰도</span><b>${r.confidence == null ? "미표시" : num(r.confidence * 100, 0) + "%"}</b></div>
+          </div>
+          <p class="caption">${Object.entries(r.kinds).map(([k, n]) => `${kindLabel[k] ?? k} ${num(n)}개`).join(" · ")} · 층 ${p.levels.map(lv => esc(lv.name)).join(", ")}</p>
+          ${r.usage ? `<p class="caption muted">사용 토큰: 입력 ${num(r.usage.input)} · 출력 ${num(r.usage.output)} (합계 ${num(r.usage.total)})</p>` : ""}
+        </div>
+      </div>
+      ${r.warnings.length ? `<p class="audit-warn">자동으로 고친 점: ${r.warnings.map(esc).join(" / ")}</p>` : ""}
+      ${r.assumptions.length ? `<details><summary>AI가 추정한 내용 ${num(r.assumptions.length)}건</summary><ul>${r.assumptions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></details>` : ""}
+      <p class="caption muted">AI가 도면을 읽어 만든 <b>추정 모델</b>입니다. 층수·면적·부재 수가 도면과 맞는지 확인한 뒤 사용하세요. 고칠 곳이 있으면 JSON을 내려받아 수정하고 '계획서 데이터(JSON) 고르기'로 다시 올리면 됩니다.</p>
+      <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-use">이 데이터로 모델 만들기</button>
+        <button type="button" class="btn btn-outline" data-act="drawing-json">JSON 내려받기</button>
+        <button type="button" class="btn btn-outline" data-act="drawing-back">페이지 다시 고르기</button></div>
+    </div>`;
+  }
+  const done = job.thumbs.length, more = job.pageCount > DRAWING_THUMBS;
+  return `<div class="drawing-panel">${head}
+    <p class="caption">구조평면도·부재일람표·단면도 페이지를 눌러 고르세요 (최대 ${MAX_DRAWING_PAGES}쪽). 고른 페이지만 Gemini로 보냅니다.${done < Math.min(job.pageCount, DRAWING_THUMBS) ? ` 미리보기 ${num(done)}/${num(Math.min(job.pageCount, DRAWING_THUMBS))}쪽…` : ""}</p>
+    <div class="drawing-thumbs">${job.thumbs.map((src, i) => `<button type="button" class="drawing-thumb${job.selected.has(i + 1) ? " is-on" : ""}" data-act="drawing-page" data-v="${i + 1}" aria-pressed="${job.selected.has(i + 1)}"><img src="${src}" alt="${i + 1}쪽"><span>${i + 1}</span></button>`).join("")}</div>
+    ${more ? `<p class="caption muted">${num(DRAWING_THUMBS)}쪽까지만 미리보기를 보여줍니다. 뒤쪽 페이지는 번호로 넣으세요: <input class="input sm" id="drawing-pages" placeholder="예: 72-75, 80"></p>` : ""}
+    <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-read" ${job.selected.size && ready ? "" : "disabled"}>선택한 ${num(job.selected.size)}쪽 AI로 판독</button>
+      <span class="caption muted">${ready ? "Gemini · 도면 이미지가 Google 서버로 전송됩니다." : "AI 추천 탭에서 Gemini 연결을 먼저 확인하세요."}</span></div>
+  </div>`;
+}
+function drawingPaint() { const box = $("#drawing-box"); if (box) box.innerHTML = drawingPanel(); }
+
+async function startDrawing(file) {
+  const job = { fileName: file.name, status: "opening", pageCount: 0, thumbs: [], selected: new Set(), doc: null };
+  drawingJob = job; checkAiServer(); render();
+  try {
+    job.doc = await openPdf(await file.arrayBuffer());
+    job.pageCount = job.doc.numPages;
+    job.status = "pick"; drawingPaint();
+    for (let n = 1; n <= Math.min(job.pageCount, DRAWING_THUMBS); n++) {
+      if (drawingJob !== job) return;
+      job.thumbs.push(await renderPage(job.doc, n, 220, 0.6));
+      if (n % 4 === 0 || n === Math.min(job.pageCount, DRAWING_THUMBS)) drawingPaint();
+    }
+  } catch (e) {
+    if (drawingJob !== job) return;
+    job.status = "error"; job.error = `PDF를 열지 못했습니다: ${e.message}`; drawingPaint();
+  }
+}
+async function readDrawingJob() {
+  const job = drawingJob;
+  if (!job?.doc) return;
+  const typed = ($("#drawing-pages")?.value ?? "").split(",").flatMap(part => {
+    const [a, b] = part.split("-").map(v => parseInt(v, 10));
+    return Number.isFinite(a) ? Array.from({ length: Math.max(1, (Number.isFinite(b) ? b : a) - a + 1) }, (_, i) => a + i) : [];
+  }).filter(n => n >= 1 && n <= job.pageCount);
+  for (const n of typed) if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
+  const pages = [...job.selected].sort((a, b) => a - b).slice(0, MAX_DRAWING_PAGES);
+  job.status = "reading"; job.stage = "페이지를 고해상도 이미지로 바꾸는 중"; drawingPaint();
+  try {
+    const images = [];
+    for (const n of pages) images.push(await renderPage(job.doc, n, 2000, 0.85));
+    if (drawingJob !== job) return;
+    job.stage = "Gemini가 도면을 읽는 중"; drawingPaint();
+    job.result = await readDrawings({ endpoint: aiEndpoint, images, fileName: job.fileName });
+    if (drawingJob !== job) return;
+    job.status = "done";
+  } catch (e) {
+    if (drawingJob !== job) return;
+    job.status = "error"; job.error = `판독하지 못했습니다: ${e.message}`;
+  }
+  drawingPaint();
 }
 
 function planAreaFor(plan, scope, referenceScope) {
@@ -497,8 +594,9 @@ function modelTab(d) {
     ${modelWorkbench(d)}
     <section class="card model-settings">
       <h2>물량과 현장 조건</h2>
-      <details class="plan-source"><summary>해체계획서 데이터로 모델 만들기</summary>
+      <details class="plan-source"${drawingJob ? " open" : ""}><summary>해체계획서·도면으로 모델 만들기</summary>
         <div class="row no-print">
+          <label class="btn btn-primary">도면 PDF로 만들기 (AI)<input type="file" id="drawingfile" accept=".pdf,application/pdf" hidden></label>
           <label class="btn btn-outline">계획서 데이터(JSON) 고르기<input type="file" id="planfile" accept=".json" hidden></label>
           <button class="btn btn-outline" data-act="plan-sample">계획서 예시 불러오기</button>
           ${kalisCases.length ? `<select class="select" id="plancase" aria-label="국토안전관리원 해체계획서 사례">
@@ -506,6 +604,7 @@ function modelTab(d) {
             ${kalisCases.map(c => `<option value="${esc(c.file)}">${esc(c.label)} · ${esc(c.floors)} · ${num(c.area_m2)}㎡</option>`).join("")}
           </select>` : ""}
         </div>
+        <div id="drawing-box">${drawingPanel()}</div>
       </details>
       <div class="form-grid" style="margin-top:16px">
         <div class="field"><label>해체 대상 면적 (㎡)</label><input class="input" type="number" min="1" step="any" data-set="area" value="${state.area}">${state.source === "ifc" && !d?.openSteelFrame && !state.areaConfirmed ? '<button class="btn" data-act="confirm-area">현재 면적 확인</button>' : ""}</div>
@@ -2181,6 +2280,7 @@ async function checkAiServer() {
     }
   } catch { aiServer = { checked: aiEndpoint, ok: false, model: "", providers: null }; }
   if (state.tab === "ai") render();
+  else drawingPaint();
 }
 
 function aiTab(d) {
@@ -3201,6 +3301,24 @@ document.addEventListener("click", async (e) => {
     if (!Object.hasOwn(SORT_SCOPES, t.dataset.v) || state.sortScope === t.dataset.v) return;
     state.sortScope = t.dataset.v; sim = null; save(); return render();
   }
+  if (act === "drawing-page") {
+    const n = Number(t.dataset.v), job = drawingJob;
+    if (!job || job.status !== "pick") return;
+    if (job.selected.has(n)) job.selected.delete(n); else if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
+    return drawingPaint();
+  }
+  if (act === "drawing-read") return readDrawingJob();
+  if (act === "drawing-back") { if (drawingJob) { drawingJob.status = drawingJob.doc ? "pick" : "error"; drawingPaint(); } return; }
+  if (act === "drawing-clear") { drawingJob?.doc?.destroy?.(); drawingJob = null; return drawingPaint(); }
+  if (act === "drawing-json") {
+    if (drawingJob?.result) download(drawingJob.fileName.replace(/\.pdf$/i, "") + "_AI판독.json", JSON.stringify(drawingJob.result.plan, null, 1), "application/json");
+    return;
+  }
+  if (act === "drawing-use") {
+    const job = drawingJob;
+    if (!job?.result) return;
+    return loadPlan(job.result.plan, `${job.fileName} (AI 판독)`);
+  }
   if (act === "ai-provider") {
     if (!PROVIDERS[t.dataset.v] || !providerInfo(t.dataset.v).ready || aiRun.running) return;
     aiProvider = t.dataset.v; store.setItem(AI_PROVIDER_KEY, aiProvider); return render();
@@ -3392,6 +3510,7 @@ document.addEventListener("change", async (e) => {
     }
     sim = null; return render();
   }
+  if (t.id === "drawingfile" && t.files[0]) { const file = t.files[0]; t.value = ""; return startDrawing(file); }
   if (t.id === "planfile" && t.files[0]) {
     try { return loadPlan(JSON.parse(await t.files[0].text()), t.files[0].name); }
     catch (e) { state.error = `JSON을 읽지 못했습니다: ${e.message}`; return render(); }
