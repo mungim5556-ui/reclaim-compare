@@ -226,7 +226,7 @@ def comparison_result(s):
 
 def sheet_text(s, done, missing):
     area = s.get("area_m2")
-    area_text = u"{:,.1f} ㎡".format(area) if area else u"미입력"
+    area_text = u"{:,.1f} ㎡".format(float(area)) if area else u"미입력"
     lines = [u"", u"부재 결과 · {}개 기록 / {}개 매칭 또는 기록 실패".format(done, missing),
              u"부재별 결과는 RC-02 전면 분별과 RC-03 일괄 압쇄 시트에서 확인할 수 있습니다."]
     scope = s.get("comparison_scope")
@@ -1314,8 +1314,9 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
 
     # 범례 표: 사이트와 같은 열(색 · 해체 공법 · 부재 수 · 중량(t) · 중량 비율)
     methods = [m for m in (plan or {}).get("methods", []) if m["label"] in counts]
-    total_count = sum(counts[m["label"]][0] for m in methods)
-    total_tons = sum(counts[m["label"]][1] for m in methods)
+    # IronPython은 정수에 소수점 형식({:.1f})을 쓰면 오류가 나므로 중량은 항상 float로 둔다.
+    total_count = int(sum(counts[m["label"]][0] for m in methods))
+    total_tons = float(sum(float(counts[m["label"]][1]) for m in methods))
     left, right = side[0] + 0.03, side[1] - 0.03
     cols = [left, left + 0.06, left + 0.27, left + 0.36, left + 0.45, right]
     row_h = 0.042
@@ -1330,14 +1331,14 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
     row(heads, bold=True)
     for method in methods:
         y -= row_h
-        count, tons = counts[method["label"]]
+        count, tons = int(counts[method["label"]][0]), float(counts[method["label"]][1])
         sx, sy, w, h = cols[0] + 0.008, y - 0.011, 0.038, 0.02
         steps = 6
         for i in range(steps):
             yy = sy - h * i / (steps - 1)
             curve = doc.Create.NewDetailCurve(sheet, DB.Line.CreateBound(DB.XYZ(sx, yy, 0), DB.XYZ(sx + w, yy, 0)))
             curve.LineStyle = swatch_styles[method["label"]]
-        share = tons / total_tons * 100 if total_tons else 0.0
+        share = float(tons / total_tons * 100) if total_tons else 0.0
         row([(method["label"], 1, False), (u"{:,}".format(count), 2, True), (u"{:,.1f}".format(tons), 3, True),
              (u"{:.1f}%".format(share), 4, True)])
     y -= row_h
