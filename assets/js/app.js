@@ -568,8 +568,10 @@ function modelWorkbench(d) {
     <section class="model-info">
       <h2>모델 정보</h2>
       <div class="drop" id="drop">
-        <p class="model-file">${isIfc ? esc(state.fileName) : state.source === "area" ? "면적 기반 분석" : "IFC 파일을 선택하거나 여기에 놓으세요."}</p>
+        <p class="model-file">${isIfc ? esc(state.fileName) : state.source === "area" ? "면적 기반 분석" : "IFC 또는 도면 PDF를 선택하거나 여기에 놓으세요."}</p>
         <label class="btn btn-primary model-upload">IFC 파일 불러오기 <span aria-hidden="true">↑</span><input type="file" id="file" accept=".ifc"></label>
+        <label class="btn btn-primary model-upload">도면 PDF 파일 불러오기 <span aria-hidden="true">↑</span><input type="file" id="drawingfile" accept=".pdf,application/pdf"></label>
+        <span class="caption muted model-upload-note">도면 PDF는 AI(Gemini)가 구조도면을 읽어 모델을 만듭니다.</span>
         <button class="btn btn-outline" data-act="sample">예시 모델 불러오기</button>
         <button class="btn btn-outline" data-act="area">IFC 없이 면적으로 계산</button>
         ${state.busy ? `<p role="status" class="badge badge-info">${esc(state.busy)}</p>` : ""}
@@ -592,11 +594,11 @@ function modelWorkbench(d) {
 function modelTab(d) {
   const input = `
     ${modelWorkbench(d)}
+    <div id="drawing-box">${drawingPanel()}</div>
     <section class="card model-settings">
       <h2>물량과 현장 조건</h2>
-      <details class="plan-source"${drawingJob ? " open" : ""}><summary>해체계획서·도면으로 모델 만들기</summary>
+      <details class="plan-source"><summary>해체계획서 데이터로 모델 만들기</summary>
         <div class="row no-print">
-          <label class="btn btn-primary">도면 PDF로 만들기 (AI)<input type="file" id="drawingfile" accept=".pdf,application/pdf" hidden></label>
           <label class="btn btn-outline">계획서 데이터(JSON) 고르기<input type="file" id="planfile" accept=".json" hidden></label>
           <button class="btn btn-outline" data-act="plan-sample">계획서 예시 불러오기</button>
           ${kalisCases.length ? `<select class="select" id="plancase" aria-label="국토안전관리원 해체계획서 사례">
@@ -604,7 +606,6 @@ function modelTab(d) {
             ${kalisCases.map(c => `<option value="${esc(c.file)}">${esc(c.label)} · ${esc(c.floors)} · ${num(c.area_m2)}㎡</option>`).join("")}
           </select>` : ""}
         </div>
-        <div id="drawing-box">${drawingPanel()}</div>
       </details>
       <div class="form-grid" style="margin-top:16px">
         <div class="field"><label>해체 대상 면적 (㎡)</label><input class="input" type="number" min="1" step="any" data-set="area" value="${state.area}">${state.source === "ifc" && !d?.openSteelFrame && !state.areaConfirmed ? '<button class="btn" data-act="confirm-area">현재 면적 확인</button>' : ""}</div>
@@ -3615,6 +3616,7 @@ document.addEventListener("drop", async (e) => {
   if (!$("#drop")) return;
   e.preventDefault();
   const f = e.dataTransfer.files[0];
+  if (f && /\.pdf$/i.test(f.name)) return startDrawing(f);
   if (f) loadIfc(await f.arrayBuffer(), f.name);
 });
 

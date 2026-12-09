@@ -1084,3 +1084,6 @@
 #content .drawing-preview { display: flex; flex-direction: column; gap: 6px; }
 #content .drawing-preview svg { max-width: 100%; height: auto; background: #fafbf9; border: 1px solid #e6e8e4; }
 @media (max-width: 720px) { #content .drawing-result { grid-template-columns: 1fr; } }
+#content .model-upload-note { display: block; margin-top: -2px; }
+#content #drawing-box:empty { display: none; }
+#content #drawing-box .drawing-panel { margin: 16px 0 0; }
