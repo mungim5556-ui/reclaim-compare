@@ -12,11 +12,11 @@ export function demolitionTimeline(elements, methods, meshes, storeys) {
   const early = new Map([...EARLY_STAGES].map(([method, label]) => [method, { method, label, ids: [] }]));
   const levels = new Map();
   const whole = new Map([
-    ["topple", { label: "전도 공법 대상 구조체를 해체합니다", ids: [] }],
-    ["blast", { label: "발파 공법 대상 구조체를 해체합니다", ids: [] }],
+    ["topple", { label: "전도 공법 대상 구조체를 해체합니다", chapter: "전도", ids: [] }],
+    ["blast", { label: "발파 공법 대상 구조체를 해체합니다", chapter: "발파", ids: [] }],
   ]);
-  const unknown = { label: "층 정보가 없는 부재를 해체합니다", ids: [] };
-  const foundation = { label: "기초를 해체합니다", ids: [] };
+  const unknown = { label: "층 정보가 없는 부재를 해체합니다", chapter: "층 미지정", ids: [] };
+  const foundation = { label: "기초를 해체합니다", chapter: "기초", ids: [] };
 
   for (const el of elements) {
     const id = el.expressID, method = methods.get(id);
@@ -47,7 +47,8 @@ export function demolitionTimeline(elements, methods, meshes, storeys) {
 }
 
 const STRUCTURAL_PARTS = { slab: "슬래브", roof: "슬래브", wall: "벽체", beam: "보·기둥", column: "보·기둥" };
-const DETAIL_DURATION = 5200;
+const PREVIEW_DURATION = 3400;
+const FALLBACK_DURATION = 1800;
 
 export function guidedDemolitionTimeline(elements, methods, meshes, storeys) {
   const { stages } = demolitionTimeline(elements, methods, meshes, storeys);
@@ -73,7 +74,9 @@ export function guidedDemolitionTimeline(elements, methods, meshes, storeys) {
     const id = stage.ids.reduce((best, candidate) => order(candidate, byId.get(candidate)) > order(best, byId.get(best)) ? candidate : best);
     const level = levelOf(id);
     const headline = part ? `${floorName(level)} ${part} · ${LEVEL_ACTION[stage.method]}` : stage.label;
-    return { ...stage, label: headline, level, focus: id, duration: DETAIL_DURATION + 500 };
+    const chapter = part ? { key: `floor:${level}`, label: floorName(level) }
+      : { key: stage.chapter ?? "early", label: stage.chapter ?? "선철거·분리" };
+    return { ...stage, label: headline, level, focus: id, chapter, duration: part ? 2100 : FALLBACK_DURATION };
   }
   const early = stages.filter(stage => EARLY_STAGES.has(stage.method));
   const guided = early.map(stage => closeup(stage, representative));
@@ -111,7 +114,7 @@ export function guidedDemolitionTimeline(elements, methods, meshes, storeys) {
     if (repeat.length) {
       const span = repeat.length === 1 ? repeat[0].name : `${repeat[0].name} → ${repeat.at(-1).name}`;
       guided.push({ label: `${span} · ${floorName(level)}와 같은 공법 반복`, ids: repeat.flatMap(floor => floor.ids), repeat,
-        duration: Math.max(4800, repeat.length * 1100) });
+        duration: Math.max(1150, repeat.length * 850) });
     }
   }
   guided.push(...stages.filter(stage => !stage.level && !EARLY_STAGES.has(stage.method)).map(stage => closeup(stage)));
@@ -149,17 +152,74 @@ export function floorDemolitionTimeline(timeline, floorIds, methods, meshes, lab
   return { stages, stageById };
 }
 
+export function demolitionPlaybackTiming(stages) {
+  const starts = [0], chapters = [];
+  function append(key, label, start, end) {
+    const previous = chapters.at(-1);
+    if (previous?.key === key) previous.end = end;
+    else chapters.push({ key, label, start, end });
+  }
+  for (const stage of stages) {
+    const start = starts.at(-1), duration = stage.duration ?? FALLBACK_DURATION;
+    starts.push(start + duration);
+    if (stage.repeat?.length) stage.repeat.forEach(({ level, name }, i, floors) => {
+      append(`floor:${level}`, name, start + Math.ceil(duration * i / floors.length), start + Math.ceil(duration * (i + 1) / floors.length));
+    });
+    else if (stage.chapter) append(stage.chapter.key, stage.chapter.label, start, start + duration);
+  }
+  return { starts, chapters, total: starts.at(-1) };
+}
+
 export function mountDemolitionPlayback(controls, { stages, stageById }, { onFrame, onProgress, demos, playLabel = "해체 과정 재생" }) {
   const play = controls.querySelector("[data-playback-play]");
   const reset = controls.querySelector("[data-playback-reset]");
   const slider = controls.querySelector("[data-playback-position]");
   const caption = controls.querySelector("[data-playback-caption]");
+  const timeLabel = controls.querySelector("[data-playback-time]");
+  const chapterList = controls.querySelector("[data-playback-chapters]");
+  const { starts, chapters, total } = demolitionPlaybackTiming(stages);
   const end = stages.length + 1;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
-  let frame = 0, raf = null, elapsed = 0, previousTime = null, preview = null;
-  const delay = () => preview ? DETAIL_DURATION : stages[frame - 1]?.duration ?? 3800;
+  let frame = 0, raf = null, elapsed = 0, previewElapsed = 0, previousTime = null, preview = null;
+  let chapterActive = -1;
+  const seconds = value => `${(value / 1000).toFixed(1)}초`;
+  const frameAt = time => time >= total ? end : starts.findIndex(start => start > time);
+  const buttons = chapterList ? chapters.map(chapter => {
+    const button = document.createElement("button");
+    const name = document.createElement("span"), timestamp = document.createElement("small");
+    name.textContent = chapter.label;
+    timestamp.textContent = seconds(chapter.start);
+    button.type = "button";
+    button.style.flexGrow = String(chapter.end - chapter.start);
+    button.setAttribute("aria-label", `${chapter.label}, ${seconds(chapter.start)}로 이동`);
+    button.append(name, timestamp);
+    button.addEventListener("click", () => seek(chapter.start, true), options);
+    return button;
+  }) : [];
+  chapterList?.replaceChildren(...buttons);
+
+  function paintProgress() {
+    slider.value = Math.round(elapsed);
+    const timeText = `${seconds(elapsed)} / ${seconds(total)}`;
+    if (timeLabel.textContent !== timeText) {
+      timeLabel.textContent = timeText;
+      slider.setAttribute("aria-valuetext", timeText);
+    }
+    if (buttons.length) {
+      const active = frame > 0 && !preview ? chapters.findIndex(chapter => chapter.start <= elapsed && elapsed < chapter.end) : -1;
+      if (active !== chapterActive) {
+        buttons[chapterActive]?.removeAttribute("aria-current");
+        buttons[active]?.setAttribute("aria-current", "step");
+        chapterActive = active;
+      }
+    }
+    let progress = 0;
+    if (preview) progress = previewElapsed / PREVIEW_DURATION;
+    else if (frame > 0 && frame < end) progress = (elapsed - starts[frame - 1]) / (starts[frame] - starts[frame - 1]);
+    onProgress(progress, reduceMotion);
+  }
 
   function show() {
     const text = preview ? `${preview.label} · 동작 미리보기`
@@ -167,11 +227,9 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
         : frame === end ? "시연 완료" : `${frame} / ${stages.length} · ${stages[frame - 1].label}`;
     play.textContent = raf !== null && !preview ? "일시정지" : frame === end ? "다시 재생" : playLabel;
     reset.disabled = frame === 0 && !preview;
-    slider.value = frame;
-    slider.setAttribute("aria-valuetext", text);
     if (caption.textContent !== text) caption.textContent = text;
     onFrame({ frame, stage: stages[frame - 1], stageById, preview });
-    onProgress(elapsed / delay(), reduceMotion);
+    paintProgress();
   }
   function stop() {
     cancelAnimationFrame(raf);
@@ -182,30 +240,47 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     stop();
     listeners.abort();
   }
+  function seek(time, enterChapter = false) {
+    stop();
+    const hadPreview = Boolean(preview);
+    preview = null;
+    elapsed = Math.max(0, Math.min(total, time));
+    const next = elapsed === 0 && !enterChapter ? 0 : frameAt(elapsed);
+    const changed = next !== frame || enterChapter || hadPreview;
+    frame = next;
+    if (changed) show();
+    else {
+      play.textContent = frame === end ? "다시 재생" : playLabel;
+      paintProgress();
+    }
+  }
   function tick(time) {
-    elapsed += previousTime === null ? 0 : Math.min(time - previousTime, 100);
+    const delta = previousTime === null ? 0 : Math.min(time - previousTime, 250);
     previousTime = time;
     let changed = false;
-    const duration = delay();
-    if (elapsed >= duration) {
-      elapsed -= duration;
-      if (preview) { preview = null; elapsed = 0; stop(); }
-      else if (++frame === end) { elapsed = 0; stop(); }
-      changed = true;
+    if (preview) {
+      previewElapsed += delta;
+      if (previewElapsed >= PREVIEW_DURATION) { preview = null; stop(); changed = true; }
+    } else {
+      elapsed = Math.min(total, elapsed + delta);
+      const next = frameAt(elapsed);
+      changed = next !== frame;
+      frame = next;
+      if (frame === end) stop();
     }
     if (raf !== null) raf = requestAnimationFrame(tick);
     if (changed) show();
-    else onProgress(elapsed / delay(), reduceMotion);
+    else paintProgress();
   }
 
   if (!stages.length) {
     caption.textContent = "이 공법 지도에는 재생할 부재가 없습니다.";
     play.disabled = reset.disabled = slider.disabled = true;
-    slider.value = 0;
     onFrame({ frame, stageById, preview });
+    paintProgress();
     return dispose;
   }
-  slider.max = end;
+  slider.max = total;
   play.disabled = slider.disabled = false;
   play.addEventListener("click", () => {
     if (raf !== null && !preview) { stop(); show(); return; }
@@ -215,15 +290,22 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     raf = requestAnimationFrame(tick);
     show();
   }, options);
-  reset.addEventListener("click", () => { stop(); frame = 0; elapsed = 0; preview = null; show(); }, options);
-  slider.addEventListener("input", () => { stop(); frame = Number(slider.value); elapsed = 0; preview = null; show(); }, options);
+  reset.addEventListener("click", () => seek(0), options);
+  slider.addEventListener("input", () => seek(Number(slider.value)), options);
+  slider.addEventListener("keydown", event => {
+    const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    seek(elapsed + direction * 500);
+  }, options);
+  document.addEventListener("visibilitychange", () => { previousTime = null; }, options);
   for (const button of controls.querySelectorAll("[data-playback-demo]")) {
     const demo = demos.get(button.dataset.playbackDemo);
     if (!demo) continue;
     button.disabled = false;
     button.addEventListener("click", () => {
       stop();
-      frame = elapsed = 0;
+      frame = elapsed = previewElapsed = 0;
       preview = demo;
       raf = requestAnimationFrame(tick);
       show();

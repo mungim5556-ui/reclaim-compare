@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-202612
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
-import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=floor-playback-20261209";
+import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=playback-timeline-20261209";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -2811,8 +2811,10 @@ function methodMapSection(d) {
       <div class="map-playback-controls">
         <button type="button" class="btn btn-sm btn-primary" data-playback-play disabled>해체 과정 재생</button>
         <button type="button" class="btn btn-sm btn-outline" data-playback-reset disabled>처음으로</button>
-        <input type="range" min="0" max="1" value="0" step="1" aria-label="해체 단계" data-playback-position disabled>
+        <input type="range" min="0" max="1" value="0" step="1" aria-label="건물 전체 재생 시간" data-playback-position disabled>
+        <span class="map-playback-time" data-playback-time>0.0초 / 0.0초</span>
       </div>
+      <div class="map-playback-chapters" role="group" aria-label="층별 타임라인" data-playback-chapters></div>
       <p data-playback-caption role="status">3D 모델 불러오는 중</p>
       <p class="caption muted">건물 전체의 예상 해체 순서입니다. 같은 공법이 반복되는 층은 묶어 보여줍니다.</p>
       <div class="map-playback-demos" role="group" aria-label="공법 동작 미리보기">
@@ -2831,7 +2833,8 @@ function methodMapSection(d) {
           <div class="map-playback-controls">
             <button type="button" class="btn btn-sm btn-primary" data-playback-play disabled>이 층 해체 재생</button>
             <button type="button" class="btn btn-sm btn-outline" data-playback-reset disabled>처음으로</button>
-            <input type="range" min="0" max="1" value="0" step="1" aria-label="이 층의 해체 진행" data-playback-position disabled>
+            <input type="range" min="0" max="1" value="0" step="1" aria-label="이 층의 재생 시간" data-playback-position disabled>
+            <span class="map-playback-time" data-playback-time>0.0초 / 0.0초</span>
           </div>
           <p data-playback-caption>3D 모델 불러오는 중</p>
         </div>

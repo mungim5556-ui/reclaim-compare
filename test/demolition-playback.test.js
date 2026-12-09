@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { demolitionTimeline, floorDemolitionTimeline, guidedDemolitionTimeline } from "../assets/js/demolition-playback.js";
+import { demolitionPlaybackTiming, demolitionTimeline, floorDemolitionTimeline, guidedDemolitionTimeline } from "../assets/js/demolition-playback.js";
 
 test("지도는 선철거와 분리 작업을 먼저, 구조체는 위층부터, 기초는 마지막에 재생한다", () => {
   const elements = [
@@ -64,4 +64,18 @@ test("층별 재생은 지정한 층의 부재를 공종 순서에 맞춰 한 �
   assert.deepEqual(floor.stages.map(stage => stage.label), ["opening", "opening", "crush"]);
   assert(floor.stages.every(stage => stage.duration < 500));
   assert.equal(floor.stageById.get(1), 3);
+});
+
+test("층별 타임라인은 같은 층의 작업을 합치고 반복 구간에도 층마다 시간을 배정한다", () => {
+  const upper = { key: "floor:4", label: "4F" };
+  const timing = demolitionPlaybackTiming([
+    { chapter: { key: "early", label: "선철거·분리" }, duration: 1800 },
+    { chapter: upper, duration: 2100 }, { chapter: upper, duration: 2100 },
+    { repeat: [{ level: 3, name: "3F" }, { level: 2, name: "2F" }, { level: 1, name: "1F" }], duration: 2550 },
+  ]);
+  assert.deepEqual(timing.starts, [0, 1800, 3900, 6000, 8550]);
+  assert.deepEqual(timing.chapters.map(({ label, start, end }) => [label, start, end]), [
+    ["선철거·분리", 0, 1800], ["4F", 1800, 6000], ["3F", 6000, 6850], ["2F", 6850, 7700], ["1F", 7700, 8550],
+  ]);
+  assert.equal(timing.total, 8550);
 });
