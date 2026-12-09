@@ -136,12 +136,87 @@ export function planBounds(meshes, ids) {
   return b.every(Number.isFinite) && b[2] > b[0] && b[3] > b[1] ? b : null;
 }
 
+// 기둥 중심을 모아 X·Y 축(그리드)을 만든다. Revit write_results.py의 ensure_grids와 같은 규칙:
+// 0.15 m 안의 중심은 같은 축, 기둥이 2개 이상 놓인 줄만 축. X는 왼쪽부터, Y는 평면 아래쪽(z가 큰 쪽)부터 번호.
+export function clusterAxes(values, tolerance = 0.15, minimum = 2) {
+  const groups = [];
+  for (const v of [...values].filter(Number.isFinite).sort((a, b) => a - b)) {
+    const last = groups.at(-1);
+    if (last && v - last.at(-1) <= tolerance) last.push(v); else groups.push([v]);
+  }
+  return groups.filter(g => g.length >= minimum).map(g => g.reduce((a, b) => a + b, 0) / g.length);
+}
+
+export function planGrid(meshes, classified) {
+  const columns = new Set(classified.filter(el => el.category === "column").map(el => el.expressID));
+  const boxes = new Map();
+  for (const mesh of meshes ?? []) {
+    if (!columns.has(mesh.expressID)) continue;
+    const b = boxes.get(mesh.expressID) ?? [Infinity, Infinity, -Infinity, -Infinity];
+    const p = mesh.positions;
+    for (let i = 0; i + 2 < (p?.length ?? 0); i += 3) {
+      b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 2]);
+      b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 2]);
+    }
+    boxes.set(mesh.expressID, b);
+  }
+  const centers = [...boxes.values()].filter(b => b.every(Number.isFinite)).map(b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
+  const xs = clusterAxes(centers.map(c => c[0]));
+  const zs = clusterAxes(centers.map(c => c[1]));
+  if (xs.length < 2 || zs.length < 2) return null;
+  return { xs: xs.map((value, i) => ({ value, name: `X${i + 1}` })), ys: [...zs].reverse().map((value, i) => ({ value, name: `Y${i + 1}` })) };
+}
+
+const darken = (hex, ratio = 0.55) => "#" + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * ratio).toString(16).padStart(2, "0")).join("");
+const mm = v => Math.round(v * 1000).toLocaleString("ko-KR");
+
+// 그리드(가는 1점쇄선·번호 원)와 위쪽·왼쪽 축간/전체 치수. 단위 m, 글자는 mm 표기.
+function gridSvg(grid, bounds, unit) {
+  const [minX, minZ, maxX, maxZ] = bounds;
+  const out = [];
+  const reach = unit * 2.6, bubble = unit * 0.42, font = unit * 0.38, tick = unit * 0.14;
+  const line = (x1, y1, x2, y2, extra = "") => `<path d="M${round(x1)} ${round(y1)}L${round(x2)} ${round(y2)}" ${extra}/>`;
+  const gridLine = 'stroke="#6b7280" stroke-width=".5" stroke-dasharray="6 2 1 2" vector-effect="non-scaling-stroke" fill="none"';
+  const dimLine = 'stroke="#2b3138" stroke-width=".6" vector-effect="non-scaling-stroke" fill="none"';
+  const label = (x, y, text, rotate = false) => `<text x="${round(x)}" y="${round(y)}" font-size="${round(font)}" text-anchor="middle" dominant-baseline="${rotate ? "middle" : "auto"}" fill="#2b3138"${rotate ? ` transform="rotate(-90 ${round(x)} ${round(y)})"` : ""}>${text}</text>`;
+  const circle = (x, y, name) => `<circle cx="${round(x)}" cy="${round(y)}" r="${round(bubble)}" fill="#fff" stroke="#2b3138" stroke-width=".6" vector-effect="non-scaling-stroke"/><text x="${round(x)}" y="${round(y)}" font-size="${round(font)}" text-anchor="middle" dominant-baseline="central" fill="#2b3138">${name}</text>`;
+  const top = minZ - reach, left = minX - reach;
+  for (const { value, name } of grid.xs) {
+    out.push(line(value, top + bubble, value, maxZ + unit * 0.6, gridLine), circle(value, top, name));
+  }
+  for (const { value, name } of grid.ys) {
+    out.push(line(left + bubble, value, maxX + unit * 0.6, value, gridLine), circle(left, value, name));
+  }
+  // 치수: 건물에 가까운 줄은 축간, 바깥 줄은 전체.
+  const chain = (values, offsetTop) => {
+    const rows = [values, [values[0], values.at(-1)]];
+    rows.forEach((row, r) => {
+      const y = minZ - unit * (0.7 + r * 0.75) + (offsetTop ?? 0);
+      out.push(line(row[0], y, row.at(-1), y, dimLine));
+      for (const v of row) out.push(line(v - tick, y + tick, v + tick, y - tick, dimLine), line(v, y + tick * 1.6, v, y - tick * 1.6, dimLine));
+      for (let i = 1; i < row.length; i++) out.push(label((row[i - 1] + row[i]) / 2, y - tick * 1.4, mm(row[i] - row[i - 1])));
+    });
+  };
+  const chainLeft = values => {
+    const rows = [values, [values[0], values.at(-1)]];
+    rows.forEach((row, r) => {
+      const x = minX - unit * (0.7 + r * 0.75);
+      out.push(line(x, row[0], x, row.at(-1), dimLine));
+      for (const v of row) out.push(line(x - tick, v + tick, x + tick, v - tick, dimLine), line(x - tick * 1.6, v, x + tick * 1.6, v, dimLine));
+      for (let i = 1; i < row.length; i++) out.push(label(x - tick * 1.4, (row[i - 1] + row[i]) / 2, mm(Math.abs(row[i] - row[i - 1])), true));
+    });
+  };
+  chain(grid.xs.map(g => g.value));
+  chainLeft([...grid.ys.map(g => g.value)].sort((a, b) => a - b));
+  return `<g class="plan-grid">${out.join("")}</g>`;
+}
+
 // 아래에 깔리는 부재부터 그린다: 슬래브 → 보 → 벽·기둥 → 창호·설비·마감.
 const LAYER = { slab: 0, roof: 0, footing: 0, covering: 1, stair: 1, beam: 2, wall: 3, column: 4, plate: 4 };
 const FILL_OPACITY = { slab: 0.42, roof: 0.42, footing: 0.42, covering: 0.32, stair: 0.6, beam: 0.7 };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hidden = new Set(), title = el => el.name }) {
+export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hidden = new Set(), title = el => el.name, grid = null, outline = false }) {
   if (!bounds) return null;
   const meshesById = new Map();
   for (const mesh of meshes ?? []) {
@@ -154,7 +229,10 @@ export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hi
     .sort((a, b) => (LAYER[a.category] ?? 5) - (LAYER[b.category] ?? 5));
   const [minX, minZ, maxX, maxZ] = bounds;
   const pad = Math.max(maxX - minX, maxZ - minZ) * 0.04;
-  const vb = [minX - pad, minZ - pad, maxX - minX + 2 * pad, maxZ - minZ + 2 * pad].map(round);
+  // 그리드·치수가 있으면 위쪽·왼쪽에 자리를 더 둔다. unit = 글자·번호 원의 기준 크기(m).
+  const gridUnit = Math.max(maxX - minX, maxZ - minZ) * 0.022;
+  const extra = grid ? gridUnit * 3.2 : 0;
+  const vb = [minX - pad - extra, minZ - pad - extra, maxX - minX + 2 * pad + extra, maxZ - minZ + 2 * pad + extra].map(round);
   const paths = [];
   for (const el of onFloor) {
     const d = (meshesById.get(el.expressID) ?? []).map(meshPlanPath).join("");
@@ -164,6 +242,21 @@ export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hi
     // 삼각형 경계선이 보이지 않도록 불투명하게 칠한 뒤 부재 단위로 투명도를 준다.
     paths.push(`<g data-map-element="${esc(el.expressID)}" opacity="${opacity}"><path d="${d}" fill="${MAP_COLOR[key]}" stroke="${MAP_COLOR[key]}" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-linejoin="round"><title>${esc(title(el))} · ${esc(MAP_LABEL[key])}</title></path></g>`);
   }
+  if (outline) {
+    // 부재 경계: 벽·기둥·보 등은 평면 투영의 볼록 껍질을 같은 색을 어둡게 한 가는 선으로 긋는다
+    // (삼각형 면 경계가 보이지 않게). 모양이 오목한 슬래브는 테두리를 긋지 않는다. Revit 층별 평면과 같은 표현.
+    for (const el of onFloor) {
+      if (["slab", "roof", "footing", "covering"].includes(el.category)) continue;
+      const points = [];
+      for (const mesh of meshesById.get(el.expressID) ?? []) {
+        const p = mesh.positions ?? [];
+        const step = Math.max(1, Math.ceil(p.length / 3 / 400));
+        for (let i = 0; i + 2 < p.length; i += 3 * step) if (Number.isFinite(p[i]) && Number.isFinite(p[i + 2])) points.push([p[i], p[i + 2]]);
+      }
+      const ring = points.length >= 3 ? hull(points) : [];
+      if (ring.length >= 3) paths.push(`<path d="M${ring.map(q => `${round(q[0])} ${round(q[1])}`).join("L")}Z" fill="none" stroke="${darken(MAP_COLOR[methods.get(el.expressID)])}" stroke-width=".45" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`);
+    }
+  }
   // 축척 막대: 건물 폭의 약 1/5에 맞춘 1·2·5·10 단위 길이.
   const span = vb[2] / 5;
   const unit = [1, 2, 5, 10, 20, 50, 100].find(v => v >= span * 0.6) ?? 100;
@@ -171,6 +264,6 @@ export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hi
   const scale = `<g class="plan-scale"><path d="M${round(sx)} ${round(sy)}h${unit}" stroke="#2b3138" stroke-width="2" vector-effect="non-scaling-stroke"/><text x="${round(sx + unit + pad * 0.2)}" y="${round(sy)}" font-size="${round(pad * 0.55)}" dominant-baseline="middle" fill="#2b3138">${unit} m</text></g>`;
   return {
     count: paths.length,
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(" ")}" preserveAspectRatio="xMidYMid meet" role="img"><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#f7f8f6"/>${paths.join("")}${scale}</svg>`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(" ")}" preserveAspectRatio="xMidYMid meet" role="img" font-family="Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, sans-serif"><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#f7f8f6"/>${grid ? gridSvg(grid, bounds, gridUnit) : ""}${paths.join("")}${scale}</svg>`,
   };
 }
