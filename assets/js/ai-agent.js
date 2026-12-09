@@ -1,6 +1,6 @@
 // AI 추천: 유사 사례 검색(k-최근접) + 규칙 체크리스트 + LLM 에이전트(도구 호출).
 // 숫자는 모두 사이트 계산(planOptions)과 사례 DB에서 나오고, LLM은 도구를 불러 근거를 모으고 설명만 한다.
-import { planOptions, structMethodLabel, equipmentMode, EQUIPMENT, SITES, OBJECTIVES, STRUCT_GROUPS } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { planOptions, structMethodLabel, equipmentMode, EQUIPMENT, SITES, OBJECTIVES, STRUCT_GROUPS } from "./scenario.js?v=haul-c2-20261209";
 
 export const CASE_EQUIPMENT = {
   mounted: "탑재 장비 + 크레인 (상층에 올려 위에서부터 압쇄)",

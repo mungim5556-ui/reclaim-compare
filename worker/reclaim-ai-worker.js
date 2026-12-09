@@ -10,8 +10,8 @@
 const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
 const DEFAULT_ORIGINS = "https://prettyapple03.github.io";
-const MAX_BODY = 200_000;        // 요청 크기 상한(바이트)
-const MAX_OUTPUT_TOKENS = 8192;  // 답 길이 상한
+const MAX_BODY = 20_000_000;     // 요청 크기 상한(바이트) — 도면 이미지 포함
+const MAX_OUTPUT_TOKENS = 32768; // 답 길이 상한 — 도면 판독 JSON이 길다
 
 export default {
   async fetch(request, env) {
@@ -37,7 +37,7 @@ export default {
 
     if (request.method === "OPTIONS") return new Response(null, { status: ok ? 204 : 403, headers: cors });
     // 키 값은 절대 돌려주지 않고, 설정 여부만 알려준다.
-    if (request.method === "GET") return reply({ ok: true, model: geminiModel, providers });
+    if (request.method === "GET") return reply({ ok: true, model: geminiModel, providers, maxBody: MAX_BODY });
     if (!ok) return fail("허용되지 않은 사이트에서 온 요청입니다.", 403);
     if (request.method !== "POST") return fail("POST만 받습니다.", 405);
 

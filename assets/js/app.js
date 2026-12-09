@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=haul-c2-20261209";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=ifc-assigned-input-20261207";
 import { variables, tornado, breakEven, simulate, histogram, costVerdict } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 import { trainTree, predict, evaluate, rules } from "./insight.js?v=tree-20261207";
@@ -7,7 +7,7 @@ import { applyAreaMaterialQuantities, insightSnapshotMatches, isStructurePredict
 import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=ifc-assigned-input-20261207";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=ifc-assigned-input-20261207";
 import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=reclaim-workspace-20261203";
-import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-20261207";
+import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=haul-c2-20261209";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
@@ -21,18 +21,21 @@ import { environmentalPlan, environmentalPlanDeltas, ENVIRONMENTAL_PLAN_DEFAULT_
 import { environmentalValue } from "./environmental-value.js?v=constrained-recovery-20261207";
 import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
+import { residueSavedRange } from "./residue-range.js?v=residue-ademe-20261209";
+import { loadHaulData, sidoNames, sggNames, dongRows, sggLabel, findDong, sggDistance, locateIfcSite } from "./haul-site.js?v=haul-c2-20261209";
 import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input-20261207";
 import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-20261207";
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
-import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=pipeline-20261208";
+import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=haul-c2-20261209";
+import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
 import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS } from "./ai-agent.js?v=ai-provider-20261209";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
-  json("rates.json?v=environmental-value-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=haul-c2-20261209"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
   json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
@@ -185,6 +188,43 @@ const opts = (options, value) => Object.entries(options).map(([key, label]) =>
 const numeric = (key, label, { max = "", placeholder = "미입력" } = {}) =>
   `<label class="field">${label}<input class="input" type="number" ${key === "pvcPrice" ? "" : 'min="0"'} ${max === "" ? "" : `max="${max}"`} step="any" placeholder="${placeholder}" data-set="${key}" value="${state[key] ?? ""}"></label>`;
 
+// 현장 위치 → 처리장 운반거리 (행정동별 사전 계산 데이터, 처음 필요할 때 불러온다)
+let haulData = null, haulDataError = "";
+function ensureHaulData() {
+  if (haulData || haulDataError) return haulData;
+  loadHaulData("assets/data/haul-distance.json?v=haul-c2-20261209")
+    .then(data => { haulData = data; applyIfcSite(); render(); })
+    .catch(() => { haulDataError = "운반거리 데이터를 불러오지 못했습니다."; render(); });
+  return null;
+}
+function setSite(found, source) {
+  Object.assign(state, { siteSido: found?.sido, siteSgg: found?.sgg, siteDong: found?.code || undefined,
+    siteHaulKm: found?.km, siteNearestKm: found?.nearestKm, siteSource: found ? source : undefined });
+}
+// IFC에 현장 좌표·주소가 있고 아직 위치를 고르지 않았으면 자동으로 정한다
+function applyIfcSite() {
+  if (!haulData || state.source !== "ifc" || state.siteSource || !state.model?.site) return;
+  const found = locateIfcSite(haulData, state.model.site);
+  if (found) { setSite(found, found.from); save(); }
+}
+function siteLocationField() {
+  const data = ensureHaulData();
+  const label = `<label>현장 위치 (처리장 운반거리)</label>`;
+  if (!data) return `<div class="field">${label}<span class="caption muted">${haulDataError || "행정동 목록을 불러오는 중…"}</span></div>`;
+  const sido = state.siteSido, sgg = state.siteSgg;
+  const option = (value, text, selected) => `<option value="${esc(value)}" ${selected ? "selected" : ""}>${esc(text)}</option>`;
+  const select = (level, placeholder, items) => `<select class="select" data-site="${level}" aria-label="${placeholder}">${option("", placeholder, false)}${items}</select>`;
+  const from = { "ifc-coord": "IFC 현장 좌표에서 인식 · 확인 필요", "ifc-address": "IFC 주소에서 인식 · 확인 필요", manual: "직접 선택" }[state.siteSource] ?? "";
+  const summary = state.siteHaulKm != null
+    ? `가까운 처리시설 3곳 평균 ${num(state.siteHaulKm, 1)}km (최근접 ${num(state.siteNearestKm, 1)}km)${state.siteDong ? "" : " · 시군구 평균"}${from ? ` · ${from}` : ""}${state.haulDistanceKm != null ? " · 직접 입력한 운반거리가 우선" : ""} · 운반 탄소(C2)에만 적용`
+    : `미지정: 운반 탄소(C2)는 전국 기본 ${num(state.p.haul_km_default ?? 10, 0)}km`;
+  return `<div class="field site-location">${label}<div class="row">
+    ${select("sido", "시도", sidoNames(data).map(name => option(name, name, name === sido)).join(""))}
+    ${sido ? select("sgg", "시군구", sggNames(data, sido).map(name => option(name, sggLabel(name), name === sgg)).join("")) : ""}
+    ${sido && sgg ? select("dong", "행정동", dongRows(data, sido, sgg).map(row => option(row[1], row[0], row[1] === state.siteDong)).join("")) : ""}
+    </div><span class="caption muted">${summary}</span></div>`;
+}
+
 // 계산은 pipeline.js가 한다. 화면은 현재 상태를 넘기기만 한다.
 function derive() { return deriveState(state, { rates, defaults, sampleCases }); }
 function officeRecoveryEnabled() { return officeRecoveryEnabledFor(state); }
@@ -203,6 +243,120 @@ async function loadPlan(plan, name, planExample = null) {
   } catch (e) {
     state.error = `계획서 데이터를 읽지 못했습니다: ${e.message}`; render();
   }
+}
+
+/* ---------------- 도면 PDF → AI 판독 → 구조체 모델 ---------------- */
+let drawingJob = null;
+const DRAWING_THUMBS = 60;
+function drawingPanel() {
+  const job = drawingJob;
+  if (!job) return "";
+  const ready = aiEndpoint && providerInfo("gemini").ready;
+  const head = `<div class="drawing-head"><b>${esc(job.fileName)}</b><span class="muted">${job.pageCount ? `${num(job.pageCount)}쪽` : ""}</span>
+    <button type="button" class="btn-link" data-act="drawing-clear">닫기</button></div>`;
+  if (job.status === "error") {
+    const claude = providerInfo("claude").ready, gemini = providerInfo("gemini").ready;
+    const retry = job.images?.length ? `<div class="row">
+      ${gemini ? `<button type="button" class="btn btn-primary btn-sm" data-act="drawing-read" data-v="gemini">Gemini로 다시 시도</button>` : ""}
+      ${claude ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-read" data-v="claude">Claude로 판독</button>` : ""}
+      <button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button></div>` : job.thumbs.length ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button>` : "";
+    return `<div class="drawing-panel">${head}<p class="audit-warn">${esc(job.error)}</p>
+      ${job.location ? `<p class="caption muted">Cloudflare가 요청을 Gemini 미지원 지역(홍콩 등) 서버로 보낸 경우입니다. Worker 설정에서 실행 지역을 미국으로 고정하면 해결됩니다(worker/README.md).</p>` : ""}
+      ${job.busy ? `<p class="caption muted">Gemini 서버가 붐벼서 생긴 일시적인 오류입니다. 잠시 뒤 다시 시도하거나${claude ? " Claude로 판독하세요(Claude 크레딧 사용)" : " 페이지 수를 줄여 보세요"}.</p>` : ""}
+      ${retry}</div>`;
+  }
+  if (job.status === "opening") return `<div class="drawing-panel">${head}<p class="muted">PDF를 여는 중…</p></div>`;
+  if (job.status === "reading") return `<div class="drawing-panel">${head}
+    <div class="ai-step is-run"><div class="ai-step-head"><span class="ai-dot">AI</span><b>${esc(job.stage)}</b><span class="ai-spin" aria-label="진행 중"></span></div>
+    <p class="caption muted">선택한 ${num(job.selected.size)}쪽을 ${job.provider === "claude" ? "Claude" : "Gemini"}가 읽고 있습니다. 도면이 많으면 1~2분 걸릴 수 있습니다.</p></div></div>`;
+  if (job.status === "done") {
+    const r = job.result, p = r.plan, b = p.building;
+    const typical = p.levels[Math.floor((p.levels.length - 1) / 2)]?.layout ?? p.levels[0].layout;
+    const kindLabel = { column: "기둥", beam: "보", wall: "벽", slab: "슬래브", finish: "바닥 마감" };
+    return `<div class="drawing-panel">${head}
+      <div class="drawing-result">
+        <div class="drawing-preview">${layoutSvg(p, typical)}<span class="caption muted">${esc(typical)} 평면 · 주황 기둥, 굵은 선 벽, 가는 선 보, 파란 면 슬래브</span></div>
+        <div>
+          <div class="ai-facts">
+            <div><span>층</span><b>지상 ${num(b.floors_above)}${b.floors_below ? ` · 지하 ${num(b.floors_below)}` : ""}</b></div>
+            <div><span>연면적</span><b>${num(b.area_m2)}㎡</b></div>
+            <div><span>높이</span><b>${num(b.height_m, 1)}m</b></div>
+            <div><span>구조체 부피</span><b>${num(r.volumes.structure, 0)}㎥</b></div>
+            <div><span>폐콘크리트 추정</span><b>${num(r.concreteTons, 0)}t</b></div>
+            <div><span>판독 신뢰도</span><b>${r.confidence == null ? "미표시" : num(r.confidence * 100, 0) + "%"}</b></div>
+          </div>
+          <p class="caption">${Object.entries(r.kinds).map(([k, n]) => `${kindLabel[k] ?? k} ${num(n)}개`).join(" · ")} · 층 ${p.levels.map(lv => esc(lv.name)).join(", ")}</p>
+          ${r.usage ? `<p class="caption muted">${r.provider === "claude" ? "Claude" : "Gemini"} 사용 토큰: 입력 ${num(r.usage.input)} · 출력 ${num(r.usage.output)} (합계 ${num(r.usage.total)})</p>` : ""}
+        </div>
+      </div>
+      ${r.warnings.length ? `<p class="audit-warn">자동으로 고친 점: ${r.warnings.map(esc).join(" / ")}</p>` : ""}
+      ${r.assumptions.length ? `<details><summary>AI가 추정한 내용 ${num(r.assumptions.length)}건</summary><ul>${r.assumptions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></details>` : ""}
+      <p class="caption muted">AI가 도면을 읽어 만든 <b>추정 모델</b>입니다. 층수·면적·부재 수가 도면과 맞는지 확인한 뒤 사용하세요. 고칠 곳이 있으면 JSON을 내려받아 수정하고 '계획서 데이터(JSON) 고르기'로 다시 올리면 됩니다.</p>
+      <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-use">이 데이터로 모델 만들기</button>
+        <button type="button" class="btn btn-outline" data-act="drawing-json">JSON 내려받기</button>
+        <button type="button" class="btn btn-outline" data-act="drawing-back">페이지 다시 고르기</button></div>
+    </div>`;
+  }
+  const done = job.thumbs.length, more = job.pageCount > DRAWING_THUMBS;
+  return `<div class="drawing-panel">${head}
+    <p class="caption">${job.pageCount <= MAX_DRAWING_PAGES ? "모든 페이지를 골라 두었습니다. 구조와 관계없는 페이지는 눌러서 빼세요." : `구조평면도·부재일람표·단면도 페이지를 눌러 고르세요 (최대 ${MAX_DRAWING_PAGES}쪽).`} 파란 테두리 페이지만 Gemini로 보냅니다.${done < Math.min(job.pageCount, DRAWING_THUMBS) ? ` 미리보기 ${num(done)}/${num(Math.min(job.pageCount, DRAWING_THUMBS))}쪽…` : ""}</p>
+    <div class="drawing-thumbs">${job.thumbs.map((src, i) => `<button type="button" class="drawing-thumb${job.selected.has(i + 1) ? " is-on" : ""}" data-act="drawing-page" data-v="${i + 1}" aria-pressed="${job.selected.has(i + 1)}"><img src="${src}" alt="${i + 1}쪽"><span>${i + 1}</span></button>`).join("")}</div>
+    ${more ? `<p class="caption muted">${num(DRAWING_THUMBS)}쪽까지만 미리보기를 보여줍니다. 뒤쪽 페이지는 번호로 넣으세요: <input class="input sm" id="drawing-pages" placeholder="예: 72-75, 80"></p>` : ""}
+    <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-read" ${job.selected.size && ready ? "" : "disabled"}>선택한 ${num(job.selected.size)}쪽 AI로 판독</button>
+      <span class="caption muted">${ready ? "Gemini · 도면 이미지가 Google 서버로 전송됩니다." : "AI 추천 탭에서 Gemini 연결을 먼저 확인하세요."}</span></div>
+  </div>`;
+}
+function drawingPaint() { const box = $("#drawing-box"); if (box) box.innerHTML = drawingPanel(); }
+
+async function startDrawing(file) {
+  const job = { fileName: file.name, status: "opening", pageCount: 0, thumbs: [], selected: new Set(), doc: null };
+  drawingJob = job; checkAiServer(); render();
+  try {
+    job.doc = await openPdf(await file.arrayBuffer());
+    job.pageCount = job.doc.numPages;
+    // 페이지가 적으면 모두 골라 둔다(바로 판독 가능). 많으면 사용자가 구조도면 페이지를 고른다.
+    if (job.pageCount <= MAX_DRAWING_PAGES) for (let n = 1; n <= job.pageCount; n++) job.selected.add(n);
+    job.status = "pick"; drawingPaint();
+    for (let n = 1; n <= Math.min(job.pageCount, DRAWING_THUMBS); n++) {
+      if (drawingJob !== job) return;
+      job.thumbs.push(await renderPage(job.doc, n, 220, 0.6));
+      if (n % 4 === 0 || n === Math.min(job.pageCount, DRAWING_THUMBS)) drawingPaint();
+    }
+  } catch (e) {
+    if (drawingJob !== job) return;
+    job.status = "error"; job.error = `PDF를 열지 못했습니다: ${e.message}`; drawingPaint();
+  }
+}
+async function readDrawingJob(provider = "gemini") {
+  const job = drawingJob;
+  if (!job?.doc) return;
+  job.provider = provider;
+  const typed = ($("#drawing-pages")?.value ?? "").split(",").flatMap(part => {
+    const [a, b] = part.split("-").map(v => parseInt(v, 10));
+    return Number.isFinite(a) ? Array.from({ length: Math.max(1, (Number.isFinite(b) ? b : a) - a + 1) }, (_, i) => a + i) : [];
+  }).filter(n => n >= 1 && n <= job.pageCount);
+  for (const n of typed) if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
+  const pages = [...job.selected].sort((a, b) => a - b).slice(0, MAX_DRAWING_PAGES);
+  const pageKey = pages.join(",");
+  job.status = "reading"; job.stage = "페이지를 고해상도 이미지로 바꾸는 중"; job.busy = false; drawingPaint();
+  const label = provider === "claude" ? "Claude" : "Gemini";
+  try {
+    if (job.imageKey !== pageKey) {
+      job.images = [];
+      for (const n of pages) job.images.push(await renderPage(job.doc, n, 2000, 0.85));
+      job.imageKey = pageKey;
+    }
+    if (drawingJob !== job) return;
+    job.stage = `${label}가 도면을 읽는 중`; drawingPaint();
+    job.result = await readDrawings({ endpoint: aiEndpoint, images: job.images, fileName: job.fileName, provider,
+      onRetry: (n, ms) => { if (drawingJob === job) { job.stage = `${label} 서버가 붐벼 ${Math.round(ms / 1000)}초 뒤 다시 보내는 중 (${n}번째)`; drawingPaint(); } } });
+    if (drawingJob !== job) return;
+    job.status = "done";
+  } catch (e) {
+    if (drawingJob !== job) return;
+    job.status = "error"; job.error = `판독하지 못했습니다: ${e.message}`; job.busy = Boolean(e.busy); job.location = Boolean(e.location);
+  }
+  drawingPaint();
 }
 
 function planAreaFor(plan, scope, referenceScope) {
@@ -261,7 +415,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
   const version = ++loadVersion;
   state.busy = "IFC를 읽는 중입니다…"; state.error = ""; state.formError = ""; render();
   try {
-    const { parseIfc } = await import("./ifc.js?v=ifc-scenario-20261207");
+    const { parseIfc } = await import("./ifc.js?v=haul-c2-20261209");
     const model = await parseIfc(buffer);
     if (!model.elements.some(e => e.category !== "other" && e.volume > 0)) throw new Error("비용 산정에 사용할 건축 부재 물량을 찾지 못했습니다.");
     const digest = globalThis.crypto?.subtle ? await sha256(buffer) : null;
@@ -343,6 +497,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
     state.scenarioFloor = ""; state.scenarioMethod = "";
     state.reportUsesManual = Boolean(model.scenario);
     state.tab = model.scenario ? "compare" : "model"; state.colorMode = "stream";
+    if (!previous?.siteSource) applyIfcSite();
   } catch (e) {
     if (version !== loadVersion) return;
     state.tab = "model";
@@ -433,8 +588,10 @@ function modelWorkbench(d) {
     <section class="model-info">
       <h2>모델 정보</h2>
       <div class="drop" id="drop">
-        <p class="model-file">${isIfc ? esc(state.fileName) : state.source === "area" ? "면적 기반 분석" : "IFC 파일을 선택하거나 여기에 놓으세요."}</p>
+        <p class="model-file">${isIfc ? esc(state.fileName) : state.source === "area" ? "면적 기반 분석" : "IFC 또는 도면 PDF를 선택하거나 여기에 놓으세요."}</p>
         <label class="btn btn-primary model-upload">IFC 파일 불러오기 <span aria-hidden="true">↑</span><input type="file" id="file" accept=".ifc"></label>
+        <label class="btn btn-primary model-upload">도면 PDF 파일 불러오기 <span aria-hidden="true">↑</span><input type="file" id="drawingfile" accept=".pdf,application/pdf"></label>
+        <span class="caption muted model-upload-note">도면 PDF는 AI(Gemini)가 구조도면을 읽어 모델을 만듭니다.</span>
         <button class="btn btn-outline" data-act="sample">예시 모델 불러오기</button>
         <button class="btn btn-outline" data-act="area">IFC 없이 면적으로 계산</button>
         ${state.busy ? `<p role="status" class="badge badge-info">${esc(state.busy)}</p>` : ""}
@@ -457,6 +614,7 @@ function modelWorkbench(d) {
 function modelTab(d) {
   const input = `
     ${modelWorkbench(d)}
+    <div id="drawing-box">${drawingPanel()}</div>
     <section class="card model-settings">
       <h2>물량과 현장 조건</h2>
       <details class="plan-source"><summary>해체계획서 데이터로 모델 만들기</summary>
@@ -477,6 +635,7 @@ function modelTab(d) {
           concreteCaseFor(state.concreteCase))}</select><span class="caption muted">기본은 양쪽 순수 비율 66%. 중간·양호와 조사 B안은 선택형 가정입니다. 조사 B안의 공법별 비율은 ‘근거·민감도’에서 확인할 수 있습니다.</span></label>
         <div class="field"><label>용도·구조 (원단위 기준)</label><select class="select" data-set="usage">${Object.keys(rates.wasteUnits).map((u) => `<option ${u === state.usage ? "selected" : ""}>${u}</option>`).join("")}</select></div>
         <div class="field"><label>대지 조건 (장비 구성)</label><select class="select" data-set="site">${Object.entries(SITES).map(([k, v]) => `<option value="${k}" ${k === state.site ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        ${siteLocationField()}
         <div class="field"><label>발파 해체 검토</label><label class="row"><input type="checkbox" data-set="blastAllowed" ${state.blastAllowed ? "checked" : ""} ${state.site === "tight" || state.site === "restricted" ? "disabled" : ""}> 주변 이격·진동 허용 여건이 확인된 현장</label><span class="caption muted">인접 건물이 가깝거나 유동인구가 많은 도심은 발파를 쓰지 않으므로 기본은 꺼 둡니다.</span></div>
         ${state.source === "ifc" ? `<div class="field"><label>모델에 없는 내장재</label><label class="row"><input type="checkbox" data-set="supplement" ${d?.openSteelFrame ? "disabled" : state.supplement ? "checked" : ""}> ${d?.openSteelFrame ? "개방형 철골 · 보충 생략" : "원단위로 보충한다"}</label></div>` : ""}
       </div>
@@ -524,7 +683,7 @@ function modelTab(d) {
           ${numeric("haulDistanceKm", "현장→처리장 운반거리 (km)", { placeholder: "기본 30 km" })}
           ${numeric("transportCrush", "일괄 압쇄 수집·운반 견적 (원, VAT 별도)")}
           ${numeric("transportSel", "전면 분별 수집·운반 견적 (원, VAT 별도)")}
-          <p class="caption muted">양쪽 견적이 있으면 현장 견적을 사용합니다. 그 외에는 상차비에 30km 계약 단가를 거리 비례로 환산한 운반비를 더합니다. 처리 견적에 운반비가 포함돼 있다면 해당 운반 견적에 0원을 입력하세요.</p>
+          <p class="caption muted">입력한 운반거리는 운반비와 운반 탄소(C2)에 함께 씁니다. 비워 두면 운반비는 30km 계약 단가, 운반 탄소는 현장 위치의 처리시설 거리(위치가 없으면 전국 기본 10km)를 씁니다. 양쪽 견적이 있으면 운반비는 현장 견적을 사용합니다. 그 외에는 상차비에 30km 계약 단가를 거리 비례로 환산한 운반비를 더합니다. 처리 견적에 운반비가 포함돼 있다면 해당 운반 견적에 0원을 입력하세요.</p>
           <fieldset><legend>창틀 회수 · 현장 확인값</legend>
           ${d?.q.windowMode ? `<p>${WINDOW_ASSUMPTION}. 주택의 재질 미확인 창틀은 PVC, 그 외는 알루미늄으로 추정합니다. 창호 유리는 혼합 반출합니다.</p>${numeric("glassPdPerM2","창짝·유리 철거 공수 (인·일/㎡)",{placeholder:"미입력 시 창짝 실측 품 참조"})}` : ""}
           <p>유리·보강철을 제외한 프레임 중량을 입력하세요. 규격이 여러 개면 전체 순중량을 총 세트 수로 나눈 값을 사용하세요. 계근한 전체 중량은 1묶음으로 입력할 수 있습니다. 공법별 회수율이 같으면 같은 %를 입력하세요.</p>
@@ -1581,6 +1740,15 @@ function optimizeTab(d) {
 }
 
 const tco2 = (v, d = 1) => `${v < 0 ? "−" : ""}${num(Math.abs(v), d)}`;
+// 혼합잔재 처리 계수 범위(단가 표 최소~최대)를 적용한 감축량 범위 문구
+// 혼합잔재 톤수가 같아 범위가 한 값이면 표시하지 않는다.
+const residueRangeText = (crush, result, p, d = 1) => {
+  const range = residueSavedRange(crush, result, p, rates.params.co2_mixed_residue);
+  if (!range || range.hi - range.lo < 0.5 * 10 ** -d) return "";
+  if (range.lo >= 0) return `감축 ${num(range.lo, d)}~${num(range.hi, d)} tCO₂`;
+  if (range.hi <= 0) return `증가 ${num(-range.hi, d)}~${num(-range.lo, d)} tCO₂`;
+  return `${tco2(range.lo, d)}~${tco2(range.hi, d)} tCO₂ (음수 = 증가)`;
+};
 function scenarioPicker(id, label, useManual = false) {
   return `<div class="seg scenario-picker" role="group" aria-label="${label}">
     <input type="radio" id="${id}-manual" name="${id}" value="manual" ${useManual ? "checked" : ""}><label for="${id}-manual">내 선택</label>
@@ -1604,7 +1772,7 @@ const IMPACT_PHOTOS = [
 ];
 
 // 환경 효과를 건물 규모·비용 기준으로 환산: 연면적당 감축량, 감축 1t당 비용, 폐콘크리트 회수, 혼합 폐기물 감소.
-function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUptake) {
+function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUptake, p) {
   const kets = CARBON_REFS[0].value;
   const rows = scenarios.map(({ key, result }) => {
     const saved = crush.carbon.net - result.carbon.net;
@@ -1614,6 +1782,8 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
     const recoveredShare = concreteTons > 0 ? Math.abs(recovered) / concreteTons * 100 : null;
     const perArea = area > 0 ? Math.abs(saved) * 1000 / area : null;
     const treeNote = annualTreeUptake > 0 && Math.abs(saved) > 0 ? ` · 소나무 ${num(Math.abs(saved) / annualTreeUptake)}그루의 1년 흡수량` : "";
+    const rangeText = residueRangeText(crush, result, p);
+    const rangeNote = rangeText ? ` · 혼합잔재 계수 범위 적용 시 ${rangeText}` : "";
     const abates = saved >= 1;
     const perTon = abates ? cost / saved : null;
     const costCaption = saved <= 1e-6 ? "일괄 압쇄보다 탄소가 줄지 않는 조합입니다."
@@ -1626,7 +1796,7 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
         total: perArea == null ? "" : `총 ${saved < 0 ? "증가" : "감축"} ${num(Math.abs(saved), 1)} tCO₂`,
         value: perArea == null ? num(Math.abs(saved), 1) : num(perArea, 1),
         unit: perArea == null ? "tCO₂" : "kgCO₂/㎡",
-        caption: perArea == null ? "일괄 압쇄 대비 예상 순배출 변화" : `연면적 ${num(area)}㎡ 기준${treeNote}`,
+        caption: perArea == null ? `일괄 압쇄 대비 예상 순배출 변화${rangeNote}` : `연면적 ${num(area)}㎡ 기준${treeNote}${rangeNote}`,
       },
       {
         label: "탄소 감축 1t당 비용",
@@ -1749,7 +1919,7 @@ function treeFeatures(data) {
 function ensureTreeModels() {
   if (treeData.status !== "idle") return;
   treeData.status = "loading";
-  json("insight-dataset.json?v=environmental-value-20261207").then(data => {
+  json("insight-dataset.json?v=haul-c2-20261209").then(data => {
     const rows = data.rows.map(row => ({ ...row, ...Object.fromEntries(TREE_TARGETS.map(t => [t.key, t.of(row)])) }));
     const features = treeFeatures(data);
     const models = TREE_TARGETS.map(target => ({ target, tree: trainTree(rows, features, target.key, TREE_OPTS),
@@ -2131,6 +2301,7 @@ async function checkAiServer() {
     }
   } catch { aiServer = { checked: aiEndpoint, ok: false, model: "", providers: null }; }
   if (state.tab === "ai") render();
+  else drawingPaint();
 }
 
 function aiTab(d) {
@@ -2190,6 +2361,7 @@ function impactTab(d) {
       <span class="impact-scenario-label">${esc(label)}</span>
       <strong class="impact-scenario-value${saved <= -0.005 ? " is-increase" : ""}">${Math.abs(saved) < 0.005 ? "순배출 변화 0.01t 미만" : `${num(Math.abs(saved), 2)} tCO₂ ${saved < 0 ? "증가" : "감축"}`}</strong>
       <span class="impact-scenario-recovery">고품질 회수율 ${pct(result.recovery.rate)}</span>
+      ${residueRangeText(crush, result, p, 2) ? `<span class="impact-scenario-range caption muted">혼합잔재 계수 범위 적용 시 ${residueRangeText(crush, result, p, 2)}</span>` : ""}
     </label>`;
   }).join("");
   const chartRows = scenarios.map(({ key, label, result }) => [
@@ -2231,7 +2403,8 @@ function impactTab(d) {
           <tr><td colspan="4"><b>해체·처리 단계 (C1–C4 중 산정 항목)</b></td></tr>
           ${row("장비 연료 (굴착기)", cc.ops, bc.ops, -1)}
           ${row("구조체 공법 차이", cc.method, bc.method, -1)}
-          ${row("혼합잔재 처리 (기본: 매립 장비 연료)", cc.residue, bc.residue, -1)}
+          ${row("혼합잔재 처리 (매립·소각 평균)", cc.residue, bc.residue, -1)}
+          ${row(`운반 (C2 · ${num(cc.haulKm, 1)}km)`, cc.haul, bc.haul, -1)}
           ${row("소계 (C)", cc.emitted, bc.emitted, -1)}
           <tr><td colspan="4"><b>재활용 효과 (모듈 D · 시스템 경계 밖 이득, 별도 표기)</b></td></tr>
           ${row("철 재활용으로 피한 배출", -cc.credit.steel, -bc.credit.steel, -1)}
@@ -2247,7 +2420,7 @@ function impactTab(d) {
     ${ifcBasisNotice(d)}
     <div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택">${tiles}</div>
     ${impactCarbonBalance(crush, scenarios)}
-    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year)}
+    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year, p)}
     <div class="impact-comparison grid-2">
       <section class="card workspace-panel"><h2>조합별 탄소 감축량</h2><p class="caption muted">일괄 압쇄 대비 · 음수는 탄소 배출이 늘어난 경우입니다.</p>${barGroup(chartRows)}</section>
       <section class="card workspace-panel"><h2>고품질 자재 회수율</h2>${scenarios.map(recoveryShare).join("")}</section>
@@ -2262,7 +2435,7 @@ function impactTab(d) {
       </section>
       <section class="card">${basis}</section>
     </div>
-    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t)입니다. C2 운반 배출과 매립 메탄은 제외합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
+    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t, ADEME 혼합 건설폐기물 폐기 단계 평균), 운반(C2: 처리비를 내고 반출하는 톤수 × ${num(crush.carbon.haulKm, 1)}km × ${num(p.co2_haul_kg_per_tkm, 3)} kgCO₂e/t·km)입니다. 운반거리는 ${crush.carbon.haulBasis === "input" ? "직접 입력한 값" : crush.carbon.haulBasis === "site" ? "현장 위치(행정동)에서 가까운 중간처리업체 3곳까지의 평균 도로거리" : `현장 위치를 고르지 않아 전국 기본값(행정동별 가까운 처리시설 3곳 평균의 인구 가중 중앙값, 범위 ${num(rates.params.haul_km_default.min, 1)}~${num(rates.params.haul_km_default.max, 1)}km)`}입니다. 매각 자재의 운반과 매립 메탄은 제외합니다. 혼합잔재 계수는 잔재 속 플라스틱 비율과 소각 비율에 따라 크게 달라지므로 ${num(rates.params.co2_mixed_residue.min * 1000, 1)}(전량 매립·장비 연료만)~${num(rates.params.co2_mixed_residue.max * 1000, 0)} kgCO₂/t 범위를 적용한 감축량을 함께 표시합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
     </details></div>`;
 }
 
@@ -3325,6 +3498,24 @@ document.addEventListener("click", async (e) => {
     if (!Object.hasOwn(SORT_SCOPES, t.dataset.v) || state.sortScope === t.dataset.v) return;
     state.sortScope = t.dataset.v; sim = null; save(); return render();
   }
+  if (act === "drawing-page") {
+    const n = Number(t.dataset.v), job = drawingJob;
+    if (!job || job.status !== "pick") return;
+    if (job.selected.has(n)) job.selected.delete(n); else if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
+    return drawingPaint();
+  }
+  if (act === "drawing-read") return readDrawingJob(t.dataset.v === "claude" ? "claude" : "gemini");
+  if (act === "drawing-back") { if (drawingJob) { drawingJob.status = drawingJob.doc ? "pick" : "error"; drawingPaint(); } return; }
+  if (act === "drawing-clear") { drawingJob?.doc?.destroy?.(); drawingJob = null; return drawingPaint(); }
+  if (act === "drawing-json") {
+    if (drawingJob?.result) download(drawingJob.fileName.replace(/\.pdf$/i, "") + "_AI판독.json", JSON.stringify(drawingJob.result.plan, null, 1), "application/json");
+    return;
+  }
+  if (act === "drawing-use") {
+    const job = drawingJob;
+    if (!job?.result) return;
+    return loadPlan(job.result.plan, `${job.fileName} (AI 판독)`);
+  }
   if (act === "ai-provider") {
     if (!PROVIDERS[t.dataset.v] || !providerInfo(t.dataset.v).ready || aiRun.running) return;
     aiProvider = t.dataset.v; store.setItem(AI_PROVIDER_KEY, aiProvider); return render();
@@ -3517,6 +3708,7 @@ document.addEventListener("change", async (e) => {
     }
     sim = null; return render();
   }
+  if (t.id === "drawingfile" && t.files[0]) { const file = t.files[0]; t.value = ""; return startDrawing(file); }
   if (t.id === "planfile" && t.files[0]) {
     try { return loadPlan(JSON.parse(await t.files[0].text()), t.files[0].name); }
     catch (e) { state.error = `JSON을 읽지 못했습니다: ${e.message}`; return render(); }
@@ -3549,6 +3741,13 @@ document.addEventListener("change", async (e) => {
     if (meta.optional && !t.value) state.p[key] = -1;
     else if (!meta.locked && t.value && validRate(key, v)) state.p[key] = v;
     else return render();
+  }
+  else if (t.dataset.site && haulData) {
+    const level = t.dataset.site, value = t.value || undefined;
+    if (level === "sido") setSite(value ? { sido: value } : null, "manual");
+    else if (level === "sgg") setSite(value ? sggDistance(haulData, state.siteSido, value) : { sido: state.siteSido }, "manual");
+    else setSite(value ? findDong(haulData, value) : sggDistance(haulData, state.siteSido, state.siteSgg), "manual");
+    if (state.siteHaulKm == null) state.siteSource = undefined;
   }
   else if (t.dataset.set === "estimateServiceArea") state.estimateServiceArea = t.checked;
   else if (t.dataset.set === "cutScopeChecked" || /^cutReference(Common|Crush|Sel)$/.test(t.dataset.set)) state[t.dataset.set] = t.checked;
@@ -3614,6 +3813,7 @@ document.addEventListener("drop", async (e) => {
   if (!$("#drop")) return;
   e.preventDefault();
   const f = e.dataTransfer.files[0];
+  if (f && /\.pdf$/i.test(f.name)) return startDrawing(f);
   if (f) loadIfc(await f.arrayBuffer(), f.name);
 });
 

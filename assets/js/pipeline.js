@@ -1,12 +1,12 @@
 // 계산 흐름: 화면 상태(입력값) → 분류 → 물량 → 부재별 공법 조합 비교. 화면(app.js)과 서버(nijja Worker)가 같이 쓴다.
 // DOM·fetch·localStorage를 쓰지 않는다. state는 app.js의 상태와 같은 모양의 보통 객체면 된다.
 // 계산 방식을 바꿀 때는 이 파일(과 scenario.js·classify.js 등 엔진 모듈)을 고치면 화면과 서버 결과가 함께 바뀐다.
-import { PLAN_GROUPS, STRUCT_GROUPS, FLOOR_STRUCT_METHODS, OBJECTIVES, structureShares, planOptions, planScore, compareScoredPlans, compareCarbonPlans, costScenario, concreteCut, steelDismantling, compare, quantitiesFromArea, CONCRETE_CASES, PRESS_FINISH_BASELINE, workScheduleIssues, streamTons } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { PLAN_GROUPS, STRUCT_GROUPS, FLOOR_STRUCT_METHODS, OBJECTIVES, structureShares, planOptions, planScore, compareScoredPlans, compareCarbonPlans, costScenario, concreteCut, steelDismantling, compare, quantitiesFromArea, CONCRETE_CASES, PRESS_FINISH_BASELINE, workScheduleIssues, streamTons } from "./scenario.js?v=haul-c2-20261209";
 import { SCOPES, calibrateStructure } from "./calibration.js?v=ifc-assigned-input-20261207";
 import { applyAreaMaterialQuantities } from "./insight-data.js?v=ifc-assigned-input-20261207";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, isStructuralSteelPart, isOpenSteelFrame, elementResults, reconcileElementResults } from "./classify.js?v=ifc-assigned-input-20261207";
 import { num } from "./charts.js?v=reclaim-workspace-20261203";
-import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-20261207";
+import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=haul-c2-20261209";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { elementMethod } from "./method-map.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
@@ -41,7 +41,7 @@ export const workFields = concreteCutModes.flatMap(([, , suffix]) => Object.keys
 export const separationLaborFields = ["serviceSeparationPd", "metalSeparationPd", "woodFloorM2", "pvcFloorM2"];
 export const concreteCaseFor = key => Object.hasOwn(CONCRETE_CASES, key) ? key : "same";
 export const caseFields = ["scopeConfirmed", "basementCapOwner", "includeFoundation", "asbestosStatus", ...workFields, ...cutProjectFields, ...separationLaborFields, "selectiveEquipmentQuote", "selectiveEquipmentHours", "height", "equipment", "scope", "structure", "scaffold", "equipmentCrewPeriod", "craneDays", "parallelGain", "overlap", "mixedMineral", "mixedCombustible",
-  "cleanCrush", "cleanSel", "cleanPrice", "transportCrush", "transportSel", "haulDistanceKm", "cableCrush", "cableSel", "cablePrice", "cableCommon", "copperPipeSold", "pipeInstalled", "cableInstalled", "officeMaterials", "estimateServiceArea", ...frameFields, ...disposalFields, "glassPdPerM2", "mountedBucket", "mountedLarge", "carpenterShare", "boardM2", "tileM2", "pvcM2", "alM2", "generalFinishPd", "panelTons", "groundFloors", "mountedProduction", "smallHours", "largeHours", "smallPrice", "largePrice", "concurrentHours", "cutSel", "cutCrush", "cutCommon", "steelTons", ...concreteCutFields, "openSteelCrushQuote", "openSteelSelectiveQuote", "openSteelCrushDays", "openSteelSelectiveDays"];
+  "cleanCrush", "cleanSel", "cleanPrice", "transportCrush", "transportSel", "haulDistanceKm", "siteSido", "siteSgg", "siteDong", "siteHaulKm", "siteNearestKm", "siteSource", "cableCrush", "cableSel", "cablePrice", "cableCommon", "copperPipeSold", "pipeInstalled", "cableInstalled", "officeMaterials", "estimateServiceArea", ...frameFields, ...disposalFields, "glassPdPerM2", "mountedBucket", "mountedLarge", "carpenterShare", "boardM2", "tileM2", "pvcM2", "alM2", "generalFinishPd", "panelTons", "groundFloors", "mountedProduction", "smallHours", "largeHours", "smallPrice", "largePrice", "concurrentHours", "cutSel", "cutCrush", "cutCommon", "steelTons", ...concreteCutFields, "openSteelCrushQuote", "openSteelSelectiveQuote", "openSteelCrushDays", "openSteelSelectiveDays"];
 export const defaultSiteInputs = { equipment: "auto", scope: "unknown", structure: "rc", scaffold: "yes", site: "normal", equipmentCrewPeriod: "structure" };
 
 export function usesBasement(scope, model) {
@@ -73,7 +73,10 @@ export function projectInputs(state) {
     smallHours: state.smallHours, largeHours: state.largeHours, smallPrice: state.smallPrice, largePrice: state.largePrice, concurrentHours: state.concurrentHours, cutSel: state.cutSel, cutCrush: state.cutCrush, cutCommon: state.cutCommon,
     craneDays: state.craneDays, groundFloors: state.groundFloors, mountedProduction: state.mountedProduction, parallelGain: (state.parallelGain ?? 0) / 100, overlap: (state.overlap ?? 0) / 100,
     mixedMineral: (state.mixedMineral ?? 0) / 100, mixedCombustible: (state.mixedCombustible ?? 0) / 100,
-    transportCrush: state.transportCrush, transportSel: state.transportSel, haulDistanceKm: state.haulDistanceKm,
+    transportCrush: state.transportCrush, transportSel: state.transportSel,
+    haulDistanceKm: state.haulDistanceKm,
+    // 현장 위치(행정동)의 처리시설 거리는 운반 탄소(C2)에만 쓴다. 운반비는 직접 입력한 거리나 30km 계약 단가 그대로.
+    siteHaulKm: state.siteHaulKm,
     serviceSeparationPd: state.serviceSeparationPd, metalSeparationPd: state.metalSeparationPd,
     selectiveEquipmentQuote: state.selectiveEquipmentQuote, selectiveEquipmentHours: state.selectiveEquipmentHours,
     workSchedule: Object.fromEntries(concreteCutModes.map(([mode, , suffix]) => [mode,
