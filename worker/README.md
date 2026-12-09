@@ -1,9 +1,9 @@
 # AI 중계 서버 (Cloudflare Worker)
 
-사이트의 **AI 추천** 탭이 Gemini를 부를 때 거치는 작은 서버입니다. API 키는 이 Worker에만 저장되고 GitHub 코드에는 들어가지 않습니다.
+사이트의 **AI 추천** 탭이 Gemini 또는 Claude를 부를 때 거치는 작은 서버입니다. API 키는 이 Worker에만 저장되고 GitHub 코드에는 들어가지 않습니다.
 
 ```
-GitHub Pages 사이트  →  Cloudflare Worker (키 보관)  →  Gemini API
+GitHub Pages 사이트  →  Cloudflare Worker (키 보관)  →  Gemini API 또는 Claude API
 ```
 
 ## 설정 (10분)
@@ -13,9 +13,11 @@ GitHub Pages 사이트  →  Cloudflare Worker (키 보관)  →  Gemini API
 3. **코드 붙여넣기**: *Edit code* → 기존 코드를 모두 지우고 `reclaim-ai-worker.js` 내용을 붙여넣기 → *Deploy*
 4. **키 등록**: Worker 화면 *Settings* → *Variables and Secrets* → *Add*
    - Type **Secret**, Name `GEMINI_API_KEY`, Value = Google AI Studio에서 받은 키 → *Deploy*
-   - (선택) Type Text, `MODEL` = 다른 Gemini 모델 이름
+   - Type **Secret**, Name `ANTHROPIC_API_KEY`, Value = Claude Console에서 받은 키 → *Deploy*
+   - 둘 중 하나만 넣어도 됩니다. 넣은 쪽만 사이트의 모델 선택 버튼이 켜집니다.
+   - (선택) Type Text, `GEMINI_MODEL` / `CLAUDE_MODEL` = 다른 모델 이름 (기본 gemini-4-hydrogen / claude-sonnet-5-5)
    - (선택) Type Text, `ALLOWED_ORIGIN` = 사이트 주소 (기본 `https://prettyapple03.github.io`, 쉼표로 여러 개)
-5. **확인**: 브라우저에서 `https://reclaim-ai.<계정>.workers.dev` 를 열어 `{"ok":true,...}` 가 보이면 성공
+5. **확인**: 브라우저에서 `https://reclaim-ai.<계정>.workers.dev` 를 열어 `{"ok":true,...,"providers":{"gemini":{"ready":true...},"claude":{"ready":true...}}}` 가 보이면 성공 (ready가 true인 모델만 사용 가능)
 6. **사이트에 연결**: AI 추천 탭 → *AI 서버 설정* 에 Worker 주소를 넣고 저장.
    모든 방문자에게 기본으로 쓰게 하려면 `assets/data/ai-config.json` 의 `endpoint` 에 주소를 넣습니다.
 

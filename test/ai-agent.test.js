@@ -91,3 +91,26 @@ test("에이전트: choose_plan으로 후보 중 하나를 고른다", async () 
   assert.deepEqual(declared.find(t => t.name === "choose_plan").parameters.properties.plan_id.enum, ["P1", "P2"]);
   assert.equal(runTool("choose_plan", { plan_id: "P9" }, ctx).error != null, true);
 });
+
+test("에이전트(Claude): tool_use를 실행해 tool_result로 돌려준다", async () => {
+  const { candidateRows, claudeTools } = await import("../assets/js/ai-agent.js");
+  const candidates = candidateRows([{ tag: "순비용 최소", option: plans.best }], plans.crush);
+  const ctx = { q, p, objective: "balance", target: targetOf(q), cases, similar: [], items: [], summary: buildingSummary(q), digest: planDigest(plans), candidates };
+  const tools = claudeTools(ctx);
+  assert.equal(tools.find(t => t.name === "evaluate_methods").input_schema.type, "object");
+  assert.equal(tools.find(t => t.name === "evaluate_methods").input_schema.properties.blast_allowed.type, "boolean");
+  const sent = [];
+  const replies = [
+    { content: [{ type: "text", text: "확인합니다." }, { type: "tool_use", id: "tu1", name: "choose_plan", input: { plan_id: "P1", reason: "가장 싸다" } }], stop_reason: "tool_use" },
+    { content: [{ type: "text", text: "## 최종 추천안\n추천합니다." }], stop_reason: "end_turn" },
+  ];
+  const fetchImpl = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, json: async () => replies.shift() }; };
+  const out = await runAgent({ endpoint: "x", ctx, provider: "claude", fetchImpl });
+  assert.equal(out.provider, "claude");
+  assert.equal(out.choice.id, "P1");
+  assert.equal(sent[0].provider, "claude");
+  assert.ok(sent[0].system && Array.isArray(sent[0].messages));
+  const result = sent[1].messages[2].content[0];
+  assert.equal(result.type, "tool_result");
+  assert.equal(result.tool_use_id, "tu1");
+});

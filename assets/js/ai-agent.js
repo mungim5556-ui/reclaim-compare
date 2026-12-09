@@ -248,42 +248,75 @@ export const TOOL_LABEL = {
   choose_plan: "추천 조합 선택",
 };
 
-// Gemini generateContent 형식(중계 서버가 키를 붙여 전달). 도구 호출을 받으면 실행해 결과를 돌려주고 반복한다.
-export async function runAgent({ endpoint, ctx, onEvent = () => {}, fetchImpl = fetch, maxTurns = 6, signal }) {
-  ctx.choice = null;
-  const contents = [{ role: "user", parts: [{ text: `대상 건물을 검토해 해체 공법을 추천해 주세요. 먼저 정리된 자료입니다.\n${JSON.stringify({
+export const PROVIDERS = { gemini: "Gemini", claude: "Claude" };
+
+// Gemini 스키마(대문자 type)를 Claude용 JSON Schema(소문자 type)로 바꾼다.
+function toJsonSchema(schema) {
+  if (Array.isArray(schema)) return schema.map(toJsonSchema);
+  if (!schema || typeof schema !== "object") return schema;
+  return Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, k === "type" && typeof v === "string" ? v.toLowerCase() : toJsonSchema(v)]));
+}
+export function claudeTools(ctx) {
+  return agentTools(ctx).map(t => ({ name: t.name, description: t.description, input_schema: t.parameters ? toJsonSchema(t.parameters) : { type: "object", properties: {} } }));
+}
+
+function firstMessage(ctx) {
+  return `대상 건물을 검토해 해체 공법을 추천해 주세요. 먼저 정리된 자료입니다.\n${JSON.stringify({
     building: ctx.summary,
     candidates: (ctx.candidates ?? []).map(candidateView),
     similar_cases: runTool("find_similar_cases", { k: 3 }, ctx),
     current_ranking: ctx.digest,
     checklist: runTool("get_checklist", {}, ctx),
-  })}\n필요하면 도구로 조건을 바꿔 확인한 뒤 최종 답을 써 주세요.` }] }];
-  const tools = [{ functionDeclarations: agentTools(ctx) }];
-  for (let turn = 0; turn < maxTurns; turn++) {
-    const res = await fetchImpl(endpoint, {
-      method: "POST", headers: { "content-type": "application/json" }, signal,
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools, generationConfig: { temperature: 0.3, maxOutputTokens: 4096 } }),
-    });
+  })}\n필요하면 도구로 조건을 바꿔 확인한 뒤 최종 답을 써 주세요.`;
+}
+function callTool(name, args, ctx, onEvent) {
+  onEvent({ type: "tool", name, args });
+  let result;
+  try { result = runTool(name, args, ctx); } catch (e) { result = { error: e.message }; }
+  onEvent({ type: "tool-done", name, args, result });
+  return result;
+}
+
+// 중계 서버(Cloudflare Worker)에 provider를 붙여 보내면 서버가 해당 키로 전달한다. 도구 호출을 받으면 실행해 돌려주고 반복한다.
+export async function runAgent({ endpoint, ctx, provider = "gemini", onEvent = () => {}, fetchImpl = fetch, maxTurns = 6, signal }) {
+  ctx.choice = null;
+  const post = async body => {
+    const res = await fetchImpl(endpoint, { method: "POST", headers: { "content-type": "application/json" }, signal, body: JSON.stringify({ provider, ...body }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error?.message || `AI 서버 오류 (${res.status})`);
-    const content = data?.candidates?.[0]?.content;
-    const parts = content?.parts ?? [];
-    const calls = parts.filter(p => p.functionCall);
-    if (!calls.length) {
-      const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join("").trim();
-      if (!text) throw new Error("AI가 빈 답을 보냈습니다.");
-      return { text, turns: turn + 1, choice: ctx.choice };
+    return data;
+  };
+  const finish = (text, turn) => {
+    if (!text) throw new Error("AI가 빈 답을 보냈습니다.");
+    return { text, turns: turn + 1, choice: ctx.choice, provider };
+  };
+  if (provider === "claude") {
+    const messages = [{ role: "user", content: firstMessage(ctx) }];
+    const tools = claudeTools(ctx);
+    for (let turn = 0; turn < maxTurns; turn++) {
+      const data = await post({ system: SYSTEM_PROMPT, messages, tools, max_tokens: 4096, temperature: 0.3 });
+      const blocks = Array.isArray(data?.content) ? data.content : [];
+      const calls = blocks.filter(b => b.type === "tool_use");
+      if (!calls.length) return finish(blocks.filter(b => b.type === "text").map(b => b.text).join("").trim(), turn);
+      messages.push({ role: "assistant", content: blocks });
+      messages.push({ role: "user", content: calls.map(call => ({
+        type: "tool_result", tool_use_id: call.id, content: JSON.stringify(callTool(call.name, call.input ?? {}, ctx, onEvent)),
+      })) });
     }
-    contents.push(content); // 생각 서명(thoughtSignature)까지 그대로 돌려줘야 한다
-    const responses = [];
-    for (const { functionCall: call } of calls) {
-      onEvent({ type: "tool", name: call.name, args: call.args ?? {} });
-      let result;
-      try { result = runTool(call.name, call.args ?? {}, ctx); } catch (e) { result = { error: e.message }; }
-      onEvent({ type: "tool-done", name: call.name, args: call.args ?? {}, result });
-      responses.push({ functionResponse: { name: call.name, ...(call.id ? { id: call.id } : {}), response: { result } } });
+  } else {
+    const contents = [{ role: "user", parts: [{ text: firstMessage(ctx) }] }];
+    const tools = [{ functionDeclarations: agentTools(ctx) }];
+    for (let turn = 0; turn < maxTurns; turn++) {
+      const data = await post({ systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] }, contents, tools, generationConfig: { temperature: 0.3, maxOutputTokens: 4096 } });
+      const content = data?.candidates?.[0]?.content;
+      const parts = content?.parts ?? [];
+      const calls = parts.filter(p => p.functionCall);
+      if (!calls.length) return finish(parts.filter(p => p.text && !p.thought).map(p => p.text).join("").trim(), turn);
+      contents.push(content); // 생각 서명(thoughtSignature)까지 그대로 돌려줘야 한다
+      contents.push({ role: "user", parts: calls.map(({ functionCall: call }) => ({ functionResponse: {
+        name: call.name, ...(call.id ? { id: call.id } : {}), response: { result: callTool(call.name, call.args ?? {}, ctx, onEvent) },
+      } })) });
     }
-    contents.push({ role: "user", parts: responses });
   }
   throw new Error("AI가 정해진 횟수 안에 답을 끝내지 못했습니다.");
 }

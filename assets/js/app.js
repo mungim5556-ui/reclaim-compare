@@ -25,7 +25,7 @@ import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-202
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=pipeline-20261208";
-import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL } from "./ai-agent.js?v=ai-pick-20261209";
+import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS } from "./ai-agent.js?v=ai-provider-20261209";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -1364,7 +1364,7 @@ function resultCards(d, selection) {
         const planName = key === "manual" ? (d.manualPlan.structureByElement ? "IFC 부재별 공법 배치"
           : d.manualPlan.structureBySegment ? "직접 지정한 층별 공법" : planLabel(d.manualPlan)) : resultOption(d, key).label;
         const abatement = key === "environmental" ? d.environmental.deltas.abatementCostPerTon : null;
-        const aiBadge = key === "ai" ? `<span class="ai-badge ${aiRun.pick?.source === "ai" ? "is-ai" : ""}">${aiRun.pick?.source === "ai" ? "Gemini" : "규칙 기반"}</span>` : "";
+        const aiBadge = key === "ai" ? `<span class="ai-badge ${aiRun.pick?.source === "ai" ? "is-ai" : ""}">${aiRun.pick?.source === "ai" ? esc(PROVIDERS[aiRun.pick.provider] ?? "AI") : "규칙 기반"}</span>` : "";
         return `<button type="button" class="result-card${key === "ai" ? " result-card-ai" : ""}" ${focus(key)}>
           <span class="result-card-title"><span>${esc(label)} ${aiBadge}</span><span aria-hidden="true">↗</span></span>
           <span class="result-card-plan">${esc(planName)}</span>
@@ -1979,7 +1979,11 @@ const rawCaseById = new Map(validationDoc.cases.map(c => [c.id, c]));
 const AI_ENDPOINT_KEY = "rc.aiEndpoint";
 let aiEndpoint = store.getItem(AI_ENDPOINT_KEY) ?? aiConfig.endpoint ?? "";
 let aiRun = { key: "", running: false, steps: [], final: null, ctx: null, pick: null };
-let aiServer = { checked: "", ok: null, model: "" };
+let aiServer = { checked: "", ok: null, model: "", providers: null };
+const AI_PROVIDER_KEY = "rc.aiProvider";
+let aiProvider = PROVIDERS[store.getItem(AI_PROVIDER_KEY)] ? store.getItem(AI_PROVIDER_KEY) : "gemini";
+// 이전 Worker(Gemini 전용)는 providers를 돌려주지 않는다.
+const providerInfo = key => aiServer.providers?.[key] ?? (key === "gemini" && aiServer.ok ? { ready: true, model: aiServer.model } : { ready: false, model: "" });
 let aiEndpointError = "";
 const aiSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // 결과 비교 카드에서 순위 기준(objective)을 바꿔도 AI 추천은 유지되도록 기준은 키에서 뺀다.
@@ -2049,7 +2053,7 @@ function aiRunHtml() {
   return `<ol class="ai-steps">${steps.map((step, i) => `<li class="ai-step is-${step.status}">
       <div class="ai-step-head"><span class="ai-dot">${step.status === "done" ? "✓" : i + 1}</span><b>${esc(step.title)}</b>${step.status === "run" ? '<span class="ai-spin" aria-label="진행 중"></span>' : ""}</div>
       ${step.status !== "wait" ? `<div class="ai-step-body">${aiStepBody(step, ctx)}</div>` : ""}</li>`).join("")}</ol>
-    ${final ? `<section class="card ai-final"><div class="ai-final-head"><h2>최종 AI 추천안</h2><span class="ai-badge ${final.source === "ai" ? "is-ai" : ""}">${final.source === "ai" ? `Gemini${aiServer.model ? " · " + esc(aiServer.model) : ""}` : "규칙 기반 요약"}</span></div>
+    ${final ? `<section class="card ai-final"><div class="ai-final-head"><h2>최종 AI 추천안</h2><span class="ai-badge ${final.source === "ai" ? "is-ai" : ""}">${final.source === "ai" ? `${esc(PROVIDERS[final.provider] ?? "AI")}${final.model ? " · " + esc(final.model) : ""}` : "규칙 기반 요약"}</span></div>
       ${final.note ? `<p class="audit-warn">${esc(final.note)}</p>` : ""}
       ${aiRun.pick ? `<div class="ai-pick"><span>결과 비교에 넣은 조합</span><b>${esc(aiRun.pick.label)}</b>${aiRun.pick.reason ? `<p>${esc(aiRun.pick.reason)}</p>` : ""}<button type="button" class="btn btn-primary btn-sm" data-tab="compare" data-result-focus="ai">결과 비교에서 보기 ↗</button></div>` : ""}
       <div class="ai-md">${final.html}</div>
@@ -2079,12 +2083,13 @@ async function startAi(d) {
     const fallback = () => mdToHtml(fallbackReport(ctx));
     if (!aiEndpoint) {
       aiRun.pick = rulePick(RULE_REASON);
-      aiRun.final = { html: fallback(), source: "rule", note: "AI 서버가 연결되지 않아 규칙 기반 요약을 보여줍니다. 아래 'AI 서버 설정'에서 Worker 주소를 넣으면 Gemini가 판단합니다." };
+      aiRun.final = { html: fallback(), source: "rule", note: "AI 서버가 연결되지 않아 규칙 기반 요약을 보여줍니다. 아래 'AI 서버 설정'에서 Worker 주소를 넣으면 Gemini나 Claude가 판단합니다." };
     } else {
       const agent = add("agent", "AI가 근거를 모아 종합 판단");
       agent.calls = [];
       try {
-        const { text, choice } = await runAgent({ endpoint: aiEndpoint, ctx, onEvent: ev => {
+        const provider = aiProvider, model = providerInfo(provider).model;
+        const { text, choice } = await runAgent({ endpoint: aiEndpoint, ctx, provider, onEvent: ev => {
           if (!alive()) return;
           if (ev.type === "tool") agent.calls.push({ name: ev.name, args: ev.args, done: false });
           if (ev.type === "tool-done") {
@@ -2096,8 +2101,8 @@ async function startAi(d) {
         if (!alive()) return;
         done(agent);
         const row = choice && ctx.candidates.find(c => c.id === choice.id);
-        aiRun.pick = row ? { label: row.label, option: row.option, source: "ai", reason: choice.reason } : rulePick(RULE_REASON);
-        aiRun.final = { html: mdToHtml(text), source: "ai", note: row ? "" : "AI가 후보를 지정하지 않아 결과 비교에는 규칙 기반 후보를 넣었습니다." };
+        aiRun.pick = row ? { label: row.label, option: row.option, source: "ai", provider, reason: choice.reason } : rulePick(RULE_REASON);
+        aiRun.final = { html: mdToHtml(text), source: "ai", provider, model, note: row ? "" : "AI가 후보를 지정하지 않아 결과 비교에는 규칙 기반 후보를 넣었습니다." };
       } catch (error) {
         if (!alive()) return;
         agent.status = "done";
@@ -2111,14 +2116,18 @@ async function startAi(d) {
 }
 
 async function checkAiServer() {
-  if (!aiEndpoint) { aiServer = { checked: "", ok: null, model: "" }; return; }
+  if (!aiEndpoint) { aiServer = { checked: "", ok: null, model: "", providers: null }; return; }
   if (aiServer.checked === aiEndpoint) return;
-  aiServer = { checked: aiEndpoint, ok: null, model: "" };
+  aiServer = { checked: aiEndpoint, ok: null, model: "", providers: null };
   try {
     const res = await fetch(aiEndpoint, { method: "GET" });
     const data = await res.json();
-    aiServer = { checked: aiEndpoint, ok: res.ok && data.ok === true, model: data.model ?? "" };
-  } catch { aiServer = { checked: aiEndpoint, ok: false, model: "" }; }
+    aiServer = { checked: aiEndpoint, ok: res.ok && data.ok === true, model: data.model ?? "", providers: data.providers ?? null };
+    if (aiServer.ok && !providerInfo(aiProvider).ready) {
+      const ready = Object.keys(PROVIDERS).find(key => providerInfo(key).ready);
+      if (ready) aiProvider = ready;
+    }
+  } catch { aiServer = { checked: aiEndpoint, ok: false, model: "", providers: null }; }
   if (state.tab === "ai") render();
 }
 
@@ -2128,12 +2137,20 @@ function aiTab(d) {
   if (d.openSteelFrame) return openSteelNotice(d);
   checkAiServer();
   const stale = aiRun.steps.length && !aiRun.running && aiRun.key !== aiKeyOf(d);
-  const serverLabel = !aiEndpoint ? "AI 서버 미연결 (규칙 기반 요약)" : aiServer.ok === true ? `Gemini 연결됨${aiServer.model ? " · " + aiServer.model : ""}` : aiServer.ok === false ? "AI 서버에 연결할 수 없음" : "AI 서버 확인 중…";
+  const current = providerInfo(aiProvider);
+  const serverLabel = !aiEndpoint ? "AI 서버 미연결 (규칙 기반 요약)" : aiServer.ok === true
+    ? (current.ready ? `${PROVIDERS[aiProvider]} 연결됨${current.model ? " · " + current.model : ""}` : `${PROVIDERS[aiProvider]} 키가 Worker에 없음`)
+    : aiServer.ok === false ? "AI 서버에 연결할 수 없음" : "AI 서버 확인 중…";
+  const providerSeg = aiEndpoint && aiServer.ok ? `<div class="seg ai-provider" role="group" aria-label="AI 모델">${Object.entries(PROVIDERS).map(([key, label]) => {
+    const info = providerInfo(key);
+    return `<button type="button" class="btn btn-sm ${aiProvider === key ? "btn-secondary" : "btn-outline"}" data-act="ai-provider" data-v="${key}" aria-pressed="${aiProvider === key}" ${info.ready && !aiRun.running ? "" : "disabled"} title="${info.ready ? esc(info.model) : "Worker에 키가 없습니다"}">${label}</button>`;
+  }).join("")}</div>` : "";
   return `<section class="card workspace-panel ai-intro">
       <div class="ai-intro-row">
         <div><h2>IFC → 유사 사례 → 공법 → 체크리스트 → AI 추천안</h2>
           <p class="muted">사례 ${num(allCases().length)}건과 ${num(d.plans.options.length)}개 공법 조합을 근거로 판단합니다.</p>
-          <p class="ai-server ${aiServer.ok === true ? "is-ok" : ""}"><i aria-hidden="true"></i>${esc(serverLabel)}</p></div>
+          <p class="ai-server ${aiServer.ok === true && current.ready ? "is-ok" : ""}"><i aria-hidden="true"></i>${esc(serverLabel)}</p>
+          ${providerSeg}</div>
         <button type="button" class="btn btn-primary" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${aiRun.running ? "분석 중…" : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
       </div>
       ${stale ? `<p class="audit-warn">입력이 바뀌었습니다. 다시 분석하면 새 조건으로 판단합니다.</p>` : ""}
@@ -3130,6 +3147,10 @@ document.addEventListener("click", async (e) => {
     if (!Object.hasOwn(SORT_SCOPES, t.dataset.v) || state.sortScope === t.dataset.v) return;
     state.sortScope = t.dataset.v; sim = null; save(); return render();
   }
+  if (act === "ai-provider") {
+    if (!PROVIDERS[t.dataset.v] || !providerInfo(t.dataset.v).ready || aiRun.running) return;
+    aiProvider = t.dataset.v; store.setItem(AI_PROVIDER_KEY, aiProvider); return render();
+  }
   if (act === "ai-run") { if (d?.plans && !aiRun.running) startAi(d); return; }
   if (act === "ai-endpoint-save") {
     const value = ($("#ai-endpoint")?.value ?? "").trim().replace(/\/+$/, "");
@@ -3137,7 +3158,7 @@ document.addEventListener("click", async (e) => {
     aiEndpointError = "";
     aiEndpoint = value;
     if (value) store.setItem(AI_ENDPOINT_KEY, value); else store.removeItem(AI_ENDPOINT_KEY);
-    aiServer = { checked: "", ok: null, model: "" };
+    aiServer = { checked: "", ok: null, model: "", providers: null };
     return render();
   }
   if (act === "reset") { state.p = { ...defaults }; sim = null; save(); return render(); }
