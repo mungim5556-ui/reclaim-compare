@@ -8,7 +8,7 @@ import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, isS
 import { num } from "./charts.js?v=reclaim-workspace-20261203";
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=epset2-20261210";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
-import { elementMethod } from "./method-map.js?v=plan-grid-20261210";
+import { elementMethod } from "./method-map.js?v=plan-dims-20261210";
 import { identifyIfcServices, ifcServiceInventory, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";

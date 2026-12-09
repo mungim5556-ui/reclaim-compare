@@ -1224,6 +1224,29 @@ PLAN_LAYOUT = {
 }
 
 
+def index_of(items, item):
+    return items.index(item)
+
+
+def swatch_bmp(rgb, width=60, height=36):
+    """단색 견본(가는 어두운 테두리) 24비트 BMP 바이트."""
+    import struct
+    r, g, b = rgb
+    edge = tuple(int(v * 0.55) for v in (b, g, r))
+    row_size = (width * 3 + 3) // 4 * 4
+    pixels = bytearray()
+    for yy in range(height):
+        row = bytearray()
+        for xx in range(width):
+            border = xx == 0 or yy == 0 or xx == width - 1 or yy == height - 1
+            row.extend(bytearray(edge if border else (b, g, r)))
+        row.extend(bytearray(row_size - len(row)))
+        pixels.extend(row)
+    header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
+    info = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(pixels), 2835, 2835, 0, 0)
+    return bytes(bytearray(header) + bytearray(info) + pixels)
+
+
 def hide_viewport_title(DB, doc, viewport):
     """뷰포트 제목(①·축척)을 숨긴다. 사이트 시트처럼 상자 머리에 제목을 쓴다."""
     try:
@@ -1256,25 +1279,14 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
     for note_el in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.TextNote).ToElements():
         if DB.Element.Name.GetValue(doc.GetElement(note_el.GetTypeId())).startswith(prefix):
             doc.Delete(note_el.Id)
-    # 시트에는 채워진 영역을 만들 수 없어서, 공법 색의 굵은 선을 촘촘히 그어 색 견본을 만든다.
-    swatch_styles = {}
-
-    def swatch_style(method):
-        key = prefix + u"swatch " + revit_name(method["label"])
-        sub = next((c for c in lines.SubCategories if c.Name == key), None)
-        if sub is None:
-            sub = doc.Settings.Categories.NewSubcategory(lines, key)
-        sub.LineColor = DB.Color(*method["rgb"])
-        sub.SetLineWeight(16, DB.GraphicsStyleType.Projection)
-        return sub.GetGraphicsStyle(DB.GraphicsStyleType.Projection)
-
-    swatch_ids = set()
-    for method in (plan or {}).get("methods", []):
-        swatch_styles[method["label"]] = swatch_style(method)
-        swatch_ids.add(swatch_styles[method["label"]].Id.ToString())
+    # 시트에는 채워진 영역을 만들 수 없어서, 색 견본은 단색 BMP 그림으로 붙인다.
+    # (이전 버전이 굵은 선으로 그린 견본도 지운다.)
     for curve in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.CurveElement).ToElements():
-        if curve.LineStyle is not None and curve.LineStyle.Id.ToString() in swatch_ids:
+        if curve.LineStyle is not None and curve.LineStyle.Name.startswith(prefix + u"swatch"):
             doc.Delete(curve.Id)
+    for image in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.ImageInstance).ToElements():
+        if DB.Element.Name.GetValue(doc.GetElement(image.GetTypeId())).startswith("ReClaim_Swatch_"):
+            doc.Delete(image.Id)
 
     styles = {}
     for role, size, bold in (("Title", 10, True), ("Sub", 4.5, False), ("Heading", 6, True),
@@ -1332,12 +1344,9 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
     for method in methods:
         y -= row_h
         count, tons = int(counts[method["label"]][0]), float(counts[method["label"]][1])
-        sx, sy, w, h = cols[0] + 0.008, y - 0.011, 0.038, 0.02
-        steps = 6
-        for i in range(steps):
-            yy = sy - h * i / (steps - 1)
-            curve = doc.Create.NewDetailCurve(sheet, DB.Line.CreateBound(DB.XYZ(sx, yy, 0), DB.XYZ(sx + w, yy, 0)))
-            curve.LineStyle = swatch_styles[method["label"]]
+        place_sheet_image(DB, doc, sheet, swatch_bmp(method["rgb"]),
+                          "ReClaim_Swatch_{}_{}_".format(sheet.SheetNumber, method.get("key") or index_of(methods, method)),
+                          ".bmp", DB.XYZ(cols[0] + 0.027, y - 0.021, 0), 0.04)
         share = float(tons / total_tons * 100) if total_tons else 0.0
         row([(method["label"], 1, False), (u"{:,}".format(count), 2, True), (u"{:,.1f}".format(tons), 3, True),
              (u"{:.1f}%".format(share), 4, True)])
@@ -1357,8 +1366,6 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
             row([(number_, 0, False), (name__, 1, False), (u"{:,}".format(count), 2, True)])
     draw_sheet_border(DB, doc, sheet, data, frame=PLAN_FRAME)
 GRID_TOLERANCE = 150.0 / 304.8      # 기둥 중심을 같은 축으로 묶는 거리 (ft)
-GRID_MARGIN = 4500.0 / 304.8        # 건물 바깥으로 그리드를 내미는 길이
-DIM_OFFSETS = (1200.0 / 304.8, 2400.0 / 304.8)   # 건물 외곽 → 축간 치수, 전체 치수
 
 
 def darker(DB, color, ratio=0.55):
@@ -1385,11 +1392,13 @@ def cluster_axes(values, tolerance=GRID_TOLERANCE, minimum=2):
     return [sum(group) / len(group) for group in groups if len(group) >= minimum]
 
 
-def ensure_grids(DB, doc, elements, extents):
-    """모델에 그리드가 없으면 기둥 중심선으로 X·Y 그리드를 만든다 (실제 평면도의 통심 치수 기준)."""
-    existing = list(DB.FilteredElementCollector(doc).OfClass(DB.Grid))
-    if existing:
-        return existing
+def dimension_stops(edge_min, edge_max, axes, tolerance=GRID_TOLERANCE):
+    """외곽 – 기둥 중심 – 외곽 구간 (사이트 method-map.js dimensionStops와 같은 규칙)."""
+    stops = [edge_min] + [v for v in axes if edge_min + tolerance < v < edge_max - tolerance] + [edge_max]
+    return [v for i, v in enumerate(stops) if i == 0 or v - stops[i - 1] > tolerance]
+
+
+def column_axes(DB, elements):
     columns = (int(DB.BuiltInCategory.OST_Columns), int(DB.BuiltInCategory.OST_StructuralColumns))
     centers = []
     for el in elements:
@@ -1398,57 +1407,94 @@ def ensure_grids(DB, doc, elements, extents):
         box = el.get_BoundingBox(None)
         if box is not None:
             centers.append(((box.Min.X + box.Max.X) / 2, (box.Min.Y + box.Max.Y) / 2))
-    xs = cluster_axes([c[0] for c in centers])
-    ys = cluster_axes([c[1] for c in centers])
-    if len(xs) < 2 or len(ys) < 2:
-        return []
+    return cluster_axes([c[0] for c in centers]), cluster_axes([c[1] for c in centers])
+
+
+def drawing_scale(extents, box):
+    """치수까지 들어가도록 도면 상자(ft)에 맞는 표준 축척."""
+    need = max((extents[2] - extents[0]) * 1.3 / box[0], (extents[3] - extents[1]) * 1.3 / box[1])
+    for scale in (50, 75, 100, 150, 200, 250, 300, 400, 500, 600):
+        if scale >= need:
+            return scale
+    return int(ceil(need))
+
+
+def remove_reclaim_grids(DB, doc):
+    """이전 버전이 기둥 중심으로 만든 X·Y 그리드를 지운다 (모델의 그리드가 모두 X1·Y1 형식일 때만)."""
+    grids = list(DB.FilteredElementCollector(doc).OfClass(DB.Grid))
+    if grids and all(re.match(r"^[XY][0-9]+$", grid.Name or "") for grid in grids):
+        for grid in grids:
+            doc.Delete(grid.Id)
+        PLAN_NOTES.append(u"이전 실행에서 만든 그리드 {}개를 지우고 도면식 치수로 바꿨습니다.".format(len(grids)))
+
+
+def plan_dimensions(DB, doc, view, extents, axes):
+    """실제 평면도처럼 네 변에 치수를 그린다: 안쪽 줄은 외곽–기둥 중심–외곽, 바깥 줄은 전체 길이 (mm).
+    상세 선과 문자로 그려 그리드 없이도 보이고, 다시 실행하면 이 뷰의 치수만 새로 그린다."""
+    from math import pi
+    lines = doc.Settings.Categories.get_Item(DB.BuiltInCategory.OST_Lines)
+    styles = {}
+    for name, color, weight in (("ReClaim Dim", DB.Color(43, 49, 56), 1), ("ReClaim Dim Ext", DB.Color(107, 114, 128), 1)):
+        sub = next((c for c in lines.SubCategories if c.Name == name), None)
+        if sub is None:
+            sub = doc.Settings.Categories.NewSubcategory(lines, name)
+        sub.LineColor = color
+        sub.SetLineWeight(weight, DB.GraphicsStyleType.Projection)
+        styles[name] = sub.GetGraphicsStyle(DB.GraphicsStyleType.Projection)
+    text_name = "ReClaim Dim Text"
+    text_type = next((t for t in DB.FilteredElementCollector(doc).OfClass(DB.TextNoteType)
+                      if DB.Element.Name.GetValue(t) == text_name), None)
+    if text_type is None:
+        text_type = doc.GetElement(doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType)).Duplicate(text_name)
+    text_type.get_Parameter(DB.BuiltInParameter.TEXT_SIZE).Set(2.2 / 304.8)
+    text_type.get_Parameter(DB.BuiltInParameter.TEXT_STYLE_BOLD).Set(0)
+    style_ids = set(st.Id.ToString() for st in styles.values())
+    for curve in DB.FilteredElementCollector(doc, view.Id).OfClass(DB.CurveElement).ToElements():
+        if curve.LineStyle is not None and curve.LineStyle.Id.ToString() in style_ids:
+            doc.Delete(curve.Id)
+    for note in DB.FilteredElementCollector(doc, view.Id).OfClass(DB.TextNote).ToElements():
+        if note.GetTypeId() == text_type.Id:
+            doc.Delete(note.Id)
+
+    paper = lambda mm: mm / 304.8 * view.Scale
+    tick, gap = paper(1.3), paper(1.5)
+
+    def seg(x1, y1, x2, y2, style):
+        if abs(x2 - x1) + abs(y2 - y1) < 1e-6:
+            return
+        doc.Create.NewDetailCurve(view, DB.Line.CreateBound(DB.XYZ(x1, y1, 0), DB.XYZ(x2, y2, 0))).LineStyle = styles[style]
+
+    def label(x, y, value, vertical):
+        options = DB.TextNoteOptions(text_type.Id)
+        options.HorizontalAlignment = DB.HorizontalTextAlignment.Center
+        if vertical:
+            options.Rotation = pi / 2
+        DB.TextNote.Create(doc, view.Id, DB.XYZ(x, y, 0), u"{:,}".format(int(round(value * 304.8))), options)
+
     min_x, min_y, max_x, max_y = extents
-    grids = []
-    for prefix, values, make in (
-            ("X", xs, lambda v: DB.Line.CreateBound(DB.XYZ(v, min_y - GRID_MARGIN, 0), DB.XYZ(v, max_y + GRID_MARGIN, 0))),
-            ("Y", ys, lambda v: DB.Line.CreateBound(DB.XYZ(min_x - GRID_MARGIN, v, 0), DB.XYZ(max_x + GRID_MARGIN, v, 0)))):
-        for index, value in enumerate(values):
-            grid = DB.Grid.Create(doc, make(value))
-            try:
-                grid.Name = u"{}{}".format(prefix, index + 1)
-            except Exception:
-                pass
-            grids.append(grid)
-    PLAN_NOTES.append(u"기둥 중심선으로 그리드 X1~X{} · Y1~Y{}를 만들었습니다.".format(len(xs), len(ys)))
-    return grids
+    xs = dimension_stops(min_x, max_x, axes[0])
+    ys = dimension_stops(min_y, max_y, axes[1])
+    for sign, edge in ((1, max_y), (-1, min_y)):          # 위·아래 변
+        for tier, row in enumerate((xs, [min_x, max_x])):
+            y = edge + sign * paper(9 + tier * 7)
+            seg(row[0], y, row[-1], y, "ReClaim Dim")
+            for v in row:
+                seg(v, edge + sign * gap, v, y + sign * tick, "ReClaim Dim Ext")
+                seg(v - tick, y - tick, v + tick, y + tick, "ReClaim Dim")
+            for a, b in zip(row, row[1:]):
+                label((a + b) / 2, y + paper(3.2), b - a, False)
+    for sign, edge in ((-1, min_x), (1, max_x)):          # 왼쪽·오른쪽 변
+        for tier, row in enumerate((ys, [min_y, max_y])):
+            x = edge + sign * paper(9 + tier * 7)
+            seg(x, row[0], x, row[-1], "ReClaim Dim")
+            for v in row:
+                seg(edge + sign * gap, v, x + sign * tick, v, "ReClaim Dim Ext")
+                seg(x - tick, v - tick, x + tick, v + tick, "ReClaim Dim")
+            for a, b in zip(row, row[1:]):
+                label(x - paper(3.2), (a + b) / 2, b - a, True)
 
 
-def dimension_grids(DB, doc, view, grids, extents):
-    """평면도 위쪽·왼쪽에 축간 치수와 전체 치수를 넣는다. 다시 실행하면 이 뷰의 치수를 새로 만든다."""
-    for old in list(DB.FilteredElementCollector(doc, view.Id).OfClass(DB.Dimension).ToElementIds()):
-        doc.Delete(old)
-    min_x, min_y, max_x, max_y = extents
-    along_x, along_y = [], []
-    for grid in grids:
-        curve = grid.Curve
-        if not isinstance(curve, DB.Line):
-            continue
-        direction = curve.Direction
-        if abs(direction.Y) > abs(direction.X):
-            along_x.append((curve.GetEndPoint(0).X, grid))      # 세로 그리드 → 가로 방향 치수
-        else:
-            along_y.append((curve.GetEndPoint(0).Y, grid))
-    for axis, items in (("x", sorted(along_x, key=lambda t: t[0])), ("y", sorted(along_y, key=lambda t: t[0]))):
-        if len(items) < 2:
-            continue
-        for depth, chosen in zip(DIM_OFFSETS, (items, [items[0], items[-1]])):
-            refs = DB.ReferenceArray()
-            for _, grid in chosen:
-                refs.Append(DB.Reference(grid))
-            first, last = chosen[0][0], chosen[-1][0]
-            if axis == "x":
-                line = DB.Line.CreateBound(DB.XYZ(first, max_y + depth, 0), DB.XYZ(last, max_y + depth, 0))
-            else:
-                line = DB.Line.CreateBound(DB.XYZ(min_x - depth, first, 0), DB.XYZ(min_x - depth, last, 0))
-            doc.Create.NewDimension(view, line, refs)
-
-
-def make_plan_floors(DB, doc, filters, level_ids, separate, data, plan=None, elements=(), stats=None):
+def make_plan_floors(DB, doc, filters, level_ids, separate, data, plan=None, elements=(), stats=None, members=None):
     families = (DB.ViewFamily.FloorPlan, DB.ViewFamily.StructuralPlan) if separate else (DB.ViewFamily.FloorPlan,)
     types = list(DB.FilteredElementCollector(doc).OfClass(DB.ViewFamilyType))
     view_types = [t for family in families for t in types if t.ViewFamily == family]
@@ -1469,13 +1515,8 @@ def make_plan_floors(DB, doc, filters, level_ids, separate, data, plan=None, ele
 
     result, sheets, labels = [], [], Counter()
     levels = plan_levels(DB, doc, level_ids, separate)
-    extents = plan_extents(elements)
-    grids = []
-    if separate and extents is not None:
-        try:
-            grids = ensure_grids(DB, doc, elements, extents)
-        except Exception as error:
-            PLAN_NOTES.append(u"그리드를 만들지 못해 치수를 생략했습니다: {}".format(error))
+    if separate:
+        remove_reclaim_grids(DB, doc)
     for level, label in levels:
         name = PLAN_PREFIX + (revit_name(level.Name) or label) + u" 평면"
         candidates = [view for view in named_plan_views(plans, name)
@@ -1505,9 +1546,13 @@ def make_plan_floors(DB, doc, filters, level_ids, separate, data, plan=None, ele
                 view.DetailLevel = DB.ViewDetailLevel.Medium
             if label == u"GL":
                 fit_ground_view(DB, view, level, levels)
-            if grids:
+            floor_members = (members or {}).get(id_value(level.Id)) or []
+            extents = plan_extents(floor_members)
+            if extents is not None:
+                box_ = PLAN_LAYOUT["view"]
+                view.Scale = drawing_scale(extents, (box_[1] - box_[0] - 0.08, box_[3] - box_[2] - 0.08))
                 try:
-                    dimension_grids(DB, doc, view, grids, extents)
+                    plan_dimensions(DB, doc, view, extents, column_axes(DB, floor_members))
                 except Exception as error:
                     PLAN_NOTES.append(u"{} 치수를 넣지 못했습니다: {}".format(sheet.Name, error))
             box = PLAN_LAYOUT["view"]
@@ -1583,7 +1628,7 @@ def place_view(DB, doc, sheet, view, center, box=None):
     return viewport
 
 
-def make_plan_sheet(DB, doc, data, plan, method_param, run_param, run_id, category_ids, level_ids, elements=(), stats=None):
+def make_plan_sheet(DB, doc, data, plan, method_param, run_param, run_id, category_ids, level_ids, elements=(), stats=None, members=None):
     categories = filter_categories(DB, doc, category_ids, (method_param, run_param))
     if not categories.Count:
         raise ValueError(u"공법 필터를 적용할 수 있는 범주가 없습니다.")
@@ -1597,7 +1642,7 @@ def make_plan_sheet(DB, doc, data, plan, method_param, run_param, run_id, catego
             doc.Delete(viewport_id)
     view3d = make_plan_3d(DB, doc, filters, sheet)
     floors, floor_sheets = make_plan_floors(DB, doc, filters, level_ids, plan["floor_sheets"], data,
-                                            plan=plan, elements=elements, stats=stats)
+                                            plan=plan, elements=elements, stats=stats, members=members)
     box = PLAN_LAYOUT["view"]
     viewport = place_view(DB, doc, sheet, view3d, DB.XYZ((box[0] + box[1]) / 2, (box[2] + box[3]) / 2, 0),
                           (box[1] - box[0] - 0.08, box[3] - box[2] - 0.08))
@@ -1708,6 +1753,7 @@ def write_plan_sheets(DB, doc, data, definitions, economic_run, matched, failure
     plan_run = uuid4().hex if separate_stamp else economic_run
     categories, levels, done, planned = {}, {}, 0, []
     stats = {}    # 층(레벨 id 숫자 또는 "all") → {공법 이름: [부재 수, 톤]}
+    members = {}  # 층(레벨 id 숫자) → 공법이 기록된 부재 (치수의 외곽·기둥 위치)
     for el, row in matched:
         method = row.get(PLAN_METHOD)
         if not method and separate_stamp:
@@ -1739,10 +1785,12 @@ def write_plan_sheets(DB, doc, data, definitions, economic_run, matched, failure
                 entry[0] += 1
                 entry[1] += tons
             planned.append(el)
+            if level_id is not None:
+                members.setdefault(id_value(level_id), []).append(el)
             done += 1
     if not categories:
         raise ValueError(u"공법을 기록할 수 있는 부재가 없습니다.")
-    result = make_plan_sheet(DB, doc, data, data["plan_methods"], method_id, stamp_id, plan_run, categories, levels, planned, stats)
+    result = make_plan_sheet(DB, doc, data, data["plan_methods"], method_id, stamp_id, plan_run, categories, levels, planned, stats, members)
     return result, done
 
 
@@ -1940,6 +1988,9 @@ if __name__ == "__main__":
         axes = cluster_axes([0.0, 0.1, 5.0, 5.05, 9.0, 12.0, 13.0])
         assert [round(v, 3) for v in axes] == [0.05, 5.025], axes   # 기둥 하나뿐인 줄은 축이 아니다
         assert [round(v, 3) for v in cluster_axes([12.0, 12.4], tolerance=0.5)] == [12.2]
-        print("self-check ok: CSV, comparison labels, schedule columns, plan colors, floor sheets and grid axes")
+        assert dimension_stops(0.0, 24.0, [0.05, 8.0, 16.0, 23.9]) == [0.0, 8.0, 16.0, 24.0]
+        bmp = swatch_bmp((63, 127, 214))
+        assert bmp[:2] == b"BM" and len(bmp) == 54 + 36 * 180
+        print("self-check ok: CSV, comparison labels, schedule columns, plan colors, floor sheets, grid axes, dimensions and swatches")
     else:
         run_in_revit()
