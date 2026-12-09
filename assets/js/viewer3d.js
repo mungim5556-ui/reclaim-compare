@@ -1,7 +1,7 @@
 // IFC 형상을 색으로 구분해 보여주는 3D 화면 (three.js). 부재를 누르면 onPick(expressID)를 부른다.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { demolitionEffects } from "./demolition-effects.js?v=demolition-motion-20261209";
+import { demolitionEffects } from "./demolition-effects.js?v=demolition-tools-20261209";
 
 export function createViewer(container, model, colorOf, onPick, options = {}) {
   const w = options.width ?? (container.clientWidth || 800), h = options.height ?? 440;
@@ -84,7 +84,7 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
       for (const mesh of meshes) paint(mesh, nextColorOf(mesh.userData.expressID));
     },
     demolitionFrame(methodFor, progress) { motion?.frame(methodFor, progress); },
-    focusDemolition(id = null) {
+    focusDemolition(id = null, method) {
       if (id === focusId) return;
       focusId = id;
       if (id === null) {
@@ -103,7 +103,8 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
       if (bounds.isEmpty()) return;
       previousView ??= { position: camera.position.clone(), target: controls.target.clone() };
       const direction = previousView.position.clone().sub(previousView.target).normalize();
-      const range = bounds.getSize(new THREE.Vector3()).length() * 0.5 + Math.max(W, H, D) * 0.1;
+      const padding = method === "opening" ? 0.1 : 0.065;
+      const range = bounds.getSize(new THREE.Vector3()).length() * 0.5 + Math.max(W, H, D) * padding;
       const halfAngle = THREE.MathUtils.degToRad(camera.fov / 2);
       const fit = Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * camera.aspect));
       bounds.getCenter(controls.target);

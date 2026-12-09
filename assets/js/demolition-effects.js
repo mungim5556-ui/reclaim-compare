@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { crusherTool, disposeEffect, rubbleEffect, sawEffect } from "./demolition-tools.js?v=demolition-tools-20261209";
 
 const ease = (start, end, value) => THREE.MathUtils.smoothstep(value, start, end);
 
@@ -8,7 +9,7 @@ export function demolitionEffects(scene, meshes, size) {
   let active = [];
 
   function clear() {
-    for (const { mesh, copy, opacity, transparent } of active) {
+    for (const { mesh, copy, opacity, transparent, effects } of active) {
       mesh.position.set(0, 0, 0);
       mesh.scale.set(1, 1, 1);
       Object.assign(mesh.material, { opacity, transparent, depthWrite: !transparent, clippingPlanes: null, needsUpdate: true });
@@ -16,6 +17,7 @@ export function demolitionEffects(scene, meshes, size) {
         scene.remove(copy);
         copy.material.dispose();
       }
+      for (const effect of effects) disposeEffect(scene, effect.root);
     }
     selection = null;
     active = [];
@@ -24,6 +26,7 @@ export function demolitionEffects(scene, meshes, size) {
   function setup(methodFor) {
     clear();
     selection = methodFor;
+    let sawAdded = false, rubbleCount = 0;
     for (const mesh of meshes) {
       const method = mesh.visible && methodFor(mesh.userData.expressID);
       if (!method) continue;
@@ -31,7 +34,7 @@ export function demolitionEffects(scene, meshes, size) {
       const bounds = mesh.geometry.boundingBox;
       const dimensions = bounds.getSize(new THREE.Vector3());
       const center = bounds.getCenter(new THREE.Vector3());
-      const part = { mesh, method, bounds, dimensions, center, opacity: mesh.material.opacity, transparent: mesh.material.transparent };
+      const part = { mesh, method, bounds, dimensions, center, opacity: mesh.material.opacity, transparent: mesh.material.transparent, effects: [] };
       if (method === "cut") {
         part.axis = dimensions.y > Math.max(dimensions.x, dimensions.z) ? "y" : dimensions.x >= dimensions.z ? "x" : "z";
         const normal = new THREE.Vector3();
@@ -40,8 +43,16 @@ export function demolitionEffects(scene, meshes, size) {
         part.copy = new THREE.Mesh(mesh.geometry, mesh.material.clone());
         mesh.material.clippingPlanes = [part.planes[0]];
         part.copy.material.clippingPlanes = [part.planes[1]];
-        part.copy.material.color.lerp(new THREE.Color("#ffe098"), 0.55);
+        part.copy.material.color.lerp(new THREE.Color("#ceecff"), 0.42);
         scene.add(part.copy);
+        if (!sawAdded) {
+          part.effects.push(sawEffect(scene, part, extent));
+          sawAdded = true;
+        }
+      } else if (method === "crush" && rubbleCount < 12) {
+        part.rubble = rubbleEffect(scene, part, extent);
+        part.effects.push(part.rubble);
+        if (rubbleCount++ === 0) part.effects.push(crusherTool(scene, part, extent));
       }
       for (const target of [mesh, part.copy].filter(Boolean)) {
         Object.assign(target.material, { transparent: true, depthWrite: false, needsUpdate: true });
@@ -54,25 +65,31 @@ export function demolitionEffects(scene, meshes, size) {
     if (!methodFor) { clear(); return; }
     if (selection !== methodFor) setup(methodFor);
     const moving = ease(0.15, 0.82, progress);
-    const fade = 1 - ease(0.68, 1, progress);
-    for (const { mesh, method, bounds, dimensions, center, opacity, axis, planes, copy } of active) {
+    const fade = 1 - ease(0.82, 1, progress);
+    for (const { mesh, method, bounds, dimensions, center, opacity, axis, planes, copy, rubble, effects } of active) {
       mesh.material.opacity = opacity * fade;
       if (method === "cut") {
-        const gap = Math.min(Math.max(dimensions[axis] * 0.2, extent * 0.018), extent * 0.12) * moving;
+        const gap = Math.min(Math.max(dimensions[axis] * 0.2, extent * 0.018), extent * 0.12) * ease(0.60, 0.86, progress);
         mesh.position[axis] = gap;
         copy.position[axis] = -gap;
         planes[0].constant = -center[axis] - gap;
         planes[1].constant = center[axis] - gap;
         copy.material.opacity = opacity * fade;
       } else if (method === "crush" || method === "together") {
-        mesh.scale.y = 1 - 0.84 * moving;
+        const compressed = rubble ? 0.24 * ease(0.34, 0.54, progress) : 0.84 * moving;
+        mesh.scale.y = 1 - compressed;
         const drop = Math.min(Math.max(0, bounds.min.y), extent * 0.022);
-        mesh.position.y = bounds.min.y * (1 - mesh.scale.y) - drop * moving;
+        mesh.position.y = bounds.min.y * compressed - drop * (rubble ? 0 : moving);
+        if (rubble) {
+          mesh.material.opacity *= 1 - ease(0.48, 0.60, progress);
+          mesh.position.x = Math.sin(progress * 125) * extent * 0.004 * ease(0.34, 0.46, progress);
+        }
       } else if (["opening", "services", "metal", "finish"].includes(method)) {
         const outward = dimensions.x < dimensions.z ? "x" : "z";
         mesh.position[outward] = (Math.sign(center[outward]) || 1) * extent * 0.10 * moving;
         mesh.position.y = extent * 0.012 * moving;
       }
+      for (const effect of effects) effect.frame(progress);
     }
   }
   return { clear, frame };

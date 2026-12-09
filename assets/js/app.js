@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-202612
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
-import { demolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=demolition-motion-20261209";
+import { DEMOLITION_COLORS, demolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=demolition-tools-20261209";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -2812,12 +2812,10 @@ function methodMapSection(d) {
         <input type="range" min="0" max="1" value="0" step="1" aria-label="해체 단계" data-playback-position disabled>
       </div>
       <p data-playback-caption role="status">3D 모델 불러오는 중</p>
-      <p class="caption muted">예상 해체 순서 · 주황색은 작업 중인 부재입니다. 재생 시간은 시연용입니다.</p>
+      <p class="caption muted">예상 해체 순서 · 작업 중인 부재는 공법별 색으로 강조합니다. 재생 시간은 시연용입니다.</p>
       <div class="map-playback-demos" role="group" aria-label="공법 동작 미리보기">
         <span>공법 동작 미리보기</span>
-        <button type="button" class="btn btn-sm btn-outline" data-playback-demo="crush" disabled>압쇄</button>
-        <button type="button" class="btn btn-sm btn-outline" data-playback-demo="cut" disabled>절단</button>
-        <button type="button" class="btn btn-sm btn-outline" data-playback-demo="opening" disabled>창호 선철거</button>
+        ${["crush", "cut", "opening"].map(key => `<button type="button" class="btn btn-sm btn-outline" data-playback-demo="${key}" disabled><i aria-hidden="true" style="background:${DEMOLITION_COLORS[key]}"></i>${MAP_LABEL[key]}</button>`).join("")}
       </div>
     </div>
     <div class="method-map-views">
@@ -2833,12 +2831,12 @@ function methodMapSection(d) {
 function mapColorOf(methods, playback = null) {
   return id => {
     const key = methods.get(id);
-    if (playback?.preview) return playback.preview.id === id ? "#ed7625" : null;
+    if (playback?.preview) return playback.preview.id === id ? DEMOLITION_COLORS[playback.preview.method] : null;
     if (!key || mapState.hidden.has(key)) return null;
     const stage = playback?.stageById.get(id);
     if (stage !== undefined) {
       if (stage < playback.frame) return null;
-      if (stage === playback.frame) return "#ed7625";
+      if (stage === playback.frame) return DEMOLITION_COLORS[key] ?? MAP_COLOR[key];
     }
     if (key === "together") return [MAP_COLOR.together, 0.28];
     if (key === "opening") return [MAP_COLOR.opening, 0.7];
@@ -2857,8 +2855,14 @@ function paintMethodPlayback(methods) {
   for (const element of $("#map-plan").querySelectorAll("[data-map-element]")) {
     const id = Number(element.dataset.mapElement);
     const stage = playback?.stageById.get(id);
+    const previewed = playback?.preview?.id === id;
+    const working = previewed || (stage !== undefined && stage === playback.frame);
     element.classList.toggle("is-demolished", stage !== undefined && stage < playback.frame);
-    element.classList.toggle("is-demolishing", playback?.preview?.id === id || (stage !== undefined && stage === playback.frame));
+    element.classList.toggle("is-demolishing", working);
+    if (working) {
+      const method = previewed ? playback.preview.method : methods.get(id);
+      element.style.setProperty("--demolition-color", DEMOLITION_COLORS[method] ?? MAP_COLOR[method]);
+    }
   }
 }
 
@@ -2888,7 +2892,7 @@ async function mountMethodMap(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=demolition-motion-20261209");
+    const { createViewer } = await import("./viewer3d.js?v=demolition-tools-20261209");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
     mapViewer = createViewer(box, model, mapColorOf(methods), id => {
@@ -2914,7 +2918,7 @@ async function mountMethodMap(d) {
         mapState.playback = playback;
         mapState.progress = 0;
         paintMethodPlayback(methods);
-        mapViewer?.focusDemolition(playback.preview?.id);
+        mapViewer?.focusDemolition(playback.preview?.id, playback.preview?.method);
       },
       onProgress(progress) {
         mapState.progress = progress;

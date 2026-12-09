@@ -5,6 +5,7 @@ const EARLY_STAGES = new Map([
   ["finish", "내장 마감재를 분리합니다"],
 ]);
 const LEVEL_ACTION = { cut: "절단", crush: "압쇄", mech: "기계·특수 공법" };
+export const DEMOLITION_COLORS = { cut: "#278fdb", crush: "#d97530", together: "#d97530", opening: "#248c73" };
 
 export function demolitionTimeline(elements, methods, meshes, storeys) {
   const drawable = new Set(meshes.map(mesh => mesh.expressID));
@@ -51,9 +52,10 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
   const slider = controls.querySelector("[data-playback-position]");
   const caption = controls.querySelector("[data-playback-caption]");
   const end = stages.length + 1;
-  const delay = Math.min(2100, Math.max(650, 24000 / end));
+  const duration = Math.min(2800, Math.max(850, 30000 / end));
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let frame = 0, raf = null, elapsed = 0, previousTime = null, preview = null;
+  const delay = () => preview ? 3400 : duration;
 
   function show() {
     const text = preview ? `${preview.label} · 동작 미리보기`
@@ -65,7 +67,7 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     slider.setAttribute("aria-valuetext", text);
     if (caption.textContent !== text) caption.textContent = text;
     onFrame({ frame, stageById, preview });
-    onProgress(reduceMotion ? 0 : elapsed / delay);
+    onProgress(reduceMotion ? 0 : elapsed / delay());
   }
   function stop() {
     cancelAnimationFrame(raf);
@@ -76,7 +78,7 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     elapsed += previousTime === null ? 0 : Math.min(time - previousTime, 100);
     previousTime = time;
     let changed = false;
-    if (elapsed >= delay) {
+    if (elapsed >= delay()) {
       elapsed = 0;
       if (preview) { preview = null; stop(); }
       else if (++frame === end) stop();
@@ -84,7 +86,7 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     }
     if (raf !== null) raf = requestAnimationFrame(tick);
     if (changed) show();
-    else if (!reduceMotion) onProgress(elapsed / delay);
+    else if (!reduceMotion) onProgress(elapsed / delay());
   }
 
   if (!stages.length) {
