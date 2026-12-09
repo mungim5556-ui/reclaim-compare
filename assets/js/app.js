@@ -25,7 +25,7 @@ import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-202
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=pipeline-20261208";
-import { targetOf, similarCases, planDigest, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL } from "./ai-agent.js?v=ai-20261209";
+import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL } from "./ai-agent.js?v=ai-pick-20261209";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -38,7 +38,7 @@ const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
 const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
 
-const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["compare", "결과 비교"], ["ai", "AI 추천"], ["impact", "환경 효과"], ["insight", "데이터 인사이트"], ["export", "내보내기"]];
+const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai", "AI 추천"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["insight", "데이터 인사이트"], ["export", "내보내기"]];
 const ANALYSIS_TABS = [["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"]];
 const STREAM_COLOR = { masonry: "#aa7259", concrete: "#9c9084", metal: "#4a6fa5", wood: "#b0783c", resin: "#c05a9a", glass: "#58b8d8", tile: "#9180a6", panel: "#ad9c5a", board: "#d9b23a", mixed: "#6f747d", copper: "#c8642a", aluminum: "#b8c4d0", excluded: "#d6d3ce" };
 const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
@@ -1225,10 +1225,11 @@ function methodsTab(d) {
   </section>`;
 }
 
-const RESULT_OPTIONS = { manual: "내가 고른 기법", environmental: "환경·회수 절충 (AI 추천)",
+const RESULT_OPTIONS = { manual: "내가 고른 공법", ai: "AI 추천",
   cost: OBJECTIVES.cost, recovery: OBJECTIVES.recovery };
 
 function resultOption(d, key) {
+  if (key === "ai") return aiPickOption(d);
   return key === "environmental" ? d.environmental?.option : d.recommendations[key];
 }
 
@@ -1346,20 +1347,26 @@ function environmentalBasis(d, assessment) {
 
 function resultCards(d, selection) {
   const reference = d.recommendations.cost.result;
-  const matchesRecovery = d.environmental.option === d.recommendations.recovery;
   const focus = key => `data-act="result-focus" data-v="${key}" aria-pressed="${key === selection}" aria-controls="selected-result"`;
   return `<section class="result-alternatives" aria-labelledby="alternative-heading">
     <h2 id="alternative-heading">우선순위별 대안</h2>
     <div class="result-cards" role="group" aria-label="우선순위별 네 가지 대안">
       ${comparisonScenarios(d).map(({ key, label, result }) => {
+        if (!result && key === "ai") return `<button type="button" class="result-card result-card-ai is-empty" data-tab="ai">
+          <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
+          <span class="result-card-plan">아직 받지 않았습니다</span>
+          <span class="caption muted">AI 추천 탭에서 유사 사례·체크리스트를 근거로 조합을 고릅니다.</span>
+          <span class="btn btn-primary btn-sm">AI 추천 받기</span>
+        </button>`;
         if (!result) return `<button type="button" class="result-card" ${focus(key)}>
           <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span><span class="result-card-plan">조건 충족안 없음</span>
         </button>`;
         const planName = key === "manual" ? (d.manualPlan.structureByElement ? "IFC 부재별 공법 배치"
           : d.manualPlan.structureBySegment ? "직접 지정한 층별 공법" : planLabel(d.manualPlan)) : resultOption(d, key).label;
         const abatement = key === "environmental" ? d.environmental.deltas.abatementCostPerTon : null;
-        return `<button type="button" class="result-card" ${focus(key)}>
-          <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
+        const aiBadge = key === "ai" ? `<span class="ai-badge ${aiRun.pick?.source === "ai" ? "is-ai" : ""}">${aiRun.pick?.source === "ai" ? "Gemini" : "규칙 기반"}</span>` : "";
+        return `<button type="button" class="result-card${key === "ai" ? " result-card-ai" : ""}" ${focus(key)}>
+          <span class="result-card-title"><span>${esc(label)} ${aiBadge}</span><span aria-hidden="true">↗</span></span>
           <span class="result-card-plan">${esc(planName)}</span>
           <span class="result-card-price"><span class="result-card-caption">${d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용"}</span>
             <span class="result-card-cost">${mil(result.total, 2)} <small>백만원</small></span></span>
@@ -1374,7 +1381,6 @@ function resultCards(d, selection) {
         </button>`;
       }).join("")}
     </div>
-    ${matchesRecovery ? '<p class="caption muted">절충안과 재활용 최대안에서 같은 조합이 선정됐습니다.</p>' : ""}
   </section>`;
 }
 
@@ -1389,7 +1395,7 @@ function resultBasis(d, selection, verdict, description) {
   const review = [...new Set([...quoteNotes, ...d.review])];
   return `<section class="card workspace-panel result-basis" aria-labelledby="result-basis-title">
     <h2 id="result-basis-title">계산 조건과 근거</h2>
-    <label class="environmental-budget">절충안 추가 비용 상한 (%) <input class="input sm" id="environmental-budget" type="number" min="0" max="100" step="any" value="${d.environmental.maxExtraPct}"></label>
+    <label class="environmental-budget">환경·회수 절충 후보 추가 비용 상한 (%) <input class="input sm" id="environmental-budget" type="number" min="0" max="100" step="any" value="${d.environmental.maxExtraPct}"></label>
     <p class="caption muted">카드의 비용·공기·순탄소·회수율 차이는 순비용 최소안 대비입니다.</p>
     <p class="caption muted"><strong>층별 공법 탐색</strong> · ${esc(floorSearchNote(d.floorSearch))}</p>
     ${description ? `<p class="caption muted">${esc(description)}</p>` : ""}
@@ -1451,6 +1457,13 @@ function optimizeTab(d) {
   const { plans, q } = d, p = state.p;
   const selection = state.resultFocus ?? plans.objective;
   const heading = '<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div></div>';
+  if (selection === "ai" && !aiPickOption(d)) {
+    return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
+      <section class="hero" id="selected-result" aria-label="AI 추천 결과">
+        <div class="hero-main"><div class="hero-k">AI 추천</div><p><strong>${aiRun.pick ? "입력이 바뀌어 다시 받아야 합니다" : "아직 AI 추천을 받지 않았습니다"}</strong></p></div>
+        <p><button class="btn btn-primary" data-tab="ai">AI 추천 받기 ↗</button></p>
+      </section>${resultBasis(d, selection, null, "")}`;
+  }
   if (selection === "environmental" && !d.environmental.option) {
     return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
       <section class="hero" id="selected-result" aria-label="환경·회수 절충안 결과">
@@ -1512,7 +1525,7 @@ function optimizeTab(d) {
   const metric = (label, value, unit = "", note = "") => `<div><span>${label}</span><b>${value}${unit ? `<small>${unit}</small>` : ""}</b>${note ? `<small class="hero-stat-detail">${note}</small>` : ""}</div>`;
   const reference = d.recommendations.cost.result;
   const ecoDeltas = isEnvironmental ? d.environmental.deltas : null;
-  const verdict = isManual || isEnvironmental ? null : recommendationVerdict(d);
+  const verdict = isManual || isEnvironmental || selection === "ai" ? null : recommendationVerdict(d);
   const shareOf = q.structureShares;
   const shareNote = shareOf
     ? `구조 부재 비중은 IFC 물량 기준입니다: ${STRUCT_GROUPS.map(g => `${g.label} ${num((shareOf[g.key] ?? 0) * 100)}%`).join(" · ")}${q.structureOther > 0.005 ? ` · 기타 콘크리트(기초·계단 등, 압쇄) ${num(q.structureOther * 100)}%` : ""}.`
@@ -1524,6 +1537,7 @@ function optimizeTab(d) {
       <div class="hero-main">
         <div class="hero-k">${esc(RESULT_OPTIONS[selection])}</div>
         <div class="hero-v" aria-label="${costLabel} ${mil(detailResult.total, 2)} 백만원">${mil(detailResult.total, 2)} <small>백만원</small></div>
+        ${selection === "ai" && aiRun.pick?.reason ? `<p class="ai-pick-reason"><b>${esc(selectedOption.label)}</b> · ${esc(aiRun.pick.reason)} <button class="btn-link" data-tab="ai">AI 판단 근거 보기 ↗</button></p>` : ""}
       </div>
       <div class="hero-stats">
         ${metric(isEnvironmental ? "추가 순비용" : "순비용 차이", won(detailResult.total - reference.total), "", isEnvironmental ? "순비용 최소안 대비" : "")}
@@ -1964,11 +1978,18 @@ function impactCarbonBalance(crush, scenarios) {
 const rawCaseById = new Map(validationDoc.cases.map(c => [c.id, c]));
 const AI_ENDPOINT_KEY = "rc.aiEndpoint";
 let aiEndpoint = store.getItem(AI_ENDPOINT_KEY) ?? aiConfig.endpoint ?? "";
-let aiRun = { key: "", running: false, steps: [], final: null, ctx: null };
+let aiRun = { key: "", running: false, steps: [], final: null, ctx: null, pick: null };
 let aiServer = { checked: "", ok: null, model: "" };
 let aiEndpointError = "";
 const aiSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const aiKeyOf = d => [state.objective, state.site, state.blastAllowed, state.asbestosStatus, d.q.floors, Math.round(d.q.area_m2 ?? 0), d.plans.options.length, Math.round(d.plans.best.total), JSON.stringify(state.p)].join("|");
+// 결과 비교 카드에서 순위 기준(objective)을 바꿔도 AI 추천은 유지되도록 기준은 키에서 뺀다.
+const aiKeyOf = d => [state.site, state.blastAllowed, state.asbestosStatus, state.sortScope, state.environmentalBudgetPct, d.q.floors, Math.round(d.q.area_m2 ?? 0), d.plans.options.length, Math.round(d.plans.crush.total), JSON.stringify(state.p)].join("|");
+// AI가 고른 조합을 현재 계산 결과에서 찾는다(입력이 바뀌었으면 없음).
+function aiPickOption(d) {
+  const pick = aiRun.pick;
+  if (!pick || !d?.plans || aiRun.key !== aiKeyOf(d)) return null;
+  return d.plans.options.find(o => o.label === pick.label) ?? (d.plans.candidates ?? []).find(o => o.label === pick.label) ?? pick.option;
+}
 const LEVEL_LABEL = { must: "법·안전", caution: "공법·현장", data: "데이터·입력" };
 const STATUS_ICON = { ok: "✓", warn: "!", todo: "□" };
 
@@ -1977,7 +1998,17 @@ function aiContext(d) {
   const cases = allCases().map(c => ({ ...rawCaseById.get(c.id), ...c }));
   const similar = similarCases(target, cases, 3);
   const items = checklist({ q, plans: d.plans, similar, review: d.review });
-  return { q, p: state.p, objective: state.objective, target, cases, similar, items, summary: buildingSummary(q, d.review), digest: planDigest(d.plans, 5) };
+  const ranked = [...(d.plans.candidates ?? d.plans.options)].sort((a, b) => a.total - b.total);
+  const candidates = candidateRows([
+    { tag: "순비용 최소", option: d.recommendations.cost },
+    { tag: "재활용 최대", option: d.recommendations.recovery },
+    { tag: "환경·회수 절충", option: d.environmental?.option },
+    { tag: "탄소 최소", option: d.recommendations.carbon },
+    ...ranked.slice(0, 5).map(option => ({ tag: "", option })),
+  ], d.plans.crush);
+  const rulePick = d.environmental?.option ?? d.recommendations.cost;
+  return { q, p: state.p, objective: state.objective, target, cases, similar, items, candidates, crush: d.plans.crush,
+    pick: rulePick ? { option: rulePick, crush: d.plans.crush } : null, summary: buildingSummary(q, d.review), digest: planDigest(d.plans, 5) };
 }
 
 function aiStepBody(step, ctx) {
@@ -2020,6 +2051,7 @@ function aiRunHtml() {
       ${step.status !== "wait" ? `<div class="ai-step-body">${aiStepBody(step, ctx)}</div>` : ""}</li>`).join("")}</ol>
     ${final ? `<section class="card ai-final"><div class="ai-final-head"><h2>최종 AI 추천안</h2><span class="ai-badge ${final.source === "ai" ? "is-ai" : ""}">${final.source === "ai" ? `Gemini${aiServer.model ? " · " + esc(aiServer.model) : ""}` : "규칙 기반 요약"}</span></div>
       ${final.note ? `<p class="audit-warn">${esc(final.note)}</p>` : ""}
+      ${aiRun.pick ? `<div class="ai-pick"><span>결과 비교에 넣은 조합</span><b>${esc(aiRun.pick.label)}</b>${aiRun.pick.reason ? `<p>${esc(aiRun.pick.reason)}</p>` : ""}<button type="button" class="btn btn-primary btn-sm" data-tab="compare" data-result-focus="ai">결과 비교에서 보기 ↗</button></div>` : ""}
       <div class="ai-md">${final.html}</div>
       <p class="caption muted">숫자는 사이트 계산과 사례 DB에서 나온 값이고, AI는 근거를 모아 설명만 합니다. 법령·허가 판단은 관할 허가권자 확인이 필요합니다.</p></section>` : ""}`;
 }
@@ -2028,7 +2060,9 @@ function aiPaint() { const box = $("#ai-run"); if (box) box.innerHTML = aiRunHtm
 async function startAi(d) {
   const key = aiKeyOf(d);
   const ctx = aiContext(d);
-  aiRun = { key, running: true, steps: [], final: null, ctx };
+  aiRun = { key, running: true, steps: [], final: null, ctx, pick: null };
+  const rulePick = reason => ctx.pick && { label: ctx.pick.option.label, option: ctx.pick.option, source: "rule", reason };
+  const RULE_REASON = `환경·회수 절충 규칙(순비용 최소안 대비 추가 비용 ${num(state.environmentalBudgetPct)}% 안에서 탄소를 줄이고 회수율을 지키는 조합)으로 고른 후보입니다.`;
   const alive = () => aiRun.key === key && aiRun.ctx === ctx;
   const add = (id, title) => { const step = { id, title, status: "run" }; aiRun.steps.push(step); aiPaint(); return step; };
   const done = step => { step.status = "done"; aiPaint(); };
@@ -2044,12 +2078,13 @@ async function startAi(d) {
     done(check);
     const fallback = () => mdToHtml(fallbackReport(ctx));
     if (!aiEndpoint) {
+      aiRun.pick = rulePick(RULE_REASON);
       aiRun.final = { html: fallback(), source: "rule", note: "AI 서버가 연결되지 않아 규칙 기반 요약을 보여줍니다. 아래 'AI 서버 설정'에서 Worker 주소를 넣으면 Gemini가 판단합니다." };
     } else {
       const agent = add("agent", "AI가 근거를 모아 종합 판단");
       agent.calls = [];
       try {
-        const { text } = await runAgent({ endpoint: aiEndpoint, ctx, onEvent: ev => {
+        const { text, choice } = await runAgent({ endpoint: aiEndpoint, ctx, onEvent: ev => {
           if (!alive()) return;
           if (ev.type === "tool") agent.calls.push({ name: ev.name, args: ev.args, done: false });
           if (ev.type === "tool-done") {
@@ -2060,10 +2095,13 @@ async function startAi(d) {
         } });
         if (!alive()) return;
         done(agent);
-        aiRun.final = { html: mdToHtml(text), source: "ai" };
+        const row = choice && ctx.candidates.find(c => c.id === choice.id);
+        aiRun.pick = row ? { label: row.label, option: row.option, source: "ai", reason: choice.reason } : rulePick(RULE_REASON);
+        aiRun.final = { html: mdToHtml(text), source: "ai", note: row ? "" : "AI가 후보를 지정하지 않아 결과 비교에는 규칙 기반 후보를 넣었습니다." };
       } catch (error) {
         if (!alive()) return;
         agent.status = "done";
+        aiRun.pick = rulePick(RULE_REASON);
         aiRun.final = { html: fallback(), source: "rule", note: `AI 서버 응답 실패(${error.message}) — 규칙 기반 요약으로 대신합니다.` };
       }
     }
@@ -2125,7 +2163,7 @@ function impactTab(d) {
   const tiles = alternatives.map(({ key, label, result }) => {
     if (!result) return `<label class="impact-scenario result-card-unavailable">
       <input type="radio" name="impact" id="impact-${key}" value="${key}" disabled>
-      <span class="impact-scenario-label">${esc(label)}</span><span class="caption muted">조건 충족안 없음</span>
+      <span class="impact-scenario-label">${esc(label)}</span><span class="caption muted">${key === "ai" ? "AI 추천 전" : "조건 충족안 없음"}</span>
     </label>`;
     const saved = cc.net - result.carbon.net;
     return `<label class="impact-scenario">
@@ -2983,9 +3021,9 @@ document.addEventListener("click", async (e) => {
   if (!t) return;
   if (t.dataset.tab) {
     state.tab = t.dataset.tab;
-    if (state.tab === "compare" && t.dataset.resultFocus === "manual") {
-      state.resultFocus = "manual";
-      state.impactFocus = "manual";
+    if (state.tab === "compare" && Object.hasOwn(RESULT_OPTIONS, t.dataset.resultFocus ?? "")) {
+      state.resultFocus = t.dataset.resultFocus;
+      state.impactFocus = t.dataset.resultFocus;
     }
     if (state.tab === "impact" && t.dataset.impactFocus) state.impactFocus = t.dataset.impactFocus;
     if (state.tab === "evidence") state.colorMode = "method";

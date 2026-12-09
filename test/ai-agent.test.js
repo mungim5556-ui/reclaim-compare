@@ -71,3 +71,23 @@ test("마크다운 변환은 HTML을 이스케이프한다", () => {
   const html = mdToHtml("## 제목\n- **굵게** <script>\n본문");
   assert.equal(html, "<h3>제목</h3><ul><li><b>굵게</b> &lt;script&gt;</li></ul><p>본문</p>");
 });
+
+test("에이전트: choose_plan으로 후보 중 하나를 고른다", async () => {
+  const { candidateRows } = await import("../assets/js/ai-agent.js");
+  const ranked = [...plans.options].sort((a, b) => a.total - b.total);
+  const candidates = candidateRows([{ tag: "순비용 최소", option: ranked[0] }, { tag: "재활용 최대", option: ranked[0] }, { tag: "", option: ranked[1] }], plans.crush);
+  assert.equal(candidates.length, 2);
+  assert.deepEqual(candidates[0].tags, ["순비용 최소", "재활용 최대"]);
+  const ctx = { q, p, objective: "balance", target: targetOf(q), cases, similar: [], items: [], summary: buildingSummary(q), digest: planDigest(plans), candidates };
+  const replies = [
+    { candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "choose_plan", args: { plan_id: "P2", reason: "회수율이 높다" } } }] } }] },
+    { candidates: [{ content: { role: "model", parts: [{ text: "## 최종 추천안\n추천합니다." }] } }] },
+  ];
+  let declared;
+  const fetchImpl = async (url, init) => { declared ??= JSON.parse(init.body).tools[0].functionDeclarations; return { ok: true, json: async () => replies.shift() }; };
+  const { choice } = await runAgent({ endpoint: "x", ctx, fetchImpl });
+  assert.equal(choice.id, "P2");
+  assert.equal(choice.label, ranked[1].label);
+  assert.deepEqual(declared.find(t => t.name === "choose_plan").parameters.properties.plan_id.enum, ["P1", "P2"]);
+  assert.equal(runTool("choose_plan", { plan_id: "P9" }, ctx).error != null, true);
+});

@@ -71,6 +71,18 @@ const planRow = (o, crush) => ({
   co2_reduction_t: Math.round((crush.carbon.net - o.co2) * 10) / 10,
   days: Math.round(o.days * 10) / 10,
 });
+// AI가 고를 수 있는 후보(현재 조건에서 계산된 조합). entries = [{ tag, option }]
+export function candidateRows(entries, crush) {
+  const rows = [];
+  for (const { tag, option } of entries) {
+    if (!option) continue;
+    const found = rows.find(r => r.option === option || r.label === option.label);
+    if (found) { if (tag && !found.tags.includes(tag)) found.tags.push(tag); continue; }
+    rows.push({ id: `P${rows.length + 1}`, tags: tag ? [tag] : [], option, ...planRow(option, crush) });
+  }
+  return rows;
+}
+
 export function planDigest(plans, n = 5) {
   // 근거가 부족해 참고로만 두는 조합(plans.candidates 밖)은 순위에서 뺀다. 추천안을 맨 앞에 둔다.
   const pool = (plans.candidates ?? plans.options).filter(o => o !== plans.best);
@@ -144,23 +156,23 @@ export function checklist({ q, plans, similar = [], review = [], audit = null })
 }
 
 // LLM 없이도 같은 형식의 요약을 만든다(서버 미연결·오류 대비).
-export function fallbackReport({ summary, similar, digest, items }) {
+export function fallbackReport({ summary, similar, digest, items, pick }) {
   const lines = [];
   lines.push("## 이 건물과 비슷한 사례");
   if (similar.length) {
     for (const c of similar) lines.push(`- **${c.name}** (유사도 ${Math.round(c.similarity * 100)}%) — ${c.approach}${c.total_days ? `, 계획 ${c.total_days}작업일` : ""}`);
   } else lines.push("- 비교할 수 있는 사례가 없습니다.");
   lines.push("", "## 추천 공법");
-  const b = digest.best;
+  const b = pick ? { ...digest.best, ...planRow(pick.option, pick.crush) } : digest.best;
   const methods = [...new Set(Object.values(b.structure))];
-  lines.push(`- ${digest.combinations}개 조합 중 1위(${digest.objective}): **${b.label}**`);
+  lines.push(pick ? `- ${digest.combinations}개 조합 중 환경·회수 절충 규칙으로 고른 후보: **${b.label}**` : `- ${digest.combinations}개 조합 중 1위(${digest.objective}): **${b.label}**`);
   lines.push(`- 구조체: ${methods.length === 1 ? methods[0] : Object.entries(b.structure).map(([g, m]) => `${g} ${m}`).join(", ")}`);
   lines.push(`- 일괄 압쇄 대비 ${b.vs_crush_manwon >= 0 ? "+" : ""}${b.vs_crush_manwon.toLocaleString("ko-KR")}만 원, 고품질 회수율 ${b.recovery_pct}%, 탄소 ${b.co2_reduction_t}t 감축, 공기 ${b.days}일`);
   lines.push("", "## 꼭 확인할 점");
   for (const it of items.filter(i => i.status !== "ok").slice(0, 5)) lines.push(`- **${it.title}**: ${it.detail}`);
   lines.push("", "## 최종 추천안");
   const top = similar[0];
-  lines.push(`${summary.floors ?? "?"}층 ${summary.structure} 건물로 ${top ? `${top.name} 사례와 가장 비슷합니다. ` : ""}계산상 **${b.label}** 조합이 가장 유리합니다. 위 확인 항목을 해결한 뒤 견적으로 단가를 확정하세요.`);
+  lines.push(`${summary.floors ?? "?"}층 ${summary.structure} 건물로 ${top ? `${top.name} 사례와 가장 비슷합니다. ` : ""}**${b.label}** 조합을 추천합니다. 위 확인 항목을 해결한 뒤 견적으로 단가를 확정하세요.`);
   return lines.join("\n");
 }
 
@@ -169,6 +181,7 @@ export const SYSTEM_PROMPT = `당신은 건축물 해체공사 공법 검토를 
 규칙:
 - 금액·회수율·탄소·공기 같은 숫자는 반드시 도구 결과나 주어진 자료에서만 가져옵니다. 숫자를 지어내지 않습니다.
 - 사례를 말할 때는 사례 이름을 밝히고, 사례 수가 적어(현재 십여 건) 유사도는 참고용임을 한 번 언급합니다.
+- 추천 조합은 반드시 candidates(현재 조건에서 계산된 후보) 중에서 골라 choose_plan 도구로 한 번 지정합니다. 비용만 보지 말고 회수율·탄소·공기, 체크리스트의 현장 조건, 유사 사례의 공법을 함께 따져 고릅니다.
 - 조건에 따라 결론이 바뀌는지 궁금하면 evaluate_methods 도구로 조건(발파 허용, 대지 여건, 목적)을 바꿔 다시 계산해 확인합니다. 최대 3번까지만 부릅니다.
 - 법령은 체크리스트에 있는 내용만 언급하고, 최종 판단은 관할 허가권자 확인이 필요하다고 씁니다.
 - 마지막 답은 아래 네 제목을 그대로 쓰고, 전체 350단어 안팎으로 씁니다. 각 항목은 짧은 글머리표로 씁니다.
@@ -176,7 +189,7 @@ export const SYSTEM_PROMPT = `당신은 건축물 해체공사 공법 검토를 
 ## 추천 공법
 ## 꼭 확인할 점
 ## 최종 추천안
-최종 추천안은 "○○ 조합을 추천합니다"로 시작하는 2~3문장이고, 결론이 뒤집히는 조건이 있으면 함께 씁니다.`;
+최종 추천안은 choose_plan으로 고른 조합 이름을 그대로 써서 "○○ 조합을 추천합니다"로 시작하는 2~3문장이고, 결론이 뒤집히는 조건이 있으면 함께 씁니다.`;
 
 export const AGENT_TOOLS = [
   { name: "get_building_summary", description: "IFC에서 읽은 대상 건물 정보(구조, 층수, 연면적, 높이, 대지 여건, 장비, 석면, 미확인 입력)를 돌려준다." },
@@ -191,7 +204,25 @@ export const AGENT_TOOLS = [
   { name: "get_checklist", description: "법규·안전·공법·데이터 측면의 주의사항 체크리스트를 돌려준다." },
 ];
 
+// 후보 id가 바뀌므로 choose_plan은 실행할 때마다 만든다.
+export function agentTools(ctx) {
+  const ids = (ctx.candidates ?? []).map(c => c.id);
+  if (!ids.length) return AGENT_TOOLS;
+  return [...AGENT_TOOLS, { name: "choose_plan", description: "최종 추천할 조합을 후보 목록(candidates)의 id로 지정한다. 최종 답을 쓰기 전에 반드시 한 번 부른다.",
+    parameters: { type: "OBJECT", properties: {
+      plan_id: { type: "STRING", enum: ids, description: "후보 id" },
+      reason: { type: "STRING", description: "이 조합을 고른 이유 한두 문장 (비용·회수율·탄소·현장 조건·유사 사례 근거)" },
+    }, required: ["plan_id", "reason"] } }];
+}
+const candidateView = ({ option, ...row }) => row;
+
 export function runTool(name, args, ctx) {
+  if (name === "choose_plan") {
+    const row = (ctx.candidates ?? []).find(c => c.id === args?.plan_id);
+    if (!row) return { error: "후보 목록에 없는 id입니다." };
+    ctx.choice = { id: row.id, label: row.label, reason: String(args?.reason ?? "").slice(0, 400) };
+    return { ok: true, chosen: row.label };
+  }
   if (name === "get_building_summary") return ctx.summary;
   if (name === "find_similar_cases") {
     const k = Math.max(1, Math.min(5, Number(args?.k) || 3));
@@ -214,17 +245,20 @@ export const TOOL_LABEL = {
   find_similar_cases: "유사 사례 조회",
   evaluate_methods: "공법 조합 재계산",
   get_checklist: "체크리스트 확인",
+  choose_plan: "추천 조합 선택",
 };
 
 // Gemini generateContent 형식(중계 서버가 키를 붙여 전달). 도구 호출을 받으면 실행해 결과를 돌려주고 반복한다.
 export async function runAgent({ endpoint, ctx, onEvent = () => {}, fetchImpl = fetch, maxTurns = 6, signal }) {
+  ctx.choice = null;
   const contents = [{ role: "user", parts: [{ text: `대상 건물을 검토해 해체 공법을 추천해 주세요. 먼저 정리된 자료입니다.\n${JSON.stringify({
     building: ctx.summary,
+    candidates: (ctx.candidates ?? []).map(candidateView),
     similar_cases: runTool("find_similar_cases", { k: 3 }, ctx),
     current_ranking: ctx.digest,
     checklist: runTool("get_checklist", {}, ctx),
   })}\n필요하면 도구로 조건을 바꿔 확인한 뒤 최종 답을 써 주세요.` }] }];
-  const tools = [{ functionDeclarations: AGENT_TOOLS }];
+  const tools = [{ functionDeclarations: agentTools(ctx) }];
   for (let turn = 0; turn < maxTurns; turn++) {
     const res = await fetchImpl(endpoint, {
       method: "POST", headers: { "content-type": "application/json" }, signal,
@@ -238,7 +272,7 @@ export async function runAgent({ endpoint, ctx, onEvent = () => {}, fetchImpl = 
     if (!calls.length) {
       const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join("").trim();
       if (!text) throw new Error("AI가 빈 답을 보냈습니다.");
-      return { text, turns: turn + 1 };
+      return { text, turns: turn + 1, choice: ctx.choice };
     }
     contents.push(content); // 생각 서명(thoughtSignature)까지 그대로 돌려줘야 한다
     const responses = [];
