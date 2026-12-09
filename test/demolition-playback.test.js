@@ -52,7 +52,22 @@ test("대표층에서는 부재별로 확대하고 공법이 같은 아래층만
   assert.equal(timeline.stages[0].level, 4);
   assert.deepEqual(timeline.stages.filter(stage => stage.focus != null).map(stage => stage.focus), [33, 31, 32, 12, 11]);
   assert.deepEqual(timeline.stages.filter(stage => stage.repeat).map(stage => stage.repeat.map(floor => floor.level)), [[3], [1]]);
+  assert.equal(demolitionPlaybackTiming(timeline.stages).total, 60_000);
+  assert(timeline.stages.filter(stage => stage.repeat).every(stage => stage.duration <= 1_500));
   assert.equal(timeline.stageById.size, elements.length);
+});
+
+test("전체 시연은 한 공종 안에서도 대표 부재를 차례로 보여준다", () => {
+  const elements = [
+    { expressID: 1, storeyIndex: 2, category: "wall" },
+    { expressID: 2, storeyIndex: 2, category: "wall" },
+    { expressID: 3, storeyIndex: 1, category: "wall" },
+  ];
+  const methods = new Map(elements.map(el => [el.expressID, "crush"]));
+  const timeline = guidedDemolitionTimeline(elements, methods, elements, [{ name: "1F" }, { name: "2F" }]);
+  assert.deepEqual(timeline.stages[0].shots, [1, 2]);
+  assert.deepEqual(timeline.stages[1].repeat[0].ids, [3]);
+  assert.equal(demolitionPlaybackTiming(timeline.stages).total, 60_000);
 });
 
 test("층별 재생은 지정한 층의 부재를 공종 순서에 맞춰 한 개씩 처리한다", () => {

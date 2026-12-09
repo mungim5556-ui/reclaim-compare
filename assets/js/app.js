@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-202612
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
-import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=breaker-playback-20261209";
+import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=minute-overview-20261209";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -2852,6 +2852,8 @@ function mapPlaybackState(id, playback) {
   const stage = playback.stageById.get(id);
   if (stage === undefined || stage > playback.frame) return "waiting";
   if (stage < playback.frame) return "removed";
+  const shot = playback.shotOrder.get(id);
+  if (shot !== undefined && shot < playback.shotAt) return "removed";
   const repeated = playback.repeatOrder.get(id);
   if (repeated === undefined || repeated === playback.repeatAt) return "working";
   return repeated < playback.repeatAt ? "removed" : "waiting";
@@ -2924,7 +2926,7 @@ function mountFloorPlayback(createViewer, model, methods, byId, timeline) {
 function paintMethodPlayback(methods) {
   const playback = mapState.playback;
   const color = mapColorOf(methods, playback);
-  const focus = playback?.preview?.id ?? playback?.stage?.focus;
+  const focus = playback?.preview?.id ?? playback?.stage?.shots?.[playback.shotAt] ?? playback?.stage?.focus;
   const method = playback?.preview?.method ?? methods.get(focus);
   mapState.motion = focus !== undefined && method ? id => id === focus && (method === "together" ? "crush" : method) : null;
   mapViewer?.recolor(color);
@@ -3002,18 +3004,24 @@ async function mountMethodMap(d) {
       onFrame(playback) {
         playback.repeatAt = 0;
         playback.repeatOrder = new Map(playback.stage?.repeat?.flatMap((row, index) => row.ids.map(id => [id, index])));
+        playback.shotAt = 0;
+        playback.shotOrder = new Map(playback.stage?.shots?.map((id, index) => [id, index]));
         mapState.playback = playback;
         mapState.progress = 0;
         paintMethodPlayback(methods);
         mapViewer?.focusDemolition(playback.preview?.id, playback.preview?.method);
       },
       onProgress(progress, reduceMotion) {
-        mapState.progress = reduceMotion ? 0 : progress;
         const playback = mapState.playback;
+        const shots = playback.stage?.shots?.length ?? 0;
+        const shot = shots ? Math.min(shots - 1, Math.floor(progress * shots)) : 0;
+        mapState.progress = reduceMotion ? 0 : shots ? progress * shots - shot : progress;
         const repeated = playback.stage?.repeat;
-        if (repeated) {
-          const index = Math.min(repeated.length - 1, Math.floor(progress * repeated.length));
-          if (index !== playback.repeatAt) { playback.repeatAt = index; paintMethodPlayback(methods); }
+        const index = repeated ? Math.min(repeated.length - 1, Math.floor(progress * repeated.length)) : 0;
+        if (index !== playback.repeatAt || shot !== playback.shotAt) {
+          playback.repeatAt = index;
+          playback.shotAt = shot;
+          paintMethodPlayback(methods);
         }
         mapViewer?.demolitionFrame(mapState.motion, mapState.progress);
       },

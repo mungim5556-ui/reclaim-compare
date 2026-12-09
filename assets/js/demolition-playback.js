@@ -49,6 +49,30 @@ export function demolitionTimeline(elements, methods, meshes, storeys) {
 const STRUCTURAL_PARTS = { slab: "슬래브", roof: "슬래브", wall: "벽체", beam: "보·기둥", column: "보·기둥" };
 const PREVIEW_DURATION = 3400;
 const FALLBACK_DURATION = 1800;
+const OVERVIEW_DURATION = 60_000;
+
+function timeOverview(stages, levelOf, methods) {
+  if (!stages.length) return stages;
+  const repeated = stages.reduce((total, stage) => total + (stage.repeat ? stage.duration : 0), 0);
+  const detailed = stages.reduce((total, stage) => total + (stage.repeat ? 0 : stage.duration), 0);
+  const repeatBudget = detailed ? Math.min(repeated, 18_000) : OVERVIEW_DURATION;
+  const detailBudget = OVERVIEW_DURATION - repeatBudget;
+  let repeatElapsed = 0, detailElapsed = 0;
+  return stages.map(stage => {
+    if (stage.repeat) {
+      const start = Math.round(repeatElapsed * repeatBudget / repeated);
+      repeatElapsed += stage.duration;
+      return { ...stage, duration: Math.round(repeatElapsed * repeatBudget / repeated) - start };
+    }
+    const start = Math.round(detailElapsed * detailBudget / detailed);
+    detailElapsed += stage.duration;
+    const duration = Math.round(detailElapsed * detailBudget / detailed) - start;
+    const sameMethod = id => (methods.get(id) === "together" ? "crush" : methods.get(id));
+    const candidates = stage.ids.filter(id => id !== stage.focus && levelOf(id) === stage.level && sameMethod(id) === sameMethod(stage.focus));
+    const shots = [stage.focus, ...candidates].slice(0, Math.max(1, Math.ceil(duration / 2650)));
+    return { ...stage, duration, shots };
+  });
+}
 
 export function guidedDemolitionTimeline(elements, methods, meshes, storeys) {
   const { stages } = demolitionTimeline(elements, methods, meshes, storeys);
@@ -118,8 +142,9 @@ export function guidedDemolitionTimeline(elements, methods, meshes, storeys) {
     }
   }
   guided.push(...stages.filter(stage => !stage.level && !EARLY_STAGES.has(stage.method)).map(stage => closeup(stage)));
-  const stageById = new Map(guided.flatMap((stage, index) => stage.ids.map(id => [id, index + 1])));
-  return { stages: guided, stageById, representative };
+  const timed = timeOverview(guided, levelOf, methods);
+  const stageById = new Map(timed.flatMap((stage, index) => stage.ids.map(id => [id, index + 1])));
+  return { stages: timed, stageById, representative };
 }
 
 export function floorDemolitionTimeline(timeline, floorIds, methods, meshes, labelOf) {
