@@ -761,7 +761,7 @@ def place_sheet_image(DB, doc, sheet, content, prefix, extension, point, width):
             os.remove(path)
 
 
-def draw_sheet_border(DB, doc, sheet, data, frame=None, legend=None):
+def draw_sheet_border(DB, doc, sheet, data, frame=None):
     name = "ReClaim Sheet Border"
     lines = doc.Settings.Categories.get_Item(DB.BuiltInCategory.OST_Lines)
     category = next((item for item in lines.SubCategories if item.Name == name), None)
@@ -862,53 +862,13 @@ def draw_sheet_border(DB, doc, sheet, data, frame=None, legend=None):
                       DB.XYZ((left + logo_end) / 2, band_top - 0.09, 0), 0.18)
     entry(left, logo_end, split, u"https://mungim5556-ui.github.io/reclaim-compare/", 4)
     entry(logo_end, project_end, band_top, u"프로젝트 이름", 5)
-    if legend:
-        # 프로젝트 이름 칸을 위아래로 나눠 아래쪽에 공법 색 범례를 넣는다.
-        middle = band_top - TITLE_BAND * 0.42
-        rule(logo_end, middle, project_end, middle)
-        name_note = entry(logo_end, project_end, band_top - 0.05, source, 6, True)
-        center_note(DB, doc, sheet, name_note, (logo_end + project_end) / 2, (band_top - 0.035 + middle) / 2)
-        entry(logo_end, project_end, middle, u"범례 · 부재별 해체 공법", 4)
-        draw_title_legend(DB, doc, sheet, legend, logo_end + 0.02, project_end - 0.01, middle - 0.055, bottom + 0.012,
-                          lambda x, end, y, value: entry(x, end, y, value, 4))
-    else:
-        name_note = entry(logo_end, project_end, band_top - 0.06, source, 8, True)
-        center_note(DB, doc, sheet, name_note, (logo_end + project_end) / 2, (band_top - 0.05 + bottom) / 2)
+    name_note = entry(logo_end, project_end, band_top - 0.06, source, 8, True)
+    center_note(DB, doc, sheet, name_note, (logo_end + project_end) / 2, (band_top - 0.05 + bottom) / 2)
     entry(project_end, code_start, band_top, heading, 7, True)
     entry(project_end, code_start, label_bottom,
           u"생성 일시 (KST)  " + DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd HH:mm:ss"), 5)
     entry(project_end, code_start, split, u"소유자", 5)
     entry(code_start, right, band_top - 0.075, sheet.SheetNumber, 9, True)
-
-
-def draw_title_legend(DB, doc, sheet, methods, left, right, top, bottom, write):
-    """표제란 범례: 공법 색 견본(채워진 영역)과 이름을 여러 열로 배치한다."""
-    from System.Collections.Generic import List
-    solid = solid_fill_id(DB, doc)
-    region_types = {DB.Element.Name.GetValue(t): t for t in DB.FilteredElementCollector(doc).OfClass(DB.FilledRegionType)}
-    for region in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.FilledRegion).ToElements():
-        if region.OwnerViewId == sheet.Id and DB.Element.Name.GetValue(doc.GetElement(region.GetTypeId())).startswith(PLAN_PREFIX):
-            doc.Delete(region.Id)
-    base = next(iter(region_types.values()))
-    step = 0.034
-    rows = max(1, int((top - bottom) / step))
-    columns = max(1, int(ceil(len(methods) / float(rows))))
-    width = (right - left) / columns
-    size = 0.02
-    for index, method in enumerate(methods):
-        name = PLAN_PREFIX + revit_name(method["label"])
-        region_type = region_types.get(name) or base.Duplicate(name)
-        region_types[name] = region_type
-        region_type.ForegroundPatternId = solid
-        region_type.ForegroundPatternColor = DB.Color(*method["rgb"])
-        x = left + (index // rows) * width
-        y = top - (index % rows) * step
-        corners = [DB.XYZ(x, y, 0), DB.XYZ(x + size, y, 0), DB.XYZ(x + size, y - size, 0), DB.XYZ(x, y - size, 0)]
-        loop = DB.CurveLoop()
-        for a, b in zip(corners, corners[1:] + corners[:1]):
-            loop.Append(DB.Line.CreateBound(a, b))
-        DB.FilledRegion.Create(doc, region_type.Id, sheet.Id, List[DB.CurveLoop]([loop]))
-        write(x + size - 0.004, x + width, y + 0.008, method["label"])
 
 
 def center_note(DB, doc, sheet, note, x, y):
@@ -1296,10 +1256,25 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
     for note_el in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.TextNote).ToElements():
         if DB.Element.Name.GetValue(doc.GetElement(note_el.GetTypeId())).startswith(prefix):
             doc.Delete(note_el.Id)
-    region_types = {DB.Element.Name.GetValue(t): t for t in DB.FilteredElementCollector(doc).OfClass(DB.FilledRegionType)}
-    for region in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.FilledRegion).ToElements():
-        if region.OwnerViewId == sheet.Id and DB.Element.Name.GetValue(doc.GetElement(region.GetTypeId())).startswith(PLAN_PREFIX):
-            doc.Delete(region.Id)
+    # 시트에는 채워진 영역을 만들 수 없어서, 공법 색의 굵은 선을 촘촘히 그어 색 견본을 만든다.
+    swatch_styles = {}
+
+    def swatch_style(method):
+        key = prefix + u"swatch " + revit_name(method["label"])
+        sub = next((c for c in lines.SubCategories if c.Name == key), None)
+        if sub is None:
+            sub = doc.Settings.Categories.NewSubcategory(lines, key)
+        sub.LineColor = DB.Color(*method["rgb"])
+        sub.SetLineWeight(16, DB.GraphicsStyleType.Projection)
+        return sub.GetGraphicsStyle(DB.GraphicsStyleType.Projection)
+
+    swatch_ids = set()
+    for method in (plan or {}).get("methods", []):
+        swatch_styles[method["label"]] = swatch_style(method)
+        swatch_ids.add(swatch_styles[method["label"]].Id.ToString())
+    for curve in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.CurveElement).ToElements():
+        if curve.LineStyle is not None and curve.LineStyle.Id.ToString() in swatch_ids:
+            doc.Delete(curve.Id)
 
     styles = {}
     for role, size, bold in (("Title", 10, True), ("Sub", 4.5, False), ("Heading", 6, True),
@@ -1353,22 +1328,15 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
         if line:
             rule(left, y - row_h, right, y - row_h)
     row(heads, bold=True)
-    solid = solid_fill_id(DB, doc)
-    base = next(iter(region_types.values()))
     for method in methods:
         y -= row_h
         count, tons = counts[method["label"]]
-        name_ = PLAN_PREFIX + revit_name(method["label"])
-        region_type = region_types.get(name_) or base.Duplicate(name_)
-        region_types[name_] = region_type
-        region_type.ForegroundPatternId = solid
-        region_type.ForegroundPatternColor = DB.Color(*method["rgb"])
-        sx, sy, w, h = cols[0] + 0.006, y - 0.009, 0.042, 0.024
-        corners = [DB.XYZ(sx, sy, 0), DB.XYZ(sx + w, sy, 0), DB.XYZ(sx + w, sy - h, 0), DB.XYZ(sx, sy - h, 0)]
-        loop = DB.CurveLoop()
-        for a, b in zip(corners, corners[1:] + corners[:1]):
-            loop.Append(DB.Line.CreateBound(a, b))
-        DB.FilledRegion.Create(doc, region_type.Id, sheet.Id, List[DB.CurveLoop]([loop]))
+        sx, sy, w, h = cols[0] + 0.008, y - 0.011, 0.038, 0.02
+        steps = 6
+        for i in range(steps):
+            yy = sy - h * i / (steps - 1)
+            curve = doc.Create.NewDetailCurve(sheet, DB.Line.CreateBound(DB.XYZ(sx, yy, 0), DB.XYZ(sx + w, yy, 0)))
+            curve.LineStyle = swatch_styles[method["label"]]
         share = tons / total_tons * 100 if total_tons else 0.0
         row([(method["label"], 1, False), (u"{:,}".format(count), 2, True), (u"{:,.1f}".format(tons), 3, True),
              (u"{:.1f}%".format(share), 4, True)])
