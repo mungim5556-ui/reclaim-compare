@@ -288,7 +288,7 @@ function drawingPanel() {
   }
   const done = job.thumbs.length, more = job.pageCount > DRAWING_THUMBS;
   return `<div class="drawing-panel">${head}
-    <p class="caption">구조평면도·부재일람표·단면도 페이지를 눌러 고르세요 (최대 ${MAX_DRAWING_PAGES}쪽). 고른 페이지만 Gemini로 보냅니다.${done < Math.min(job.pageCount, DRAWING_THUMBS) ? ` 미리보기 ${num(done)}/${num(Math.min(job.pageCount, DRAWING_THUMBS))}쪽…` : ""}</p>
+    <p class="caption">${job.pageCount <= MAX_DRAWING_PAGES ? "모든 페이지를 골라 두었습니다. 구조와 관계없는 페이지는 눌러서 빼세요." : `구조평면도·부재일람표·단면도 페이지를 눌러 고르세요 (최대 ${MAX_DRAWING_PAGES}쪽).`} 파란 테두리 페이지만 Gemini로 보냅니다.${done < Math.min(job.pageCount, DRAWING_THUMBS) ? ` 미리보기 ${num(done)}/${num(Math.min(job.pageCount, DRAWING_THUMBS))}쪽…` : ""}</p>
     <div class="drawing-thumbs">${job.thumbs.map((src, i) => `<button type="button" class="drawing-thumb${job.selected.has(i + 1) ? " is-on" : ""}" data-act="drawing-page" data-v="${i + 1}" aria-pressed="${job.selected.has(i + 1)}"><img src="${src}" alt="${i + 1}쪽"><span>${i + 1}</span></button>`).join("")}</div>
     ${more ? `<p class="caption muted">${num(DRAWING_THUMBS)}쪽까지만 미리보기를 보여줍니다. 뒤쪽 페이지는 번호로 넣으세요: <input class="input sm" id="drawing-pages" placeholder="예: 72-75, 80"></p>` : ""}
     <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-read" ${job.selected.size && ready ? "" : "disabled"}>선택한 ${num(job.selected.size)}쪽 AI로 판독</button>
@@ -303,6 +303,8 @@ async function startDrawing(file) {
   try {
     job.doc = await openPdf(await file.arrayBuffer());
     job.pageCount = job.doc.numPages;
+    // 페이지가 적으면 모두 골라 둔다(바로 판독 가능). 많으면 사용자가 구조도면 페이지를 고른다.
+    if (job.pageCount <= MAX_DRAWING_PAGES) for (let n = 1; n <= job.pageCount; n++) job.selected.add(n);
     job.status = "pick"; drawingPaint();
     for (let n = 1; n <= Math.min(job.pageCount, DRAWING_THUMBS); n++) {
       if (drawingJob !== job) return;
