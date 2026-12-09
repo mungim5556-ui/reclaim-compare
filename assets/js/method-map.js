@@ -162,7 +162,7 @@ export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hi
     const key = methods.get(el.expressID);
     const opacity = FILL_OPACITY[el.category] ?? 0.92;
     // 삼각형 경계선이 보이지 않도록 불투명하게 칠한 뒤 부재 단위로 투명도를 준다.
-    paths.push(`<g opacity="${opacity}"><path d="${d}" fill="${MAP_COLOR[key]}" stroke="${MAP_COLOR[key]}" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-linejoin="round"><title>${esc(title(el))} · ${esc(MAP_LABEL[key])}</title></path></g>`);
+    paths.push(`<g data-map-element="${esc(el.expressID)}" opacity="${opacity}"><path d="${d}" fill="${MAP_COLOR[key]}" stroke="${MAP_COLOR[key]}" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-linejoin="round"><title>${esc(title(el))} · ${esc(MAP_LABEL[key])}</title></path></g>`);
   }
   // 축척 막대: 건물 폭의 약 1/5에 맞춘 1·2·5·10 단위 길이.
   const span = vb[2] / 5;

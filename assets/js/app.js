@@ -10,7 +10,8 @@ import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, hist
 import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-20261207";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
-import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=ifc-assigned-input-20261207";
+import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=demolition-playback-20261209";
+import { demolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=demolition-playback-20261209";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -81,7 +82,7 @@ const state = {
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
-let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set() };
+let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null };
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function manualPlanWithMethod(d, key, floor, method) {
@@ -2804,6 +2805,15 @@ function methodMapSection(d) {
     <div class="method-map-head"><h2>부재별 해체 공법 지도</h2>
       <p class="caption muted"><b data-map-scenario>${mapScenarioLabel(d)}</b> 기준으로 부재마다 적용되는 공법을 색으로 표시합니다. 범례를 누르면 그 공법을 숨기거나 다시 보입니다.</p></div>
     <div class="map-legend" id="map-legend">${methodMapLegend(d, plan)}</div>
+    <div class="map-playback no-print" role="group" aria-label="예상 해체 순서" id="map-playback">
+      <div class="map-playback-controls">
+        <button type="button" class="btn btn-sm btn-primary" data-playback-play disabled>해체 과정 재생</button>
+        <button type="button" class="btn btn-sm btn-outline" data-playback-reset disabled>처음으로</button>
+        <input type="range" min="0" max="1" value="0" step="1" aria-label="해체 단계" data-playback-position disabled>
+      </div>
+      <p data-playback-caption role="status">3D 모델 불러오는 중</p>
+      <p class="caption muted">예상 해체 순서 · 주황색은 작업 중인 부재입니다. 재생 시간은 시연용입니다.</p>
+    </div>
     <div class="method-map-views">
       <figure class="method-map-3d"><figcaption>입체 모델 <small>끌어서 돌리고 휠로 확대</small></figcaption>
         <div class="viewer method-viewer" id="method-viewer"><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div></div></figure>
@@ -2814,14 +2824,29 @@ function methodMapSection(d) {
   </section>`;
 }
 
-function mapColorOf(methods) {
+function mapColorOf(methods, playback = null) {
   return id => {
     const key = methods.get(id);
     if (!key || mapState.hidden.has(key)) return null;
+    const stage = playback?.stageById.get(id);
+    if (stage !== undefined) {
+      if (stage < playback.frame) return null;
+      if (stage === playback.frame) return "#ed7625";
+    }
     if (key === "together") return [MAP_COLOR.together, 0.28];
     if (key === "opening") return [MAP_COLOR.opening, 0.7];
     return MAP_COLOR[key];
   };
+}
+
+function paintMethodPlayback(methods) {
+  const playback = mapState.playback;
+  mapViewer?.recolor(mapColorOf(methods, playback));
+  for (const element of $("#map-plan").querySelectorAll("[data-map-element]")) {
+    const stage = playback?.stageById.get(Number(element.dataset.mapElement));
+    element.classList.toggle("is-demolished", stage !== undefined && stage < playback.frame);
+    element.classList.toggle("is-demolishing", stage !== undefined && stage === playback.frame);
+  }
 }
 
 function updateMethodMap() {
@@ -2833,26 +2858,39 @@ function updateMethodMap() {
   $("#map-floors").innerHTML = floors;
   $("#map-plan").innerHTML = planSvg;
   $("[data-map-scenario]").textContent = mapScenarioLabel(d);
-  mapViewer?.recolor(mapColorOf(methodById(d.classified, plan)));
+  paintMethodPlayback(methodById(d.classified, plan));
 }
 
 async function mountMethodMap(d) {
+  mapState.stopPlayback?.();
+  mapState.stopPlayback = mapState.playback = null;
   mapViewer?.dispose(); mapViewer = null;
   mapState.d = d;
   const box = $("#method-viewer");
   if (!box || !d || !state.model) return;
+  const model = state.model;
+  const controls = $("#map-playback");
+  const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
     const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
-    mapViewer = createViewer(box, state.model, mapColorOf(methodById(d.classified, mapPlanOf(d))), id => {
+    mapViewer = createViewer(box, model, mapColorOf(methods), id => {
       const e = byId.get(id);
-      const key = e && methodById([e], mapPlanOf(d)).get(id);
+      const key = methods.get(id);
       pick.innerHTML = e ? `<strong style="color:${MAP_COLOR[key]}">● ${esc(MAP_LABEL[key] ?? "–")}</strong> · ${esc(CATEGORY_LABEL[e.category] ?? e.category)} ${esc(e.name)} · ${e.floor}층 · ${num(e.tons, 3)} t` : "부재를 누르면 적용 공법이 나옵니다.";
     }, { keepHidden: true });
+    const timeline = demolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
+    mapState.stopPlayback = mountDemolitionPlayback(controls, timeline, playback => {
+      mapState.playback = playback;
+      paintMethodPlayback(methods);
+    });
   } catch {
-    if (box.isConnected) box.querySelector("#method-pick").textContent = "3D 모델을 표시하지 못했습니다. 아래 평면도와 표는 사용할 수 있습니다.";
+    if (box.isConnected) {
+      box.querySelector("#method-pick").textContent = "3D 모델을 표시하지 못했습니다. 아래 평면도와 표는 사용할 수 있습니다.";
+      controls.querySelector("[data-playback-caption]").textContent = "3D 모델이 필요해 재생할 수 없습니다.";
+    }
   }
 }
 
@@ -3246,6 +3284,7 @@ document.addEventListener("change", async (e) => {
       state.reportUsesManual = t.value === "manual";
       return render();
     }
+    mountMethodMap(mapState.d);
     updateMethodMap();
     return;
   }
