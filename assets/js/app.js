@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=epset2-20261210";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=svg-text-20261210";
-import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=video-20261210";
+import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=player-20261210";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -2877,7 +2877,7 @@ async function recordDemolitionVideo(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const timeline = guidedDemolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
   const [{ createViewer }, { recordPlaybackVideo, VIDEO }] = await Promise.all([
-    import("./viewer3d.js?v=video-20261210"), import("./demolition-video.js?v=video-20261210")]);
+    import("./viewer3d.js?v=video-20261210"), import("./demolition-video.js?v=player-20261210")]);
   const box = Object.assign(document.createElement("div"), { style: `position:fixed;left:-20000px;top:0;width:${VIDEO.width}px;height:${VIDEO.height}px` });
   document.body.append(box);
   const viewer = createViewer(box, model, mapColorOf(methods), null,
@@ -3118,43 +3118,42 @@ function methodMapSection(d) {
     <div class="method-map-head"><h2>부재별 해체 공법 지도</h2>
       <p class="caption muted"><b data-map-scenario>${mapScenarioLabel(d)}</b> 기준으로 부재마다 적용되는 공법을 색으로 표시합니다. 범례를 누르면 그 공법을 숨기거나 다시 보입니다.</p></div>
     <div class="map-legend" id="map-legend">${methodMapLegend(d, plan)}</div>
-    <div class="map-playback no-print" role="group" aria-label="예상 해체 순서" id="map-playback">
-      <div class="map-playback-controls">
-        <button type="button" class="btn btn-sm btn-primary" data-playback-play disabled>해체 과정 재생</button>
-        <button type="button" class="btn btn-sm btn-outline" data-playback-reset disabled>처음으로</button>
-        <input type="range" min="0" max="1" value="0" step="1" aria-label="건물 전체 재생 시간" data-playback-position disabled>
-        <span class="map-playback-time" data-playback-time>0.0초 / 0.0초</span>
-      </div>
-      <div class="map-playback-chapters" role="group" aria-label="층별 타임라인" data-playback-chapters></div>
-      <p data-playback-caption role="status">3D 모델 불러오는 중</p>
-      <p class="caption muted">건물 전체의 예상 해체 순서입니다. 같은 공법이 반복되는 층은 묶어 보여줍니다.</p>
-      <div class="map-playback-demos" role="group" aria-label="공법 동작 미리보기">
-        <span>공법 동작 미리보기</span>
-        ${["crush", "cut", "mech", "opening"].map(key => `<button type="button" class="btn btn-sm btn-outline" data-playback-demo="${key}" disabled><i aria-hidden="true" style="background:${DEMOLITION_COLORS[key]}"></i>${MAP_LABEL[key]}</button>`).join("")}
-      </div>
-    </div>
     <div class="method-map-views">
-      <figure class="method-map-3d"><figcaption>건물 전체 <small>전체 해체 진행</small></figcaption>
-        <div class="viewer method-viewer" id="method-viewer"><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div></div></figure>
-      <figure class="method-map-3d"><figcaption>층별 상세 <small id="map-detail-title"></small></figcaption>
+      <figure class="method-map-3d" id="map-playback"><figcaption>건물 전체 <small>전체 해체 진행</small></figcaption>
+        <div class="viewer method-viewer" id="method-viewer"><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div>
+          ${playerControls("건물 전체 재생 시간", "예상 해체 순서")}</div>
+        <div class="map-playback-demos no-print" role="group" aria-label="공법 동작 미리보기">
+          <span>공법 동작 미리보기</span>
+          ${["crush", "cut", "mech", "opening"].map(key => `<button type="button" class="btn btn-sm btn-outline" data-playback-demo="${key}" disabled><i aria-hidden="true" style="background:${DEMOLITION_COLORS[key]}"></i>${MAP_LABEL[key]}</button>`).join("")}
+        </div>
+        <p class="caption muted">건물 전체의 예상 해체 순서입니다. 같은 공법이 반복되는 층은 묶어 보여줍니다.</p></figure>
+      <figure class="method-map-3d" id="map-floor-playback"><figcaption>층별 상세 <small id="map-detail-title"></small></figcaption>
         <label class="map-detail-floor no-print">상세 층 <select id="map-detail-floor" ${detailLevels.length ? "" : "disabled"}>
           ${detailLevels.map(level => `<option value="${esc(level.key)}">${esc(level.label)}</option>`).join("")}
         </select></label>
-        <div class="map-playback no-print" role="group" aria-label="층별 해체 재생" id="map-floor-playback">
-          <div class="map-playback-controls">
-            <button type="button" class="btn btn-sm btn-primary" data-playback-play disabled>이 층 해체 재생</button>
-            <button type="button" class="btn btn-sm btn-outline" data-playback-reset disabled>처음으로</button>
-            <input type="range" min="0" max="1" value="0" step="1" aria-label="이 층의 재생 시간" data-playback-position disabled>
-            <span class="map-playback-time" data-playback-time>0.0초 / 0.0초</span>
-          </div>
-          <p data-playback-caption>3D 모델 불러오는 중</p>
-        </div>
-        <div class="viewer method-viewer" id="method-detail-viewer"></div></figure>
+        <div class="viewer method-viewer" id="method-detail-viewer">${playerControls("이 층의 재생 시간", "층별 해체 재생")}</div></figure>
     </div>
     <details class="map-floor-drawing"><summary>층별 평면도</summary>
       <div class="map-floors no-print" id="map-floors">${floors}</div>
       <div class="map-plan" id="map-plan">${planSvg}</div></details>
   </section>`;
+}
+
+// 유튜브식 재생 막대: 3D 화면 아래쪽에 겹친다. 재생 중에는 얇은 진행선으로 접혀 화면을 가리지 않는다.
+const PLAYER_ICONS = `<svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>
+  <svg data-icon="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>
+  <svg data-icon="replay" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1.5L7 6l5 4.5V7a5.5 5.5 0 1 1-5.5 5.5h-2A7.5 7.5 0 1 0 12 5z"/></svg>`;
+function playerControls(rangeLabel, groupLabel) {
+  return `<div class="map-player no-print" role="group" aria-label="${groupLabel}">
+    <div class="mp-track"><div class="mp-segs" data-playback-segments></div><span class="mp-knob" aria-hidden="true"></span>
+      <input class="mp-range" type="range" min="0" max="1" value="0" step="1" aria-label="${rangeLabel}" data-playback-position disabled></div>
+    <div class="mp-labels" role="group" aria-label="층별 타임라인" data-playback-chapters></div>
+    <div class="mp-row">
+      <button type="button" class="mp-btn" data-playback-play data-state="play" aria-label="재생" title="재생" disabled>${PLAYER_ICONS}</button>
+      <button type="button" class="mp-btn" data-playback-reset aria-label="처음으로" title="처음으로" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h2.5v15H5zM20 4.5v15L9 12z"/></svg></button>
+      <span class="mp-time" data-playback-time>0.0 / 0.0초</span>
+      <p class="mp-caption" data-playback-caption role="status">3D 모델 불러오는 중</p>
+    </div></div>`;
 }
 
 function mapPlaybackState(id, playback) {

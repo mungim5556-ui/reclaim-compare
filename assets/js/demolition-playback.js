@@ -213,6 +213,8 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
   const caption = controls.querySelector("[data-playback-caption]");
   const timeLabel = controls.querySelector("[data-playback-time]");
   const chapterList = controls.querySelector("[data-playback-chapters]");
+  const segmentList = controls.querySelector("[data-playback-segments]");
+  const player = controls.querySelector(".map-player") ?? controls;
   const { starts, chapters, total } = demolitionPlaybackTiming(stages);
   const end = stages.length + 1;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -222,26 +224,67 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
   let chapterActive = -1;
   const seconds = value => `${(value / 1000).toFixed(1)}초`;
   const frameAt = time => time >= total ? end : starts.findIndex(start => start > time);
+  // 구간 막대: 층(장) 구간을 시간 비례로 잇고, 장이 없는 시간은 이름 없는 구간으로 채운다.
+  const spans = [];
+  for (const chapter of [...chapters].sort((a, b) => a.start - b.start)) {
+    const from = spans.at(-1)?.end ?? 0;
+    if (chapter.start > from) spans.push({ start: from, end: chapter.start });
+    spans.push({ ...chapter, start: Math.max(from, chapter.start) });
+  }
+  if ((spans.at(-1)?.end ?? 0) < total) spans.push({ start: spans.at(-1)?.end ?? 0, end: total });
+  const segments = segmentList ? spans.map(span => {
+    const segment = document.createElement("div");
+    segment.style.flexGrow = String(Math.max(1, span.end - span.start));
+    if (span.label) segment.title = span.label;
+    segment.append(document.createElement("i"));
+    return segment;
+  }) : [];
+  segmentList?.replaceChildren(...segments);
+  const fills = segments.map(segment => segment.firstChild);
   const buttons = chapterList ? chapters.map(chapter => {
     const button = document.createElement("button");
-    const name = document.createElement("span"), timestamp = document.createElement("small");
-    name.textContent = chapter.label;
-    timestamp.textContent = seconds(chapter.start);
     button.type = "button";
-    button.style.flexGrow = String(chapter.end - chapter.start);
+    button.textContent = chapter.label;
+    button.title = `${chapter.label} · ${seconds(chapter.start)}`;
     button.setAttribute("aria-label", `${chapter.label}, ${seconds(chapter.start)}로 이동`);
-    button.append(name, timestamp);
     button.addEventListener("click", () => seek(chapter.start, true), options);
     return button;
   }) : [];
   chapterList?.replaceChildren(...buttons);
+  // 이름은 자기 구간 시작에 두고, 앞 이름과 겹치면 오른쪽으로 민다.
+  function placeLabels() {
+    const width = chapterList?.clientWidth;
+    if (!width || !total) return;
+    const lefts = [];
+    let next = 0;
+    buttons.forEach((button, i) => {
+      lefts[i] = Math.max(next, chapters[i].start / total * width);
+      next = lefts[i] + button.offsetWidth + 8;
+    });
+    let limit = width; // 오른쪽 끝을 넘는 이름은 뒤에서부터 왼쪽으로 당긴다.
+    for (let i = buttons.length - 1; i >= 0; i--) {
+      lefts[i] = Math.max(0, Math.min(lefts[i], limit - buttons[i].offsetWidth));
+      limit = lefts[i] - 8;
+      buttons[i].style.left = `${lefts[i]}px`;
+    }
+  }
+  if (buttons.length && typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(placeLabels);
+    observer.observe(chapterList);
+    listeners.signal.addEventListener("abort", () => observer.disconnect());
+  }
+  requestAnimationFrame(placeLabels);
 
   function paintProgress() {
     slider.value = Math.round(elapsed);
-    const timeText = `${seconds(elapsed)} / ${seconds(total)}`;
+    player.style.setProperty("--pos", total ? String(elapsed / total) : "0");
+    spans.forEach((span, i) => {
+      if (fills[i]) fills[i].style.width = `${Math.max(0, Math.min(1, (elapsed - span.start) / Math.max(1, span.end - span.start))) * 100}%`;
+    });
+    const timeText = `${(elapsed / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)}초`;
     if (timeLabel.textContent !== timeText) {
       timeLabel.textContent = timeText;
-      slider.setAttribute("aria-valuetext", timeText);
+      slider.setAttribute("aria-valuetext", `${seconds(elapsed)} / ${seconds(total)}`);
     }
     if (buttons.length) {
       const active = frame > 0 && !preview ? chapters.findIndex(chapter => chapter.start <= elapsed && elapsed < chapter.end) : -1;
@@ -257,11 +300,22 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     onProgress(progress, reduceMotion);
   }
 
+  function setPlayButton() {
+    const state = raf !== null && !preview ? "pause" : frame === end ? "replay" : "play";
+    const label = state === "pause" ? "일시정지" : state === "replay" ? "다시 재생" : playLabel;
+    if (play.querySelector("svg")) {
+      play.dataset.state = state;
+      play.setAttribute("aria-label", label);
+      play.title = label;
+    } else play.textContent = label;
+    player.classList.toggle("is-playing", state === "pause");
+  }
+
   function show() {
     const text = preview ? `${preview.label} · 동작 미리보기`
       : frame === 0 ? "해체 전 · 재생을 누르면 공법별 순서를 볼 수 있습니다."
         : frame === end ? "시연 완료" : `${frame} / ${stages.length} · ${stages[frame - 1].label}`;
-    play.textContent = raf !== null && !preview ? "일시정지" : frame === end ? "다시 재생" : playLabel;
+    setPlayButton();
     reset.disabled = frame === 0 && !preview;
     if (caption.textContent !== text) caption.textContent = text;
     onFrame({ frame, stage: stages[frame - 1], stageById, preview });
@@ -286,7 +340,7 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     frame = next;
     if (changed) show();
     else {
-      play.textContent = frame === end ? "다시 재생" : playLabel;
+      setPlayButton();
       paintProgress();
     }
   }
