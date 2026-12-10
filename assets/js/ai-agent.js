@@ -340,3 +340,15 @@ export function mdToHtml(text) {
   if (list) out.push("</ul>");
   return out.join("");
 }
+
+// AI 분석 진행률(%) 추정: 사이트 계산 단계 0~20%, AI 단계 20~97%, 끝나면 100%.
+// AI 단계는 도구 호출 5번(4개 도구 + 추천 조합 선택)과 마지막 답 1번을 기본 6칸으로 보고,
+// 지금 칸 안에서는 기다린 시간만큼 천천히 차오르되 다음 칸을 넘지 않는다.
+export const AI_PROGRESS_UNITS = 6;
+export function aiProgress({ phase, localDone = 0, localTotal = 1, callsDone = 0, waitingMs = 0, done = false }) {
+  if (done) return 100;
+  if (phase !== "agent") return Math.round(2 + 18 * Math.min(1, localDone / Math.max(1, localTotal)));
+  const expected = Math.max(AI_PROGRESS_UNITS, callsDone + 2);
+  const creep = Math.min(0.92, 1 - Math.exp(-waitingMs / 7000));
+  return Math.min(97, Math.round(20 + 77 * (callsDone + creep) / expected));
+}

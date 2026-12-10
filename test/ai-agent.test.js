@@ -114,3 +114,16 @@ test("에이전트(Claude): tool_use를 실행해 tool_result로 돌려준다", 
   assert.equal(result.type, "tool_result");
   assert.equal(result.tool_use_id, "tu1");
 });
+
+test("AI 분석 진행률은 단계마다 늘고 끝나기 전에는 97%를 넘지 않는다", async () => {
+  const { aiProgress } = await import("../assets/js/ai-agent.js");
+  assert.equal(aiProgress({ phase: "local", localDone: 0, localTotal: 4 }), 2);
+  assert.equal(aiProgress({ phase: "local", localDone: 4, localTotal: 4 }), 20);
+  const a = aiProgress({ phase: "agent", callsDone: 0, waitingMs: 0 });
+  const b = aiProgress({ phase: "agent", callsDone: 0, waitingMs: 10000 });
+  const c = aiProgress({ phase: "agent", callsDone: 1, waitingMs: 0 });
+  assert.ok(a === 20 && b > a && b < c + 1);
+  assert.ok(aiProgress({ phase: "agent", callsDone: 5, waitingMs: 1e9 }) <= 97);
+  assert.ok(aiProgress({ phase: "agent", callsDone: 9, waitingMs: 1e9 }) <= 97);
+  assert.equal(aiProgress({ done: true }), 100);
+});

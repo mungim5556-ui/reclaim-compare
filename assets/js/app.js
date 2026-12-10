@@ -29,7 +29,7 @@ import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=svg-text-20261210";
 import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
-import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS } from "./ai-agent.js?v=ai-provider-20261209";
+import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS, aiProgress } from "./ai-agent.js?v=ai-progress-20261210";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -2233,10 +2233,56 @@ function aiRunHtml() {
 }
 function aiPaint() { const box = $("#ai-run"); if (box) box.innerHTML = aiRunHtml(); }
 
+// 진행률 막대: 단계 목록과 따로 그려서 0.2초마다 숫자와 막대만 바꾼다.
+let aiTicker = null;
+function aiProgressState() {
+  const p = aiRun.progress;
+  if (!p) return null;
+  const agent = aiRun.steps.find(step => step.id === "agent");
+  const calls = agent?.calls ?? [];
+  const callsDone = calls.filter(call => call.done).length;
+  const pct = Math.max(p.pct ?? 0, aiProgress({
+    phase: agent && agent.status !== "done" ? "agent" : "local",
+    localDone: aiRun.steps.filter(step => step.id !== "agent" && step.status === "done").length, localTotal: 4,
+    callsDone, waitingMs: performance.now() - (p.since ?? performance.now()), done: !aiRun.running,
+  }));
+  p.pct = pct;
+  const running = [...calls].reverse().find(call => !call.done);
+  const last = calls.at(-1);
+  const label = !aiRun.running ? "분석 완료"
+    : agent && agent.status !== "done" ? (running ? `AI가 ${TOOL_LABEL[running.name] ?? running.name} 중`
+      : last ? (last.name === "choose_plan" ? "AI가 최종 추천안을 쓰는 중" : `AI가 ‘${TOOL_LABEL[last.name] ?? last.name}’ 결과를 검토하는 중`) : "AI에 건물 자료를 보내는 중")
+      : aiRun.steps.at(-1)?.title ?? "준비 중";
+  return { pct, label, seconds: ((p.end ?? performance.now()) - p.start) / 1000 };
+}
+function aiProgressHtml() {
+  const s = aiProgressState();
+  if (!s) return "";
+  return `<div class="ai-progress-head"><b data-ai-progress-label>${esc(s.label)}</b><span><span data-ai-progress-pct>${s.pct}%</span> · <span data-ai-progress-time>${s.seconds.toFixed(0)}초</span></span></div>
+    <div class="ai-progress-track" role="progressbar" aria-label="AI 분석 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div>`;
+}
+function aiProgressPaint() {
+  const box = $("#ai-progress");
+  const s = aiProgressState();
+  if (!box || !s) return;
+  box.classList.toggle("is-done", !aiRun.running);
+  if (!box.firstChild) { box.innerHTML = aiProgressHtml(); return; }
+  box.querySelector("[data-ai-progress-label]").textContent = s.label;
+  box.querySelector("[data-ai-progress-pct]").textContent = `${s.pct}%`;
+  box.querySelector("[data-ai-progress-time]").textContent = `${s.seconds.toFixed(0)}초`;
+  const track = box.querySelector("[role=progressbar]");
+  track.setAttribute("aria-valuenow", String(s.pct));
+  track.firstElementChild.style.width = `${s.pct}%`;
+  const button = $('[data-act="ai-run"]');
+  if (button && aiRun.running) button.textContent = `분석 중 ${s.pct}%`;
+}
+
 async function startAi(d) {
   const key = aiKeyOf(d);
   const ctx = aiContext(d);
-  aiRun = { key, running: true, steps: [], final: null, ctx, pick: null };
+  aiRun = { key, running: true, steps: [], final: null, ctx, pick: null, progress: { start: performance.now(), since: performance.now(), pct: 0 } };
+  clearInterval(aiTicker);
+  aiTicker = setInterval(aiProgressPaint, 200);
   const rulePick = reason => ctx.pick && { label: ctx.pick.option.label, option: ctx.pick.option, source: "rule", reason };
   const RULE_REASON = `환경·회수 절충 규칙(순비용 최소안 대비 추가 비용 ${num(state.environmentalBudgetPct)}% 안에서 탄소를 줄이고 회수율을 지키는 조합)으로 고른 후보입니다.`;
   const alive = () => aiRun.key === key && aiRun.ctx === ctx;
@@ -2258,11 +2304,13 @@ async function startAi(d) {
       aiRun.final = { html: fallback(), source: "rule", note: "AI 서버가 연결되지 않아 규칙 기반 요약을 보여줍니다. 아래 'AI 서버 설정'에서 Worker 주소를 넣으면 Gemini나 Claude가 판단합니다." };
     } else {
       const agent = add("agent", "AI가 근거를 모아 종합 판단");
+      aiRun.progress.since = performance.now();
       agent.calls = [];
       try {
         const provider = aiProvider, model = providerInfo(provider).model;
         const { text, choice } = await runAgent({ endpoint: aiEndpoint, ctx, provider, onEvent: ev => {
           if (!alive()) return;
+          aiRun.progress.since = performance.now();
           if (ev.type === "tool") agent.calls.push({ name: ev.name, args: ev.args, done: false });
           if (ev.type === "tool-done") {
             const call = [...agent.calls].reverse().find(c => c.name === ev.name && !c.done);
@@ -2283,7 +2331,12 @@ async function startAi(d) {
       }
     }
   } finally {
-    if (alive()) { aiRun.running = false; if (state.tab === "ai") render(); }
+    if (alive()) {
+      aiRun.running = false;
+      aiRun.progress.end = performance.now();
+      clearInterval(aiTicker);
+      if (state.tab === "ai") render();
+    }
   }
 }
 
@@ -2324,7 +2377,7 @@ function aiTab(d) {
           <p class="muted">사례 ${num(allCases().length)}건과 ${num(d.plans.options.length)}개 공법 조합을 근거로 판단합니다.</p>
           <p class="ai-server ${aiServer.ok === true && current.ready ? "is-ok" : ""}"><i aria-hidden="true"></i>${esc(serverLabel)}</p>
           ${providerSeg}</div>
-        <button type="button" class="btn btn-primary" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${aiRun.running ? "분석 중…" : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
+        <button type="button" class="btn btn-primary" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${aiRun.running ? `분석 중 ${aiProgressState()?.pct ?? 0}%` : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
       </div>
       ${stale ? `<p class="audit-warn">입력이 바뀌었습니다. 다시 분석하면 새 조건으로 판단합니다.</p>` : ""}
       <details class="ai-settings"${aiEndpointError || !aiEndpoint ? " open" : ""}><summary>AI 서버 설정</summary>
@@ -2334,6 +2387,7 @@ function aiTab(d) {
         <p class="caption muted">API 키는 Worker에만 저장되고 이 사이트에는 들어가지 않습니다. 주소는 이 브라우저에만 저장됩니다. 설정 방법은 저장소의 worker/README.md를 보세요.</p>
       </details>
     </section>
+    <div id="ai-progress" class="ai-progress${aiRun.running ? "" : " is-done"}">${aiProgressHtml()}</div>
     <div id="ai-run" aria-live="polite">${aiRunHtml()}</div>`;
 }
 
