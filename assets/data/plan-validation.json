@@ -92,7 +92,8 @@
         "waste_actual_t": 792.08,
         "waste_stream": "혼합건설폐기물",
         "trips": 36,
-        "workers_ppe": 15
+        "workers_ppe": 15,
+        "disposal_included": false
       }
     },
     {

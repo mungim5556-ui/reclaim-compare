@@ -1207,3 +1207,5 @@
 @media (prefers-reduced-motion: reduce) {
   .ai-spark, #content .btn-ai, .site-nav button.tab-ai::before, #content .ai-intro::before, #content .result-card-ai { animation: none !important; }
 }
+#content .ai-actual { margin: 4px 0; font-size: 13px; }
+#content .ai-actual span { display: inline-block; margin-right: 6px; padding: 1px 6px; background: #1f9d5a; color: #fff; font-size: 11px; font-weight: 800; }

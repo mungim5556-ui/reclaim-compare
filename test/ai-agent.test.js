@@ -127,3 +127,19 @@ test("AI 분석 진행률은 단계마다 늘고 끝나기 전에는 97%를 넘�
   assert.ok(aiProgress({ phase: "agent", callsDone: 9, waitingMs: 1e9 }) <= 97);
   assert.equal(aiProgress({ done: true }), 100);
 });
+
+test("완료 공사 실적은 AI 도구 결과에 비율·단가로 들어간다", async () => {
+  const { actualDigest, actualRecords, similarCases } = await import("../assets/js/ai-agent.js");
+  const db = JSON.parse(readFileSync(new URL("../assets/data/plan-validation.json", import.meta.url), "utf8")).cases;
+  const cheon = db.find(c => c.id === "cheonmasan");
+  const a = actualDigest(cheon.actual);
+  assert.equal(a.waste_increase_pct, 44);
+  assert.equal(a.direct_manwon, 8449);
+  assert.equal(a.direct_won_per_waste_t, Math.round(84487460 / 792.08));
+  assert.equal(a.disposal_included, false);
+  const records = actualRecords(db);
+  assert.ok(records.length >= 1 && records.every(r => r.actual));
+  const near = similarCases({ structure: "other", floors: 2, area_m2: 130, height_m: 7, site: "unknown" }, db, 3);
+  assert.ok(near.find(c => c.id === "cheonmasan")?.actual);
+  assert.equal(actualDigest(null), null);
+});
