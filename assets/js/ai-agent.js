@@ -12,6 +12,7 @@ export const CASE_EQUIPMENT = {
 };
 const STRUCTURE_LABEL = { rc: "철근콘크리트", steel: "철골", masonry: "조적", other: "기타·혼합" };
 const SITE_LABEL = { ...SITES, unknown: "미상" };
+export const ASBESTOS_LABEL = { detected: "검출", not_detected: "불검출", exempt: "조사 비대상", unknown: "미기재" };
 
 const known = v => v != null && v !== "" && v !== "unknown" && Number.isFinite(Number(v)) && Number(v) > 0;
 
@@ -81,6 +82,10 @@ export function similarCases(target, cases, k = 3) {
       total_days: c.total_days ?? null, structure_days: c.structure_days ?? null,
       note: String(c.note ?? ""), source: c.source ?? "", reasons,
       actual: actualDigest(c.actual), budget_manwon: known(c.budget_won) ? Math.round(c.budget_won / 1e4) : null,
+      methods: Array.isArray(c.methods) ? c.methods : [], equipment_plan: c.equipment_plan ?? "",
+      asbestos: ASBESTOS_LABEL[c.asbestos] ?? null, asbestos_note: c.asbestos_note ?? "",
+      waste_plan_t: c.waste_plan_t ?? null, year_built: c.year_built ?? null,
+      adjacent_min_m: c.adjacent_min_m ?? null, site_basis: c.site_basis ?? "", pages: c.plan_pages ?? "",
     });
   }
   return rows.sort((a, b) => b.similarity - a.similarity).slice(0, k);
@@ -151,7 +156,12 @@ export function checklist({ q, plans, similar = [], review = [], audit = null })
   }
   if (q.asbestosStatus === "present") add("must", "todo", "석면 해체·제거 선행", "석면 해체·제거업자가 먼저 제거하고, 제거 완료 후 본 해체에 들어가야 합니다.", "산업안전보건법");
   else if (q.asbestosStatus === "absent") add("must", "ok", "석면 조사 완료", "석면 없음으로 입력되어 있습니다.", "입력값");
-  else add("must", "todo", "석면 조사 결과 확인", "석면 조사 결과가 입력되지 않았습니다. 준공연도가 오래된 건물은 석면 자재 가능성이 높습니다.", "산업안전보건법");
+  else {
+    const seen = similar.filter(c => c.asbestos === "검출" || c.asbestos === "불검출");
+    const hit = seen.filter(c => c.asbestos === "검출");
+    const evidence = seen.length ? ` 비슷한 사례 ${seen.length}건 중 ${hit.length}건에서 석면이 검출됐습니다${hit.length ? `(${hit.map(c => c.name).join(", ")})` : ""}.` : "";
+    add("must", hit.length ? "warn" : "todo", "석면 조사 결과 확인", `석면 조사 결과가 입력되지 않았습니다. 준공연도가 오래된 건물은 석면 자재 가능성이 높습니다.${evidence}`, "산업안전보건법 · 해체계획서 사례 DB");
+  }
   add("must", "todo", "환경 신고 (착공 전)", "규모에 따라 비산먼지 발생사업 신고, 특정공사 사전신고(소음·진동), 건설폐기물 처리계획 신고 대상인지 확인하세요. 학교·공동주택 부지 50m 이내면 관리가 강화됩니다.", "대기환경보전법 · 소음·진동관리법 · 건설폐기물법");
 
   if (t.equipment === "mounted") add("caution", "warn", "탑재 장비 하중 검토", "굴착기를 상층 슬래브에 올리므로 장비 하중을 지지하는 동바리 보강과 크레인 양중 계획이 필요합니다.", "해체계획서 작성 기준");
@@ -207,6 +217,7 @@ export const SYSTEM_PROMPT = `당신은 건축물 해체공사 공법 검토를 
 - 사례를 말할 때는 사례 이름을 밝히고, 사례 수가 적어(현재 십여 건) 유사도는 참고용임을 한 번 언급합니다.
 - 추천 조합은 반드시 candidates(현재 조건에서 계산된 후보) 중에서 골라 choose_plan 도구로 한 번 지정합니다. 비용만 보지 말고 회수율·탄소·공기, 체크리스트의 현장 조건, 유사 사례의 공법을 함께 따져 고릅니다.
 - 조건에 따라 결론이 바뀌는지 궁금하면 evaluate_methods 도구로 조건(발파 허용, 대지 여건, 목적)을 바꿔 다시 계산해 확인합니다. 최대 3번까지만 부릅니다.
+- 사례의 methods(계획 공법), equipment_plan(장비), asbestos(석면), site_basis(대지 여건 근거), waste_plan_t(계획 폐기물량)는 해체계획서 원문 값입니다. 추천 공법과 꼭 확인할 점을 쓸 때 비슷한 사례가 실제로 고른 공법·장비를 근거로 들고, 사례 이름과 쪽(pages)을 함께 밝힙니다.
 - 사례에 actual(완료 공사 실적)이 있으면 계획 대비 실제 차이(폐기물 증가율, 간접비 요율, 폐기물 1t당 직접공사비 등)를 근거로 씁니다. 실적의 범위(scope)가 계획서·대상과 다르면 총액은 비교하지 않고 비율·단가만 쓰며, 실적 자료가 아직 몇 건뿐이라는 점을 밝힙니다. get_actual_records 도구로 유사도와 관계없이 실적 전부를 볼 수 있습니다.
 - 법령은 체크리스트에 있는 내용만 언급하고, 최종 판단은 관할 허가권자 확인이 필요하다고 씁니다.
 - 마지막 답은 아래 네 제목을 그대로 쓰고, 전체 350단어 안팎으로 씁니다. 각 항목은 짧은 글머리표로 씁니다.

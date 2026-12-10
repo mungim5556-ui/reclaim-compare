@@ -1209,3 +1209,5 @@
 }
 #content .ai-actual { margin: 4px 0; font-size: 13px; }
 #content .ai-actual span { display: inline-block; margin-right: 6px; padding: 1px 6px; background: #1f9d5a; color: #fff; font-size: 11px; font-weight: 800; }
+#content .ai-plan-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0; font-size: 12.5px; color: #565954; }
+#content .ai-plan-facts b { color: #191a1c; }
