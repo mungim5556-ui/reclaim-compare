@@ -42,8 +42,10 @@ const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
 const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
 
-const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai", "AI 추천"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["insight", "데이터 인사이트"], ["export", "내보내기"]];
-const ANALYSIS_TABS = [["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"]];
+const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai", "AI 추천 공법"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기"]];
+const ANALYSIS_TABS = [["insight", "데이터 인사이트"], ["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"]];
+// AI 탭과 버튼 앞에 붙이는 반짝임 표시(로고 대신 쓰는 단순한 별 모양)
+const AI_SPARK = '<svg class="ai-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
 const STREAM_COLOR = { masonry: "#aa7259", concrete: "#9c9084", metal: "#4a6fa5", wood: "#b0783c", resin: "#c05a9a", glass: "#58b8d8", tile: "#9180a6", panel: "#ad9c5a", board: "#d9b23a", mixed: "#6f747d", copper: "#c8642a", aluminum: "#b8c4d0", excluded: "#d6d3ce" };
 const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
 
@@ -303,7 +305,7 @@ function drawingPanel() {
     <div class="drawing-thumbs">${job.thumbs.map((src, i) => `<button type="button" class="drawing-thumb${job.selected.has(i + 1) ? " is-on" : ""}" data-act="drawing-page" data-v="${i + 1}" aria-pressed="${job.selected.has(i + 1)}"><img src="${src}" alt="${i + 1}쪽"><span>${i + 1}</span></button>`).join("")}</div>
     ${more ? `<p class="caption muted">${num(DRAWING_THUMBS)}쪽까지만 미리보기를 보여줍니다. 뒤쪽 페이지는 번호로 넣으세요: <input class="input sm" id="drawing-pages" placeholder="예: 72-75, 80"></p>` : ""}
     <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-read" ${job.selected.size && ready ? "" : "disabled"}>선택한 ${num(job.selected.size)}쪽 AI로 판독</button>
-      <span class="caption muted">${ready ? "Gemini · 도면 이미지가 Google 서버로 전송됩니다." : "AI 추천 탭에서 Gemini 연결을 먼저 확인하세요."}</span></div>
+      <span class="caption muted">${ready ? "Gemini · 도면 이미지가 Google 서버로 전송됩니다." : "AI 추천 공법 탭에서 Gemini 연결을 먼저 확인하세요."}</span></div>
   </div>`;
 }
 function drawingPaint() { const box = $("#drawing-box"); if (box) box.innerHTML = drawingPanel(); }
@@ -496,7 +498,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
     state.planNotes = conditions?.notes ?? [];
     state.scenarioFloor = ""; state.scenarioMethod = "";
     state.reportUsesManual = Boolean(model.scenario);
-    state.tab = model.scenario ? "compare" : "model"; state.colorMode = "stream";
+    state.tab = "model"; state.colorMode = "stream";
     if (!previous?.siteSource) applyIfcSite();
   } catch (e) {
     if (version !== loadVersion) return;
@@ -608,7 +610,10 @@ function modelWorkbench(d) {
     </section>
   </div>
   <div class="workspace-actions model-next"><span>${scenario ? "3D 모델과 층별 평면도에서 부재의 적용 공법을 확인하세요." : isIfc ? "현장 조건과 인식된 부재를 확인하세요." : "IFC 또는 연면적으로 분석을 시작하세요."}</span>
-    <button class="btn btn-primary" data-tab="${showIfcResults ? "compare" : "methods"}" ${!d ? "disabled" : ""}>${showIfcResults ? "결과 비교 보기" : "부재별 공법 선택"} <span aria-hidden="true">↗</span></button></div>`;
+    ${showIfcResults ? `<button class="btn btn-primary" data-tab="compare">결과 비교 보기 <span aria-hidden="true">↗</span></button>`
+      : `<div class="model-next-choices">
+        <button class="btn btn-primary" data-tab="methods" ${!d ? "disabled" : ""}>부재별 공법 직접 선택 <span aria-hidden="true">↗</span></button>
+        <button class="btn btn-ai" data-tab="ai" ${!d ? "disabled" : ""}>${AI_SPARK}AI 추천 공법 받기 <span aria-hidden="true">↗</span></button></div>`}</div>`;
 }
 
 function modelTab(d) {
@@ -1386,7 +1391,7 @@ function methodsTab(d) {
   </section>`;
 }
 
-const RESULT_OPTIONS = { manual: "내가 고른 공법", ai: "AI 추천",
+const RESULT_OPTIONS = { manual: "내가 고른 공법", ai: "AI 추천 공법",
   cost: OBJECTIVES.cost, recovery: OBJECTIVES.recovery };
 
 function resultOption(d, key) {
@@ -1516,8 +1521,8 @@ function resultCards(d, selection) {
         if (!result && key === "ai") return `<button type="button" class="result-card result-card-ai is-empty" data-tab="ai">
           <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
           <span class="result-card-plan">아직 받지 않았습니다</span>
-          <span class="caption muted">AI 추천 탭에서 유사 사례·체크리스트를 근거로 조합을 고릅니다.</span>
-          <span class="btn btn-primary btn-sm">AI 추천 받기</span>
+          <span class="caption muted">AI 추천 공법 탭에서 유사 사례·체크리스트를 근거로 조합을 고릅니다.</span>
+          <span class="btn btn-ai btn-sm">${AI_SPARK}AI 추천 공법 받기</span>
         </button>`;
         if (!result) return `<button type="button" class="result-card" ${focus(key)}>
           <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span><span class="result-card-plan">조건 충족안 없음</span>
@@ -1617,12 +1622,13 @@ function optimizeTab(d) {
   if (d.openSteelFrame) return openSteelNotice(d);
   const { plans, q } = d, p = state.p;
   const selection = state.resultFocus ?? plans.objective;
-  const heading = '<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div></div>';
+  const heading = `<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div>
+    <button class="btn btn-impact" data-tab="impact" data-impact-focus="${esc(selection)}"><i aria-hidden="true"></i>환경 효과 보기 <span aria-hidden="true">↗</span></button></div>`;
   if (selection === "ai" && !aiPickOption(d)) {
     return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
       <section class="hero" id="selected-result" aria-label="AI 추천 결과">
         <div class="hero-main"><div class="hero-k">AI 추천</div><p><strong>${aiRun.pick ? "입력이 바뀌어 다시 받아야 합니다" : "아직 AI 추천을 받지 않았습니다"}</strong></p></div>
-        <p><button class="btn btn-primary" data-tab="ai">AI 추천 받기 ↗</button></p>
+        <p><button class="btn btn-ai" data-tab="ai">${AI_SPARK}AI 추천 공법 받기 ↗</button></p>
       </section>${resultBasis(d, selection, null, "")}`;
   }
   if (selection === "environmental" && !d.environmental.option) {
@@ -1708,7 +1714,7 @@ function optimizeTab(d) {
       </div>
       <div class="hero-foot">
         ${ecoDeltas ? `<span>순탄소 감축 <b>${num(ecoDeltas.co2Saved, 2)}tCO₂</b> · 감축 1t당 비용 <b>${num(ecoDeltas.abatementCostPerTon)}원</b></span>` : `<span>순탄소 차이 <b>${signedMeasure(detailResult.carbon.net - reference.carbon.net, 2, "tCO₂")}</b></span>`}
-        <div class="row"><button class="btn-link" data-tab="impact" data-impact-focus="${selection}">환경 효과 보기 ↗</button>${isEnvironmental ? '<button class="btn-link" data-tab="insight">탄소값 반영 비교 ↗</button>' : ""}</div>
+        ${isEnvironmental ? '<div class="row"><button class="btn-link" data-tab="insight">탄소값 반영 비교 ↗</button></div>' : ""}
       </div>
     </section>
     <div class="compare-grid grid-2">
@@ -2377,7 +2383,7 @@ function aiTab(d) {
           <p class="muted">사례 ${num(allCases().length)}건과 ${num(d.plans.options.length)}개 공법 조합을 근거로 판단합니다.</p>
           <p class="ai-server ${aiServer.ok === true && current.ready ? "is-ok" : ""}"><i aria-hidden="true"></i>${esc(serverLabel)}</p>
           ${providerSeg}</div>
-        <button type="button" class="btn btn-primary" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${aiRun.running ? `분석 중 ${aiProgressState()?.pct ?? 0}%` : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
+        <button type="button" class="btn btn-ai" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${AI_SPARK}${aiRun.running ? `분석 중 ${aiProgressState()?.pct ?? 0}%` : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
       </div>
       ${stale ? `<p class="audit-warn">입력이 바뀌었습니다. 다시 분석하면 새 조건으로 판단합니다.</p>` : ""}
       <details class="ai-settings"${aiEndpointError || !aiEndpoint ? " open" : ""}><summary>AI 서버 설정</summary>
@@ -3571,7 +3577,7 @@ const HEAD = {
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
   methods: ["부재별 공법", "부재를 골라 적용할 공법과 예상 결과를 확인합니다."],
   compare: ["결과 비교", "일괄 압쇄와 내 선택을 기준으로 추천 조합을 비교합니다."],
-  ai: ["AI 추천", "해체계획서 사례 DB에서 비슷한 현장을 찾고, 공법 조합 계산과 주의사항을 모아 AI가 최종 추천안을 정리합니다."],
+  ai: ["AI 추천 공법", "해체계획서 사례 DB에서 비슷한 현장을 찾고, 공법 조합 계산과 주의사항을 모아 AI가 최종 추천안을 정리합니다."],
   insight: ["데이터 인사이트", "조합 전체와 단가 불확실성을 돌려 탄소 감축 비용, 결정의 강건성, 먼저 모아야 할 데이터를 찾습니다."],
   impact: ["환경 효과", "조합별 탄소 감축량과 자재 회수율을 확인합니다."],
   evidence: ["이 결론은 얼마나 믿을 만한가", "추천 조합과 일괄 압쇄의 비용 구성, 결론을 뒤집는 단가, 단가 변동 시뮬레이션과 상세 내역입니다."],
@@ -3585,7 +3591,7 @@ function render() {
     state.manualFloor = "";
   }
   const current = k => k === state.tab ? 'aria-current="step"' : "";
-  $("#tabs").innerHTML = TABS.map(([k, label], i) => `<button data-tab="${k}" ${current(k)}><span aria-hidden="true">0${i + 1}</span>${label}</button>`).join("");
+  $("#tabs").innerHTML = TABS.map(([k, label], i) => `<button data-tab="${k}" ${current(k)}${k === "ai" ? ' class="tab-ai"' : ""}><span aria-hidden="true">0${i + 1}</span>${k === "ai" ? AI_SPARK : ""}${label}</button>`).join("");
   $("#analysis-tabs").innerHTML = ANALYSIS_TABS.map(([k, label]) => `<button data-tab="${k}" ${current(k)}>${label}</button>`).join("");
   $("#analysis-menu").classList.toggle("is-current", ANALYSIS_TABS.some(([k]) => k === state.tab));
   const project = $("#project-label");

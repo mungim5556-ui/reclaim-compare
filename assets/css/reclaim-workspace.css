@@ -1171,3 +1171,39 @@
 #content .mp-rate-menu button:hover, #content .mp-rate-menu button:focus-visible { background: rgba(255, 255, 255, .14); outline: none; }
 #content .mp-rate-menu button[aria-checked="true"] { color: #ff6827; font-weight: 800; }
 #content .mp-rate-menu button[aria-checked="true"]::before { content: "✓ "; }
+
+/* AI 강조: 흐르는 그라데이션 테두리 + 은은한 빛 + 반짝이는 별(로고 대신) */
+:root { --ai-gradient: linear-gradient(90deg, #ff6827, #e64bd0, #7b5cff, #2f9bff, #2fd0a0, #ff6827); }
+.ai-spark { width: 16px; height: 16px; flex: none; fill: currentColor; animation: ai-twinkle 2.4s ease-in-out infinite; }
+@keyframes ai-twinkle { 0%, 100% { opacity: 1; transform: scale(1) rotate(0); } 50% { opacity: .75; transform: scale(.82) rotate(12deg); } }
+@keyframes ai-flow { to { background-position: 0 0, 300% 0; } }
+@keyframes ai-glow { 0%, 100% { box-shadow: 0 0 10px rgba(123, 92, 255, .28), 0 0 0 rgba(255, 104, 39, 0); } 50% { box-shadow: 0 0 18px rgba(123, 92, 255, .45), 0 0 26px rgba(255, 104, 39, .18); } }
+#content .btn-ai, .btn-ai {
+  display: inline-flex; align-items: center; gap: 8px; color: #fff; font-weight: 800;
+  border: 2px solid transparent;
+  background: linear-gradient(#191a1c, #191a1c) padding-box, var(--ai-gradient) border-box;
+  background-size: 100% 100%, 300% 100%;
+  animation: ai-flow 5s linear infinite, ai-glow 3s ease-in-out infinite;
+}
+#content .btn-ai:hover:not(:disabled) { background: linear-gradient(#2a2c30, #2a2c30) padding-box, var(--ai-gradient) border-box; background-size: 100% 100%, 300% 100%; }
+#content .btn-ai .ai-spark { color: #ffc46b; }
+#content .btn-ai:disabled { animation: ai-flow 5s linear infinite; opacity: .85; }
+#content .model-next-choices { display: flex; flex-wrap: wrap; gap: 10px; }
+/* 상단 탭의 AI 추천 공법 */
+.site-nav button.tab-ai { position: relative; }
+.site-nav button.tab-ai .ai-spark { color: #7b5cff; margin-right: -6px; }
+.site-nav button.tab-ai[aria-current] .ai-spark { color: #ffc46b; }
+.site-nav button.tab-ai::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--ai-gradient); background-size: 300% 100%; animation: ai-flow-bar 5s linear infinite; }
+@keyframes ai-flow-bar { to { background-position: 300% 0; } }
+/* AI 추천 공법 탭 머리와 결과 비교의 AI 카드 */
+#content .ai-intro { position: relative; border-top: 0; }
+#content .ai-intro::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--ai-gradient); background-size: 300% 100%; animation: ai-flow-bar 5s linear infinite; }
+#content .result-card-ai { border: 2px solid transparent; background: linear-gradient(var(--surface, #fff), var(--surface, #fff)) padding-box, var(--ai-gradient) border-box; background-size: 100% 100%, 300% 100%; animation: ai-flow 6s linear infinite; }
+#content .result-card-ai.is-empty { background: linear-gradient(#f5f8fd, #f5f8fd) padding-box, var(--ai-gradient) border-box; background-size: 100% 100%, 300% 100%; border-style: solid; }
+/* 결과 비교 위 환경 효과 버튼 */
+#content .btn-impact { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1.5px solid #1f9d5a; background: #e8f5ee; color: #14532d; font-weight: 800; }
+#content .btn-impact:hover { background: #d3eddf; }
+#content .btn-impact i { width: 10px; height: 10px; border-radius: 50%; background: #1f9d5a; box-shadow: 0 0 0 3px rgba(31, 157, 90, .2); }
+@media (prefers-reduced-motion: reduce) {
+  .ai-spark, #content .btn-ai, .site-nav button.tab-ai::before, #content .ai-intro::before, #content .result-card-ai { animation: none !important; }
+}
