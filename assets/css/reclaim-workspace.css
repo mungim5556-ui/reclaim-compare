@@ -1115,3 +1115,15 @@
 #content .model-upload-note { display: block; margin-top: -2px; }
 #content #drawing-box:empty { display: none; }
 #content #drawing-box .drawing-panel { margin: 16px 0 0; }
+
+/* pyRevit 설치 파일 */
+#content .revit-kit-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; }
+#content .revit-kit-head h2 { margin-bottom: 4px; }
+#content .revit-kit-head .btn { min-width: 220px; }
+#content .revit-kit-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 10px; }
+#content .revit-kit-file { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--workspace-rule-dark); background: #fff; }
+#content .revit-kit-file > div { display: flex; flex-direction: column; gap: 2px; }
+#content .revit-kit-file b { font-size: 15px; }
+#content .revit-kit-file .mono { font-size: 12.5px; color: #565954; overflow-wrap: anywhere; }
+#content .revit-kit-file p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+#content .revit-kit-file .btn { margin-top: auto; width: 100%; }

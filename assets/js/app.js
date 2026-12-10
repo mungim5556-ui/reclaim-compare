@@ -2892,8 +2892,61 @@ function conclusionData(d, manual) {
   };
 }
 
+// pyRevit 설치 파일: 사이트와 같은 버전의 스크립트·매개변수 파일을 받는다.
+const REVIT_FILES_TAG = "rc04-conclusion-20261210";
+const REVIT_BUTTON_DIR = "ReClaim.extension/ReClaim.tab/해체분석.panel/비교시트.pushbutton";
+const REVIT_FILES = [
+  { src: "write_results.py", name: "script.py", zip: `${REVIT_BUTTON_DIR}/script.py`, title: "가져오기 스크립트",
+    role: "Revit 부재에 결과를 기록하고 RC-01~ 시트(공법 3D·층별 평면도)를 만듭니다.",
+    where: "비교시트.pushbutton 폴더의 script.py를 이 파일로 바꿉니다." },
+  { src: "ReClaim_SharedParams.txt", name: "ReClaim_SharedParams.txt", zip: `${REVIT_BUTTON_DIR}/ReClaim_SharedParams.txt`, title: "공유 매개변수",
+    role: "RC_PlanMethod, 중량, 처리비 같은 부재 매개변수 정의입니다.",
+    where: "script.py와 같은 폴더에 둡니다. 스크립트가 자동으로 연결합니다." },
+  { src: "ReClaim_IFC_UserPsets.txt", name: "ReClaim_IFC_UserPsets.txt", zip: "ReClaim_IFC_UserPsets.txt", title: "IFC 사용자 정의 속성 세트",
+    role: ".rvt를 IFC로 다시 내보낼 때 해체 공법 속성이 사라지지 않게 합니다.",
+    where: "Revit 파일 > 내보내기 > IFC > 설정 수정 > 특성 세트 > ‘사용자 정의 특성 세트 내보내기’에서 이 파일을 고릅니다." },
+];
+const REVIT_README = `\ufeffReClaim pyRevit 설치 파일 (${REVIT_FILES_TAG})
+
+1. ReClaim.extension 폴더를 pyRevit 확장 폴더에 넣습니다.
+   - 이미 ReClaim.extension을 쓰고 있다면 같은 위치에 덮어씁니다.
+   - 처음이면 pyRevit 설정 > Custom Extension Directories에 이 폴더가 있는 위치를 추가합니다.
+2. pyRevit 탭에서 Reload를 누르면 ReClaim 탭 > 해체분석 > 비교시트 버튼이 보입니다.
+3. 사이트 내보내기에서 'Revit용 결과 다운로드'로 받은 .reclaim.json을 비교시트 버튼으로 엽니다.
+4. .rvt를 IFC로 다시 내보낼 때는 ReClaim_IFC_UserPsets.txt를
+   IFC 설정 수정 > 특성 세트 > '사용자 정의 특성 세트 내보내기'에 지정합니다.
+
+사이트가 업데이트되면 이 파일들도 다시 받아 바꿔 주세요.
+`;
+
+function revitKitSection() {
+  return `<section class="card workspace-panel revit-kit"><div class="revit-kit-head"><div><h2>pyRevit 설치 파일</h2>
+      <p class="caption muted">Revit에서 결과를 기록하고 시트를 만들 때 쓰는 파일입니다. 사이트와 같은 버전(${REVIT_FILES_TAG})이에요.</p></div>
+      <button class="btn btn-primary" data-act="revit-kit">전체 받기 (ZIP) ↓</button></div>
+    <div class="revit-kit-files">${REVIT_FILES.map(f => `<article class="revit-kit-file">
+      <div><b>${f.title}</b><span class="mono">${f.name}</span></div>
+      <p>${f.role}</p><p class="caption muted">${f.where}</p>
+      <a class="btn btn-outline" href="revit/${f.src}?v=${REVIT_FILES_TAG}" download="${f.name}">받기 ↓</a>
+    </article>`).join("")}</div>
+    <p class="caption muted">ZIP에는 pyRevit 확장 폴더 구조(<span class="mono">ReClaim.extension › ReClaim.tab › 해체분석.panel › 비교시트.pushbutton</span>)와 설치 안내(README.txt)가 들어 있습니다.</p>
+  </section>`;
+}
+
+async function downloadRevitKit() {
+  const files = await Promise.all(REVIT_FILES.map(async f => {
+    const res = await fetch(`revit/${f.src}?v=${REVIT_FILES_TAG}`);
+    if (!res.ok) throw new Error(`${f.name}을(를) 받지 못했습니다 (${res.status}).`);
+    return { name: f.zip, data: new Uint8Array(await res.arrayBuffer()) };
+  }));
+  const { makeZip } = await import("./zip.js?v=revit-kit-20261210");
+  const zip = makeZip([...files, { name: "README.txt", data: REVIT_README }]);
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([zip], { type: "application/zip" })), download: "ReClaim_pyRevit.zip" });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 function exportTab(d) {
-  if (!d) return empty();
+  if (!d) return empty() + revitKitSection();
   if (d.comparisonLimit) return planLimitNotice(d);
   if (d.openSteelFrame) return openSteelNotice(d);
   const res = state.source === "ifc" ? exportElementRows(d) : [];
@@ -2944,11 +2997,12 @@ function exportTab(d) {
       </section>
     </div>
     <details class="card workspace-panel"><summary>요약 JSON 보기</summary><pre class="mono" style="margin-top:12px;white-space:pre-wrap">${esc(JSON.stringify(summary(d), null, 2))}</pre></details>
+    ${revitKitSection()}
     ${state.source === "ifc" ? `<section class="card workspace-panel"><h2>Revit에 결과 넣기</h2>
       <p>숫자형 Revit ID가 담긴 부재 ${num(count)}개 / ${num(d.classified.length)}개. ${count === 0 ? "원본 Revit 모델의 부재 ID를 포함한 IFC를 사용해야 부재 속성을 기록할 수 있습니다." : "실제 기록 가부는 Revit에서 원본 부재와 대조합니다."}</p>
       <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
         <li><strong>Revit용 결과 다운로드</strong>로 부재별 결과, 순비용 요약, 공법별 비용 구성 그래프가 담긴 파일을 받습니다.</li>
-        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=plan-sheets-20261210" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=rc04-conclusion-20261210" download="write_results.py">가져오기 스크립트 다운로드</a></li>
+        <li>위 <b>pyRevit 설치 파일</b>에서 받은 스크립트와 공유 매개변수 파일을 <span class="mono">비교시트.pushbutton</span> 폴더에 같이 둡니다. 사이트가 바뀌면 이 파일들도 다시 받으세요.</li>
         <li>Revit에서 원본 모델을 열고 pyRevit으로 가져오기 스크립트를 실행한 뒤 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 적용 공법(<span class="mono">RC_PlanMethod</span>), 성상, 중량, 처리비와 매각수익이 기록됩니다.</li>
         <li>PDF (A1)에도 Revit과 같은 <b>RC-01~03</b>, <b>RC-04</b>(공법 3D·범례), <b>RC-05~</b>(층별 공법 평면도)가 모두 들어갑니다. 기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
         <li>.rvt로 저장합니다.</li>
@@ -3594,6 +3648,11 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "reset") { state.p = { ...defaults }; sim = null; save(); return render(); }
   if (["csv", "json", "revit"].includes(act) && !d?.cmp) return;
+  if (act === "revit-kit") {
+    t.disabled = true;
+    try { await downloadRevitKit(); } catch (error) { alert(error.message); } finally { t.disabled = false; }
+    return;
+  }
   if (act === "revit" && state.source === "ifc") {
     const projectSummary = summary(d);
     const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
