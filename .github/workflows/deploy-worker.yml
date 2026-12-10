@@ -2,7 +2,7 @@ name: Deploy AI Worker
 on:
   push:
     branches: [main]
-    paths: ["worker/**"]
+    paths: ["worker/**", ".github/workflows/deploy-worker.yml"]
   workflow_dispatch:
 jobs:
   deploy:
@@ -14,3 +14,5 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: worker
+          # 실행 지역 지정([placement] region)은 최신 Wrangler에서만 읽는다.
+          wranglerVersion: "latest"
