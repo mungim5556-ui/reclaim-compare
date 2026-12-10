@@ -2932,6 +2932,16 @@ function revitKitSection() {
   </section>`;
 }
 
+// 머리글 'pyRevit 설치 파일' 메뉴: 처음 들어온 화면에서도 바로 받을 수 있게 한다.
+function revitKitMenu() {
+  return `<h3>pyRevit 설치 파일</h3>
+    <p>Revit에서 해체 결과를 기록하고 RC 시트를 만들 때 필요한 파일입니다. 사이트와 같은 버전(${REVIT_FILES_TAG})입니다.</p>
+    <button type="button" class="kit-zip" data-act="revit-kit">전체 받기 (ZIP) ↓</button>
+    <ul>${REVIT_FILES.map(f => `<li><div><b>${f.title}</b><span>${f.name}</span></div>
+      <a href="revit/${f.src}?v=${REVIT_FILES_TAG}" download="${f.name}">받기</a></li>`).join("")}</ul>
+    <p>ZIP을 풀어 <b>ReClaim.extension</b> 폴더를 pyRevit 확장 폴더에 덮어쓰고 Reload 하세요. 자세한 순서는 ZIP 안 README.txt와 내보내기 화면에 있습니다.</p>`;
+}
+
 async function downloadRevitKit() {
   const files = await Promise.all(REVIT_FILES.map(async f => {
     const res = await fetch(`revit/${f.src}?v=${REVIT_FILES_TAG}`);
@@ -3501,6 +3511,8 @@ function render() {
 document.addEventListener("click", async (e) => {
   const menu = $("#analysis-menu");
   if (menu.open && !menu.contains(e.target)) menu.open = false;
+  const kitMenu = $("#revit-kit-menu");
+  if (kitMenu?.open && !kitMenu.contains(e.target)) kitMenu.open = false;
   const t = e.target.closest("[data-tab],[data-act],[data-color]");
   if (!t) return;
   if (t.dataset.tab) {
@@ -3695,6 +3707,11 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("keydown", e => {
+  const kitMenu = $("#revit-kit-menu");
+  if (e.key === "Escape" && kitMenu?.open) {
+    kitMenu.open = false;
+    kitMenu.querySelector("summary").focus();
+  }
   const menu = $("#analysis-menu");
   if (e.key === "Escape" && menu.open) {
     menu.open = false;
@@ -3948,4 +3965,6 @@ document.addEventListener("mousemove", (e) => {
   tip.style.top = e.clientY + 16 + "px";
 });
 
+const kitPop = $("#revit-kit-pop");
+if (kitPop) kitPop.innerHTML = revitKitMenu();
 render();
