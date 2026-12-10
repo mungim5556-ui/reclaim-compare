@@ -1,0 +1,32 @@
+name: Update pyRevit download version
+
+# revit/ 파일(스크립트·매개변수)이 바뀌면 사이트 다운로드 버전(assets/data/revit-files.json)을 자동으로 맞춘다.
+on:
+  push:
+    branches: [main]
+    paths: ["revit/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/make_revit_files.mjs
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- assets/data/revit-files.json; then
+            echo "pyRevit 다운로드 버전이 이미 최신입니다."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/data/revit-files.json
+          git commit -m "pyRevit 다운로드 버전 자동 갱신"
+          git push

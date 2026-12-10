@@ -2893,7 +2893,9 @@ function conclusionData(d, manual) {
 }
 
 // pyRevit 설치 파일: 사이트와 같은 버전의 스크립트·매개변수 파일을 받는다.
-const REVIT_FILES_TAG = "rc04-conclusion-20261210";
+// 버전은 assets/data/revit-files.json(스크립트 파일 지문)에서 읽는다. revit/ 파일이 바뀌면 자동으로 새 버전이 된다.
+let REVIT_FILES_TAG = "latest";
+let REVIT_FILES_DATE = "";
 const REVIT_BUTTON_DIR = "ReClaim.extension/ReClaim.tab/해체분석.panel/비교시트.pushbutton";
 const REVIT_FILES = [
   { src: "write_results.py", name: "script.py", zip: `${REVIT_BUTTON_DIR}/script.py`, title: "가져오기 스크립트",
@@ -2906,7 +2908,7 @@ const REVIT_FILES = [
     role: ".rvt를 IFC로 다시 내보낼 때 해체 공법 속성이 사라지지 않게 합니다.",
     where: "Revit 파일 > 내보내기 > IFC > 설정 수정 > 특성 세트 > ‘사용자 정의 특성 세트 내보내기’에서 이 파일을 고릅니다." },
 ];
-const REVIT_README = `\ufeffReClaim pyRevit 설치 파일 (${REVIT_FILES_TAG})
+const revitReadme = () => `\ufeffReClaim pyRevit 설치 파일 (${REVIT_FILES_DATE} · ${REVIT_FILES_TAG})
 
 1. ReClaim.extension 폴더를 pyRevit 확장 폴더에 넣습니다.
    - 이미 ReClaim.extension을 쓰고 있다면 같은 위치에 덮어씁니다.
@@ -2919,9 +2921,21 @@ const REVIT_README = `\ufeffReClaim pyRevit 설치 파일 (${REVIT_FILES_TAG})
 사이트가 업데이트되면 이 파일들도 다시 받아 바꿔 주세요.
 `;
 
+const revitVersionText = () => `항상 사이트에 올라간 최신 파일을 받습니다${REVIT_FILES_DATE ? ` (${REVIT_FILES_DATE} 갱신 · ${REVIT_FILES_TAG})` : ""}.`;
+
+async function loadRevitFiles() {
+  try {
+    const res = await fetch("assets/data/revit-files.json", { cache: "no-cache" });
+    if (!res.ok) return;
+    const info = await res.json();
+    if (typeof info.version === "string") REVIT_FILES_TAG = info.version;
+    if (typeof info.updated === "string") REVIT_FILES_DATE = info.updated;
+  } catch { /* 버전을 못 읽어도 다운로드는 된다 */ }
+}
+
 function revitKitSection() {
   return `<section class="card workspace-panel revit-kit"><div class="revit-kit-head"><div><h2>pyRevit 설치 파일</h2>
-      <p class="caption muted">Revit에서 결과를 기록하고 시트를 만들 때 쓰는 파일입니다. 사이트와 같은 버전(${REVIT_FILES_TAG})이에요.</p></div>
+      <p class="caption muted">Revit에서 결과를 기록하고 시트를 만들 때 쓰는 파일입니다. ${revitVersionText()}</p></div>
       <button class="btn btn-primary" data-act="revit-kit">전체 받기 (ZIP) ↓</button></div>
     <div class="revit-kit-files">${REVIT_FILES.map(f => `<article class="revit-kit-file">
       <div><b>${f.title}</b><span class="mono">${f.name}</span></div>
@@ -2935,7 +2949,7 @@ function revitKitSection() {
 // 머리글 'pyRevit 설치 파일' 메뉴: 처음 들어온 화면에서도 바로 받을 수 있게 한다.
 function revitKitMenu() {
   return `<h3>pyRevit 설치 파일</h3>
-    <p>Revit에서 해체 결과를 기록하고 RC 시트를 만들 때 필요한 파일입니다. 사이트와 같은 버전(${REVIT_FILES_TAG})입니다.</p>
+    <p>Revit에서 해체 결과를 기록하고 RC 시트를 만들 때 필요한 파일입니다. ${revitVersionText()}</p>
     <button type="button" class="kit-zip" data-act="revit-kit">전체 받기 (ZIP) ↓</button>
     <ul>${REVIT_FILES.map(f => `<li><div><b>${f.title}</b><span>${f.name}</span></div>
       <a href="revit/${f.src}?v=${REVIT_FILES_TAG}" download="${f.name}">받기</a></li>`).join("")}</ul>
@@ -2944,12 +2958,12 @@ function revitKitMenu() {
 
 async function downloadRevitKit() {
   const files = await Promise.all(REVIT_FILES.map(async f => {
-    const res = await fetch(`revit/${f.src}?v=${REVIT_FILES_TAG}`);
+    const res = await fetch(`revit/${f.src}?v=${REVIT_FILES_TAG}`, { cache: "no-cache" });
     if (!res.ok) throw new Error(`${f.name}을(를) 받지 못했습니다 (${res.status}).`);
     return { name: f.zip, data: new Uint8Array(await res.arrayBuffer()) };
   }));
   const { makeZip } = await import("./zip.js?v=revit-kit-20261210");
-  const zip = makeZip([...files, { name: "README.txt", data: REVIT_README }]);
+  const zip = makeZip([...files, { name: "README.txt", data: revitReadme() }]);
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([zip], { type: "application/zip" })), download: "ReClaim_pyRevit.zip" });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -3968,3 +3982,7 @@ document.addEventListener("mousemove", (e) => {
 const kitPop = $("#revit-kit-pop");
 if (kitPop) kitPop.innerHTML = revitKitMenu();
 render();
+loadRevitFiles().then(() => {
+  if (kitPop) kitPop.innerHTML = revitKitMenu();
+  if (state.tab === "export") render();
+});
