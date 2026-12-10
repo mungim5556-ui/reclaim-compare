@@ -7,7 +7,7 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
   const w = options.width ?? (container.clientWidth || 800), h = options.height ?? 440;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.localClippingEnabled = options.demolition === true;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(options.pixelRatio ?? Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w, h);
   container.prepend(renderer.domElement);
 
@@ -117,6 +117,11 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     snapshot() {
       renderer.render(scene, camera);
       return renderer.domElement.toDataURL("image/png");
+    },
+    // 영상용: 한 번 그린 직후 2D 캔버스에 옮긴다(같은 작업 안이라 WebGL 버퍼가 남아 있다).
+    drawTo(ctx, x = 0, y = 0, width = ctx.canvas.width, height = ctx.canvas.height) {
+      renderer.render(scene, camera);
+      ctx.drawImage(renderer.domElement, x, y, width, height);
     },
     dispose() {
       alive = false;

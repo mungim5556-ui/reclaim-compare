@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=epset2-20261210";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=svg-text-20261210";
-import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=minute-overview-20261209";
+import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=video-20261210";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -823,7 +823,7 @@ async function mountViewer(d) {
     return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : [METHOD_COLOR.압쇄, 0.06];
   };
   try {
-    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+    const { createViewer } = await import("./viewer3d.js?v=video-20261210");
     if (!box.isConnected) return;
     const pick = box.querySelector("#pick");
     viewer = createViewer(box, model, color, id => {
@@ -2863,6 +2863,41 @@ function planMethodsSummary(d) {
   };
 }
 
+// 해체 3D 시뮬레이션 영상: 공법 지도의 '해체 과정 재생' 전체를 화면 밖 1280×720 화면에서 그려 .avi로 받는다.
+let videoJob = null;
+
+function videoStatus(text) {
+  if (videoJob) videoJob.text = text;
+  const el = $("#video-status");
+  if (el) el.textContent = text;
+}
+
+async function recordDemolitionVideo(d) {
+  const model = state.model;
+  const methods = methodById(d.classified, mapPlanOf(d));
+  const timeline = guidedDemolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
+  const [{ createViewer }, { recordPlaybackVideo, VIDEO }] = await Promise.all([
+    import("./viewer3d.js?v=video-20261210"), import("./demolition-video.js?v=video-20261210")]);
+  const box = Object.assign(document.createElement("div"), { style: `position:fixed;left:-20000px;top:0;width:${VIDEO.width}px;height:${VIDEO.height}px` });
+  document.body.append(box);
+  const viewer = createViewer(box, model, mapColorOf(methods), null,
+    { width: VIDEO.width, height: VIDEO.height, animate: false, demolition: true, keepHidden: true, pixelRatio: 1 });
+  const title = (state.fileName || "IFC 모델").replace(/\.ifc$/i, "");
+  try {
+    const { blob } = await recordPlaybackVideo({
+      viewer, stages: timeline.stages, stageById: timeline.stageById, methods,
+      colorOf: playback => mapColorOf(methods, playback),
+      legend: MAP_KEYS.filter(({ key }) => [...methods.values()].includes(key) && !mapState.hidden.has(key)).map(({ label, color }) => ({ label, color })),
+      title, scenario: mapScenarioLabel(d), canvas: document.createElement("canvas"),
+      onStatus: videoStatus, isCancelled: () => Boolean(videoJob?.cancelled),
+    });
+    return { blob, name: `${title.replace(/[<>:"/\\|?*]/g, "_")}_해체시뮬레이션.avi` };
+  } finally {
+    viewer.dispose();
+    box.remove();
+  }
+}
+
 // 결론 보고서(인쇄 · PDF)와 A1 상세 보고서 RC-04가 같은 숫자와 부재별 공법 표를 쓴다.
 function conclusionMethods(d, manual) {
   const plan = manual ? d.manualPlan : d.plans.best.plan;
@@ -3016,7 +3051,9 @@ function exportTab(d) {
           <p class="caption muted">${d.ifcInputBasis ? "요약 JSON, Revit용 파일과 CSV에는 위에서 고른 조합의 공법과 계산 결과가 들어갑니다."
             : state.source === "ifc" ? `요약 JSON은 추천 조합 기준이고, Revit용 파일과 CSV의 적용 공법은 ${d.manualResult ? "위에서 고른 보고서 조합" : "추천 조합"} 기준입니다.` : "JSON은 추천 조합 기준으로 저장됩니다."}</p>
           ${state.source === "ifc" ? `<button class="btn btn-outline" data-act="revit">Revit용 결과 다운로드</button>
-          <button class="btn btn-outline" data-act="csv">부재별 결과 CSV</button>` : ""}
+          <button class="btn btn-outline" data-act="csv">부재별 결과 CSV</button>
+          ${state.model?.meshes?.length ? `<button class="btn btn-outline btn-video" data-act="video"${videoJob ? " disabled" : ""}>해체 3D 시뮬레이션 영상 (.avi) ↓</button>
+          <p class="caption muted" id="video-status" role="status">${videoJob ? esc(videoJob.text) : `공법 지도의 ‘해체 과정 재생’ 전체(약 1분)를 1280×720 영상으로 만듭니다. 만드는 동안 이 탭을 열어 두세요.`}</p>` : ""}` : ""}
         </div>
       </section>
     </div>
@@ -3245,7 +3282,7 @@ async function mountMethodMap(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=breaker-playback-20261209");
+    const { createViewer } = await import("./viewer3d.js?v=video-20261210");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
     mapViewer = createViewer(box, model, mapColorOf(methods), id => {
@@ -3425,7 +3462,7 @@ async function planMethodSheets(d) {
   document.body.append(box);
   let modelPng = null;
   try {
-    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+    const { createViewer } = await import("./viewer3d.js?v=video-20261210");
     const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
     try { modelPng = view.snapshot(); } finally { view.dispose(); }
   } finally { box.remove(); }
@@ -3441,7 +3478,7 @@ async function modelSnapshot(d) {
     : (id) => { const e = byId.get(id); if (!e || e.stream === "excluded") return null; return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : METHOD_COLOR.압쇄; };
   const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
   document.body.append(box);
-  const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+  const { createViewer } = await import("./viewer3d.js?v=video-20261210");
   const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
   try { return view.snapshot(); } finally { view.dispose(); box.remove(); }
 }
@@ -3674,6 +3711,27 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "reset") { state.p = { ...defaults }; sim = null; save(); return render(); }
   if (["csv", "json", "revit"].includes(act) && !d?.cmp) return;
+  if (act === "video" && d && state.model) {
+    if (videoJob) return;
+    videoJob = { text: "영상 준비 중…" };
+    t.disabled = true;
+    videoStatus("영상 준비 중…");
+    try {
+      const { blob, name } = await recordDemolitionVideo(d);
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      videoJob = null;
+      videoStatus(`완료 · ${name} (${(blob.size / 1048576).toFixed(0)} MB)`);
+    } catch (error) {
+      videoJob = null;
+      videoStatus(`영상을 만들지 못했습니다: ${error.message}`);
+    } finally {
+      const button = $('[data-act="video"]');
+      if (button) button.disabled = false;
+    }
+    return;
+  }
   if (act === "revit-kit") {
     t.disabled = true;
     try { await downloadRevitKit(); } catch (error) { alert(error.message); } finally { t.disabled = false; }

@@ -94,3 +94,13 @@ test("층별 타임라인은 같은 층의 작업을 합치고 반복 구간에�
   ]);
   assert.equal(timing.total, 8550);
 });
+
+test("playbackAt은 화면 재생과 같은 단계·진행률을 준다", async () => {
+  const { playbackAt } = await import("../assets/js/demolition-playback.js");
+  const stages = [{ label: "a", duration: 1000 }, { label: "b", duration: 3000 }];
+  assert.equal(playbackAt(stages, -1).frame, 0);
+  assert.deepEqual([playbackAt(stages, 0).frame, playbackAt(stages, 0).progress], [1, 0]);
+  assert.deepEqual([playbackAt(stages, 2500).frame, playbackAt(stages, 2500).stage.label, playbackAt(stages, 2500).progress], [2, "b", 0.5]);
+  assert.equal(playbackAt(stages, 4000).frame, 3);
+  assert.equal(playbackAt(stages, 0).total, 4000);
+});

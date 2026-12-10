@@ -195,6 +195,17 @@ export function demolitionPlaybackTiming(stages) {
   return { starts, chapters, total: starts.at(-1) };
 }
 
+// 재생 시각(ms)에서의 단계와 단계 안 진행률. 화면 재생(mountDemolitionPlayback)과 같은 규칙으로, 영상 내보내기에 쓴다.
+export function playbackAt(stages, time) {
+  const { starts, total } = demolitionPlaybackTiming(stages);
+  const end = stages.length + 1;
+  if (!stages.length) return { frame: 0, stage: undefined, progress: 0, total };
+  if (time < 0) return { frame: 0, stage: undefined, progress: 0, total };
+  if (time >= total) return { frame: end, stage: undefined, progress: 0, total };
+  const frame = starts.findIndex(start => start > time);
+  return { frame, stage: stages[frame - 1], progress: (time - starts[frame - 1]) / (starts[frame] - starts[frame - 1]), total };
+}
+
 export function mountDemolitionPlayback(controls, { stages, stageById }, { onFrame, onProgress, demos, playLabel = "해체 과정 재생" }) {
   const play = controls.querySelector("[data-playback-play]");
   const reset = controls.querySelector("[data-playback-reset]");
