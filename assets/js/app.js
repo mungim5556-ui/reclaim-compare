@@ -2928,7 +2928,6 @@ function exportTab(d) {
           <h3>보고서에 사용할 조합</h3>
           ${d.manualResult ? scenarioPicker("report", "보고서 조합", d.ifcInputBasis && state.reportUsesManual) : "<p>추천 조합</p>"}
           <p class="caption muted">인쇄 창에서 ‘PDF로 저장’을 선택하면 보고서를 PDF로 저장할 수 있습니다.</p>
-          ${d.manualResult ? `<button class="btn btn-outline" data-scenario="manual" data-act="print-manual">내 선택 보고서 인쇄 · PDF</button>` : ""}
           <button class="btn btn-outline" data-scenario="recommended" data-act="print">보고서 인쇄 · PDF</button>
           <button class="btn btn-outline" data-act="print-detail">상세 보고서 인쇄 · A1</button>
         </div>
@@ -3631,7 +3630,7 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "json") return download("reclaim_summary.json", JSON.stringify(summary(d), null, 2), "application/json");
   if (act === "print-detail" && d?.cmp) return printReport(d);
-  if ((act === "print" || act === "print-manual") && d?.cmp) return printConclusion(d, act === "print-manual");
+  if (act === "print" && d?.cmp) return printConclusion(d, false);
 });
 
 document.addEventListener("keydown", e => {
