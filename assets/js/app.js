@@ -11,7 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=epset2-20261210";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=svg-text-20261210";
-import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=player-20261210";
+import { DEMOLITION_COLORS, PLAYBACK_RATES, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=speed-20261210";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -2931,7 +2931,7 @@ async function recordDemolitionVideo(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const timeline = guidedDemolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
   const [{ createViewer }, { recordPlaybackVideo, VIDEO }] = await Promise.all([
-    import("./viewer3d.js?v=video-20261210"), import("./demolition-video.js?v=player-20261210")]);
+    import("./viewer3d.js?v=video-20261210"), import("./demolition-video.js?v=speed-20261210")]);
   const box = Object.assign(document.createElement("div"), { style: `position:fixed;left:-20000px;top:0;width:${VIDEO.width}px;height:${VIDEO.height}px` });
   document.body.append(box);
   const viewer = createViewer(box, model, mapColorOf(methods), null,
@@ -3207,6 +3207,8 @@ function playerControls(rangeLabel, groupLabel) {
       <button type="button" class="mp-btn" data-playback-reset aria-label="처음으로" title="처음으로" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h2.5v15H5zM20 4.5v15L9 12z"/></svg></button>
       <span class="mp-time" data-playback-time>0.0 / 0.0초</span>
       <p class="mp-caption" data-playback-caption role="status">3D 모델 불러오는 중</p>
+      <div class="mp-speed"><button type="button" class="mp-rate" data-playback-rate-toggle aria-haspopup="menu" aria-expanded="false" title="재생 속도" aria-label="재생 속도">1×</button>
+        <div class="mp-rate-menu" role="menu" aria-label="재생 속도" hidden>${PLAYBACK_RATES.map(rate => `<button type="button" role="menuitemradio" aria-checked="false" data-playback-rate="${rate}">${rate}×</button>`).join("")}</div></div>
     </div></div>`;
 }
 

@@ -1,5 +1,5 @@
 // 해체 3D 시뮬레이션 영상: '해체 과정 재생'과 같은 규칙으로 한 장씩 그려 MJPEG .avi로 묶는다.
-import { playbackAt } from "./demolition-playback.js?v=player-20261210";
+import { playbackAt } from "./demolition-playback.js?v=speed-20261210";
 import { createAviWriter } from "./avi.js?v=video-20261210";
 
 export const VIDEO = { width: 1280, height: 720, fps: 24, intro: 2000, outro: 2500, quality: 0.85 };

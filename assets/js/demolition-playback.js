@@ -5,6 +5,21 @@ const EARLY_STAGES = new Map([
   ["finish", "내장 마감재를 분리합니다"],
 ]);
 const LEVEL_ACTION = { cut: "절단", crush: "압쇄", mech: "기계·특수 공법" };
+// 재생 속도(배속). 전체 재생과 층별 재생이 같은 값을 쓰고, 이 브라우저에 기억한다.
+export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+export function clampRate(value) {
+  const rate = Number(value);
+  return PLAYBACK_RATES.includes(rate) ? rate : 1;
+}
+let playbackRate = 1;
+try { playbackRate = clampRate(localStorage.getItem("rc.playbackRate") ?? 1); } catch { /* 저장소를 못 쓰면 1배속 */ }
+function setPlaybackRate(rate) {
+  playbackRate = clampRate(rate);
+  try { localStorage.setItem("rc.playbackRate", String(playbackRate)); } catch { /* 저장 못 해도 재생은 된다 */ }
+  for (const button of document.querySelectorAll("[data-playback-rate-toggle]")) button.textContent = `${playbackRate}×`;
+  for (const item of document.querySelectorAll("[data-playback-rate]")) item.setAttribute("aria-checked", String(Number(item.dataset.playbackRate) === playbackRate));
+}
+
 export const DEMOLITION_COLORS = { cut: "#278fdb", crush: "#d97530", together: "#d97530", opening: "#248c73", mech: "#bb9330" };
 
 export function demolitionTimeline(elements, methods, meshes, storeys) {
@@ -349,10 +364,10 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     previousTime = time;
     let changed = false;
     if (preview) {
-      previewElapsed += delta;
+      previewElapsed += delta * playbackRate;
       if (previewElapsed >= PREVIEW_DURATION) { preview = null; stop(); changed = true; }
     } else {
-      elapsed = Math.min(total, elapsed + delta);
+      elapsed = Math.min(total, elapsed + delta * playbackRate);
       const next = frameAt(elapsed);
       changed = next !== frame;
       frame = next;
@@ -381,6 +396,34 @@ export function mountDemolitionPlayback(controls, { stages, stageById }, { onFra
     show();
   }, options);
   reset.addEventListener("click", () => seek(0), options);
+  const rateButton = controls.querySelector("[data-playback-rate-toggle]");
+  const rateMenu = controls.querySelector(".mp-rate-menu");
+  if (rateButton && rateMenu) {
+    const closeMenu = () => { rateMenu.hidden = true; rateButton.setAttribute("aria-expanded", "false"); };
+    rateButton.addEventListener("click", () => {
+      rateMenu.hidden = !rateMenu.hidden;
+      rateButton.setAttribute("aria-expanded", String(!rateMenu.hidden));
+      if (!rateMenu.hidden) rateMenu.querySelector('[aria-checked="true"]')?.focus();
+    }, options);
+    rateMenu.addEventListener("click", event => {
+      const item = event.target.closest("[data-playback-rate]");
+      if (!item) return;
+      setPlaybackRate(item.dataset.playbackRate);
+      closeMenu();
+      rateButton.focus();
+    }, options);
+    document.addEventListener("click", event => { if (!rateMenu.hidden && !rateButton.parentElement.contains(event.target)) closeMenu(); }, options);
+    rateMenu.addEventListener("keydown", event => {
+      const items = [...rateMenu.querySelectorAll("[data-playback-rate]")];
+      const index = items.indexOf(document.activeElement);
+      if (event.key === "Escape") { event.preventDefault(); closeMenu(); rateButton.focus(); }
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+      }
+    }, options);
+    setPlaybackRate(playbackRate);
+  }
   slider.addEventListener("input", () => seek(Number(slider.value)), options);
   slider.addEventListener("keydown", event => {
     const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];

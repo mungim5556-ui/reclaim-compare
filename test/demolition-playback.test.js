@@ -104,3 +104,11 @@ test("playbackAt은 화면 재생과 같은 단계·진행률을 준다", async 
   assert.equal(playbackAt(stages, 4000).frame, 3);
   assert.equal(playbackAt(stages, 0).total, 4000);
 });
+
+test("재생 속도는 0.5~2배 목록 안의 값만 쓴다", async () => {
+  const { PLAYBACK_RATES, clampRate } = await import("../assets/js/demolition-playback.js");
+  assert.deepEqual([PLAYBACK_RATES[0], PLAYBACK_RATES.at(-1)], [0.5, 2]);
+  assert.equal(clampRate("1.5"), 1.5);
+  assert.equal(clampRate(3), 1);
+  assert.equal(clampRate("abc"), 1);
+});
