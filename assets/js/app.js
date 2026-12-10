@@ -2858,6 +2858,8 @@ function planMethodsSummary(d) {
     methods: MAP_KEYS.filter(({ key }) => totals.has(key)).map(({ key, label, color }) => ({
       key, label, color, count: totals.get(key).count, tons: +totals.get(key).tons.toFixed(3),
     })),
+    // RC-04 오른쪽 칸(사이트 PDF (A1)과 같은 분석 결론 · 부재 그룹별 적용 공법 표)
+    conclusion: (({ label, baseline, metrics, line, methods }) => ({ label, baseline, metrics, line, methods }))(conclusionData(d, reportManual(d))),
   };
 }
 
@@ -2946,7 +2948,7 @@ function exportTab(d) {
       <p>숫자형 Revit ID가 담긴 부재 ${num(count)}개 / ${num(d.classified.length)}개. ${count === 0 ? "원본 Revit 모델의 부재 ID를 포함한 IFC를 사용해야 부재 속성을 기록할 수 있습니다." : "실제 기록 가부는 Revit에서 원본 부재와 대조합니다."}</p>
       <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
         <li><strong>Revit용 결과 다운로드</strong>로 부재별 결과, 순비용 요약, 공법별 비용 구성 그래프가 담긴 파일을 받습니다.</li>
-        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=plan-sheets-20261210" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=plan-dims-20261210" download="write_results.py">가져오기 스크립트 다운로드</a></li>
+        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=plan-sheets-20261210" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=rc04-conclusion-20261210" download="write_results.py">가져오기 스크립트 다운로드</a></li>
         <li>Revit에서 원본 모델을 열고 pyRevit으로 가져오기 스크립트를 실행한 뒤 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 적용 공법(<span class="mono">RC_PlanMethod</span>), 성상, 중량, 처리비와 매각수익이 기록됩니다.</li>
         <li>PDF (A1)에도 Revit과 같은 <b>RC-01~03</b>, <b>RC-04</b>(공법 3D·범례), <b>RC-05~</b>(층별 공법 평면도)가 모두 들어갑니다. 기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
         <li>.rvt로 저장합니다.</li>

@@ -97,7 +97,26 @@ def read_plan_methods(plan):
         return None
     scenario = plan.get("scenario")
     return {"scenario": scenario if isinstance(scenario, TEXT_TYPE) else u"추천 조합", "methods": methods,
-            "floor_sheets": plan.get("sheet_layout") == PLAN_SHEET_LAYOUT}
+            "floor_sheets": plan.get("sheet_layout") == PLAN_SHEET_LAYOUT,
+            "conclusion": read_conclusion(plan.get("conclusion"))}
+
+
+def read_conclusion(value):
+    """사이트 PDF (A1) RC-04와 같은 분석 결론: 지표 3개, 한 줄 요약, 부재 그룹별 적용 공법."""
+    if not isinstance(value, dict):
+        return None
+    def pairs(items, limit):
+        rows = []
+        for item in (items or [])[:limit]:
+            if isinstance(item, (list, tuple)) and len(item) == 2 and all(isinstance(v, TEXT_TYPE) for v in item):
+                rows.append((item[0], item[1]))
+        return rows
+    texts = [value.get(k) if isinstance(value.get(k), TEXT_TYPE) else u"" for k in ("label", "baseline", "line")]
+    methods = pairs(value.get("methods"), 120)
+    if not methods:
+        return None
+    return {"label": texts[0], "baseline": texts[1], "line": texts[2],
+            "metrics": pairs(value.get("metrics"), 3), "methods": methods}
 
 
 def legend_lines(plan):
@@ -1263,7 +1282,8 @@ def hide_viewport_title(DB, doc, viewport):
         pass
 
 
-def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_title, side_title, counts, note, index=None):
+def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_title, side_title, counts, note, index=None,
+                     conclusion=None):
     """사이트 상세 보고서와 같은 시트: 제목·부제, 왼쪽 도면 상자, 오른쪽 범례 표(색·공법·부재 수·중량·비율)."""
     from System.Collections.Generic import List
     prefix = "ReClaim Plan "
@@ -1356,7 +1376,9 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
     y -= row_h + 0.03
     text(left, y, note, "Note", width=right - left)
     y -= 0.11
-    if index:
+    if conclusion:
+        draw_conclusion(DB, doc, sheet, conclusion, left, right, y, side[2] + 0.02, rule, text, prefix)
+    elif index:
         cols = [left, left + 0.12, left + 0.42, right]
         row_h = 0.036
         heads = [(u"시트", 0, False), (u"도면", 1, False), (u"부재 수", 2, True)]
@@ -1365,6 +1387,63 @@ def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_ti
             y -= row_h
             row([(number_, 0, False), (name__, 1, False), (u"{:,}".format(count), 2, True)])
     draw_sheet_border(DB, doc, sheet, data, frame=PLAN_FRAME)
+
+
+def conclusion_rows(n, height):
+    """결론 표가 남은 높이에 들어가도록 행 높이(ft)와 글자 크기(mm)를 정한다."""
+    row_h = min(0.032, height / float(n + 1))
+    return row_h, max(1.8, min(4.0, row_h * 304.8 * 0.42))
+
+
+def draw_conclusion(DB, doc, sheet, conclusion, left, right, top, bottom, rule, text, prefix):
+    """사이트 PDF (A1) RC-04 오른쪽 칸과 같은 '부재별 해체 계획 · 분석 결론' 블록."""
+    rule(left, top, right, top)
+    y = top - 0.02
+    text(left, y, u"부재별 해체 계획 · 분석 결론", "Heading")
+    y -= 0.05
+    metrics = conclusion["metrics"]
+    if metrics:
+        width = (right - left - 0.012 * (len(metrics) - 1)) / len(metrics)
+        for i, (label, value) in enumerate(metrics):
+            x0 = left + i * (width + 0.012)
+            for x1, y1, x2, y2 in ((x0, y, x0 + width, y), (x0, y - 0.085, x0 + width, y - 0.085),
+                                   (x0, y - 0.085, x0, y), (x0 + width, y - 0.085, x0 + width, y)):
+                rule(x1, y1, x2, y2)
+            text(x0 + 0.01, y - 0.01, label, "Note")
+            text(x0 + 0.01, y - 0.04, value, "TableBold")
+        y -= 0.105
+    if conclusion["label"] or conclusion["baseline"]:
+        text(left, y, u"{} · {} 대비".format(conclusion["label"], conclusion["baseline"]), "TableBold")
+        y -= 0.03
+    if conclusion["line"]:
+        text(left, y, conclusion["line"], "Note", width=right - left)
+        y -= 0.075
+    rows = conclusion["methods"]
+    row_h, size = conclusion_rows(len(rows), y - bottom)
+    styles = {}
+    for role, bold in (("Method", False), ("MethodBold", True)):
+        key = u"{}{} {:.1f}mm".format(prefix, role, size)
+        text_type = next((t for t in DB.FilteredElementCollector(doc).OfClass(DB.TextNoteType)
+                          if DB.Element.Name.GetValue(t) == key), None)
+        if text_type is None:
+            text_type = doc.GetElement(doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType)).Duplicate(key)
+            text_type.get_Parameter(DB.BuiltInParameter.TEXT_SIZE).Set(size / 304.8)
+            text_type.get_Parameter(DB.BuiltInParameter.TEXT_STYLE_BOLD).Set(int(bold))
+        styles[role] = text_type.Id
+    split = left + (right - left) * 0.34
+    pad = row_h * 0.2
+    def cell(x, value, bold):
+        DB.TextNote.Create(doc, sheet.Id, DB.XYZ(x, y - pad, 0), value, DB.TextNoteOptions(styles["MethodBold" if bold else "Method"]))
+    cell(left + 0.004, u"부재 그룹", True)
+    cell(split, u"적용 공법", True)
+    rule(left, y - row_h, right, y - row_h)
+    for group, method in rows:
+        y -= row_h
+        cell(left + 0.004, group, True)
+        cell(split, method, False)
+        rule(left, y - row_h, right, y - row_h)
+
+
 GRID_TOLERANCE = 150.0 / 304.8      # 기둥 중심을 같은 축으로 묶는 거리 (ft)
 
 
@@ -1655,7 +1734,7 @@ def make_plan_sheet(DB, doc, data, plan, method_param, run_param, run_id, catego
                      u"{} 기준 · 대상 IFC {}".format(plan["scenario"], os.path.basename(data.get("source") or "")),
                      u"부재별 해체 공법 3D", u"범례 · 건물 전체", stats.get("all", {}),
                      u"색은 사이트 공법 지도·상세 보고서와 같습니다." + (u" 층별 평면은 {}~{}를 참조하세요.".format(index[0][0], index[-1][0]) if index else u""),
-                     index)
+                     index, conclusion=plan.get("conclusion"))
     return sheet, view3d, floors, [s for s, _ in floor_sheets]
 
 
@@ -1973,6 +2052,15 @@ if __name__ == "__main__":
         assert not plan["floor_sheets"]
         assert legend_lines(plan) == [u"전도 · 51개 · 2,509.8 t", u"구조체와 함께 압쇄 · 10개 · 0.3 t"]
         assert read_plan_methods(None) is None and read_plan_methods({"methods": []}) is None
+        conclusion = read_conclusion({"label": u"내 선택", "baseline": u"일괄 압쇄", "line": u"예상 순비용 1.0백만원",
+                                      "metrics": [[u"예상 순비용 차이", u"+3억"], [u"고품질 회수율 변화", u"+2.7%p"], [u"예상 탄소 감축량", u"−12.7 tCO₂"], [u"x", u"y"]],
+                                      "methods": [[u"슬래브", u"압쇄 3개 층"], [u"bad"], [u"벽", 3]]})
+        assert conclusion["methods"] == [(u"슬래브", u"압쇄 3개 층")] and len(conclusion["metrics"]) == 3
+        assert read_conclusion({"methods": []}) is None and read_conclusion(None) is None
+        assert read_plan_methods({"methods": [{"label": u"절단", "color": "#3f7fd6", "count": 1, "tons": 1}],
+                                  "conclusion": {"methods": [[u"보", u"절단"]]}})["conclusion"]["methods"] == [(u"보", u"절단")]
+        assert conclusion_rows(32, 0.8)[0] <= 0.8 / 33 and conclusion_rows(5, 0.8) == (0.032, 4.0)
+        assert 1.8 <= conclusion_rows(120, 0.5)[1] < 4.0
         with tempfile.TemporaryDirectory() as d2:
             p2 = os.path.join(d2, "r.json")
             with io.open(p2, "w", encoding="utf-8") as f:
@@ -1991,6 +2079,6 @@ if __name__ == "__main__":
         assert dimension_stops(0.0, 24.0, [0.05, 8.0, 16.0, 23.9]) == [0.0, 8.0, 16.0, 24.0]
         bmp = swatch_bmp((63, 127, 214))
         assert bmp[:2] == b"BM" and len(bmp) == 54 + 36 * 180
-        print("self-check ok: CSV, comparison labels, schedule columns, plan colors, floor sheets, grid axes, dimensions and swatches")
+        print("self-check ok: CSV, comparison labels, schedule columns, plan colors, floor sheets, grid axes, dimensions, swatches and RC-04 conclusion")
     else:
         run_in_revit()
