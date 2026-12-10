@@ -167,6 +167,13 @@ export function planGrid(meshes, classified) {
   return { xs: xs.map((value, i) => ({ value, name: `X${i + 1}` })), ys: [...zs].reverse().map((value, i) => ({ value, name: `Y${i + 1}` })) };
 }
 
+// 좌표 단위가 m라 글자 크기가 1보다 작으면 Chrome이 글자 간격을 정수로 반올림해 숫자가 겹친다.
+// 글자는 10px로 쓰고 transform으로 줄여서 간격이 무너지지 않게 한다.
+function svgText(x, y, size, text, attrs = "", rotate = 0) {
+  const k = size / 10;
+  return `<text transform="translate(${round(x)} ${round(y)})${rotate ? ` rotate(${rotate})` : ""} scale(${+k.toFixed(5)})" font-size="10" ${attrs}>${text}</text>`;
+}
+
 const darken = (hex, ratio = 0.55) => "#" + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * ratio).toString(16).padStart(2, "0")).join("");
 const mm = v => Math.round(v * 1000).toLocaleString("ko-KR");
 
@@ -184,7 +191,7 @@ function dimensionSvg(ext, axes, unit) {
   const stroke = 'stroke="#2b3138" stroke-width=".55" vector-effect="non-scaling-stroke" fill="none"';
   const thin = 'stroke="#6b7280" stroke-width=".4" vector-effect="non-scaling-stroke" fill="none"';
   const path = (d, style) => out.push(`<path d="${d}" ${style}/>`);
-  const label = (x, y, text, vertical) => out.push(`<text x="${round(x)}" y="${round(y)}" font-size="${round(font)}" text-anchor="middle" fill="#2b3138"${vertical ? ` transform="rotate(-90 ${round(x)} ${round(y)})"` : ""}>${text}</text>`);
+  const label = (x, y, text, vertical) => out.push(svgText(x, y, font, text, 'text-anchor="middle" fill="#2b3138"', vertical ? -90 : 0));
   const xs = dimensionStops(minX, maxX, axes.xs), zs = dimensionStops(minZ, maxZ, axes.zs);
   for (const [side, sign] of [["top", -1], ["bottom", 1]]) {
     const edge = sign < 0 ? minZ : maxZ;
@@ -271,7 +278,7 @@ export function floorPlanSvg({ meshes, classified, floorKey, methods, bounds, hi
   const span = vb[2] / 5;
   const unit = [1, 2, 5, 10, 20, 50, 100].find(v => v >= span * 0.6) ?? 100;
   const sx = vb[0] + pad * 0.6, sy = vb[1] + vb[3] - pad * 0.45;
-  const scale = `<g class="plan-scale"><path d="M${round(sx)} ${round(sy)}h${unit}" stroke="#2b3138" stroke-width="2" vector-effect="non-scaling-stroke"/><text x="${round(sx + unit + pad * 0.2)}" y="${round(sy)}" font-size="${round(pad * 0.55)}" dominant-baseline="middle" fill="#2b3138">${unit} m</text></g>`;
+  const scale = `<g class="plan-scale"><path d="M${round(sx)} ${round(sy)}h${unit}" stroke="#2b3138" stroke-width="2" vector-effect="non-scaling-stroke"/>${svgText(sx + unit + pad * 0.2, sy, pad * 0.55, `${unit} m`, 'dominant-baseline="middle" fill="#2b3138"')}</g>`;
   return {
     count: paths.length,
     svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(" ")}" preserveAspectRatio="xMidYMid meet" role="img" font-family="Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, sans-serif"><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#f7f8f6"/>${dimensionLayer}${paths.join("")}${scale}</svg>`,

@@ -858,7 +858,13 @@
 #content .export-conclusion h3, #content .export-settings h3 { font-size: 16px; font-weight: 750; }
 #content .export-options > * + * { margin-top: 9px; }
 #content .export-options .btn { width: 100%; white-space: normal; }
-#content .export-downloads { display: grid; gap: 8px; margin-top: auto; }
+#content .export-downloads { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--workspace-rule); }
+#content .export-options .btn-report {
+  min-height: 54px; background: var(--workspace-ink); border: 1px solid var(--workspace-ink); color: #fff;
+  font-size: 17px; font-weight: 800; letter-spacing: .01em; box-shadow: 4px 4px 0 var(--workspace-orange);
+}
+#content .export-options .btn-report:hover:not(:disabled) { background: #33363b; }
+#content .export-options .btn-report small { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; opacity: .78; }
 #content .export-downloads .btn { width: 100%; white-space: normal; }
 #content .export-options { border-block-start: 1px solid var(--workspace-rule); padding-top: 12px; }
 #content[data-screen="export"] pre { max-height: 440px; overflow: auto; overflow-wrap: anywhere; }
