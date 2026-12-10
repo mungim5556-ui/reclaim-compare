@@ -205,6 +205,17 @@ function legendTable(methods, { share = true } = {}) {
     </tbody><tfoot><tr><td></td><td>합계</td><td class="r">${methods.reduce((sum, m) => sum + (m.count ?? 0), 0).toLocaleString("ko-KR")}</td><td class="r">${totalTons.toLocaleString("ko-KR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}</td>${share ? '<td class="r">100%</td>' : ""}</tr></tfoot></table>`;
 }
 
+// '내 선택 보고서 인쇄 · PDF'와 같은 결론 숫자와 부재 그룹별 적용 공법 표
+function conclusionBlock(c) {
+  if (!c) return "";
+  return `<div class="rp-conclusion"><h3>부재별 해체 계획 · 분석 결론</h3>
+    <div class="rp-metrics">${c.metrics.map(([label, value]) => `<div><small>${esc(label)}</small><b>${esc(value)}</b></div>`).join("")}</div>
+    <p><b>${esc(c.label)} · ${esc(c.baseline)} 대비</b><br>${esc(c.line)}</p>
+    <table class="rp-method-table"><thead><tr><th>부재 그룹</th><th>적용 공법</th></tr></thead><tbody>
+      ${c.methods.map(([group, method]) => `<tr><th scope="row">${esc(group)}</th><td>${esc(method)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
 // RC-04: 공법 색 3D + 범례 (Revit RC-04와 같은 구성)
 function rc04(ctx) {
   const pm = ctx.planMethods;
@@ -219,9 +230,7 @@ function rc04(ctx) {
           <div class="rp-box rp-side"><h2>범례 · 건물 전체</h2>
             ${legendTable(pm.methods)}
             <p class="rp-note">색은 Revit RC-04 시트와 사이트 공법 지도와 같습니다. 층별 평면은 ${pm.floors.length ? `${esc(pm.floors[0].number)}${pm.floors.length > 1 ? `~${esc(pm.floors.at(-1).number)}` : ""}` : "다음 시트"}를 참조하세요.</p>
-            ${pm.floors.length ? `<table class="rp-index"><thead><tr><th>시트</th><th>도면</th><th class="r">부재 수</th></tr></thead><tbody>
-              ${pm.floors.map((f) => `<tr><td>${esc(f.number)}</td><td>${esc(f.sheetName)}</td><td class="r">${f.methods.reduce((sum, m) => sum + m.count, 0).toLocaleString("ko-KR")}</td></tr>`).join("")}
-            </tbody></table>` : ""}
+            ${conclusionBlock(pm.conclusion)}
           </div>
         </div>
       </div>
@@ -299,6 +308,18 @@ export function reportHtml(ctx) {
 
 // 브라우저에서 실제 높이를 재서, 표가 칸을 넘치면 행 높이와 글자를 줄인다.
 export function fitSchedules(root) {
+  // RC-04 오른쪽 칸: 결론 표가 넘치면 표 글자와 행 높이를 줄인다.
+  for (const side of root.querySelectorAll(".rp-side")) {
+    const box = side.querySelector(".rp-conclusion");
+    if (!box) continue;
+    for (let i = 0; i < 6; i++) {
+      const over = side.scrollHeight - side.clientHeight;
+      if (!(over > 1) || !box.offsetHeight) break;
+      const scale = Math.max(0.5, (box.offsetHeight - over) / box.offsetHeight) * 0.98;
+      const value = parseFloat(box.style.getPropertyValue("--rp-cfont")) || 4;
+      box.style.setProperty("--rp-cfont", `${(value * scale).toFixed(3)}mm`);
+    }
+  }
   for (const box of root.querySelectorAll(".rp-columns")) {
     for (let i = 0; i < 4; i++) {
       const tallest = Math.max(...[...box.querySelectorAll(".rp-schedule")].map((t) => t.offsetHeight));

@@ -12,7 +12,7 @@ import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=plan-dims-20261210";
 import { DEMOLITION_COLORS, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=minute-overview-20261209";
-import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=plan-sheets-20261210";
+import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
@@ -2861,6 +2861,35 @@ function planMethodsSummary(d) {
   };
 }
 
+// 결론 보고서(인쇄 · PDF)와 A1 상세 보고서 RC-04가 같은 숫자와 부재별 공법 표를 쓴다.
+function conclusionMethods(d, manual) {
+  const plan = manual ? d.manualPlan : d.plans.best.plan;
+  return [
+    ...STRUCT_GROUPS.map(({ key, label }) => [label, manual ? manualStructureLabel(d, key) : structMethodLabel(plan.structure[key])]),
+    ...(manual ? manualFloorOverrides(d) : floorPlanRows(d.floorSegments, plan)
+      .filter(row => plan.structureBySegment?.[row.key]).map(row => [row.label, structMethodLabel(row.method)])),
+    ...PLAN_GROUPS.map(({ key, label, on, off }) => [label, plan[key] ? on : off]),
+  ];
+}
+
+function conclusionData(d, manual) {
+  const result = manual ? d.manualResult : d.cmp.selective;
+  const { crush } = d.cmp;
+  const materials = d.ifcInputBasis?.materialsOnly;
+  const recovery = (result.recovery.rate - crush.recovery.rate) * 100;
+  return {
+    label: manual ? "내 선택" : "추천 조합",
+    baseline: d.plans.baseline.label,
+    metrics: [
+      [materials ? "자재 순비용 차이" : "예상 순비용 차이", won(result.total - crush.total)],
+      ["고품질 회수율 변화", `${recovery >= 0 ? "+" : "−"}${num(Math.abs(recovery), 1)}%p`],
+      ["예상 탄소 감축량", `${tco2(crush.carbon.net - result.carbon.net)} tCO₂`],
+    ],
+    line: `${materials ? "자재 순비용" : "예상 순비용"} ${mil(result.total, 2)}백만원 · 고품질 회수율 ${pct(result.recovery.rate)} · 공기 ${workdayLabel(d, result.days)}`,
+    methods: conclusionMethods(d, manual),
+  };
+}
+
 function exportTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
@@ -2869,24 +2898,17 @@ function exportTab(d) {
   const count = d.classified.filter(element => /^[1-9][0-9]*$/.test(String(element.tag ?? ""))).length;
   const preview = res.filter(r => r.category !== "adjustment").sort((a, b) => b.revenue - a.revenue).slice(0, 12);
   preview.push(...res.filter(r => r.category === "adjustment"));
-  const { crush, selective } = d.cmp;
   const exportVerdict = recommendationVerdict(d);
-  const sheet = (result, kind, label) => {
-    const delta = result.total - crush.total;
-    const recovery = (result.recovery.rate - crush.recovery.rate) * 100;
-    const carbon = crush.carbon.net - result.carbon.net;
-    const metric = (label, value) => `<div><small>${label}</small><strong>${value}</strong></div>`;
+  const sheet = (kind) => {
+    const c = conclusionData(d, kind === "manual");
+    const metric = ([label, value]) => `<div><small>${label}</small><strong>${value}</strong></div>`;
     return `<article class="export-sheet" data-scenario="${kind}">
       <div class="export-sheet-heading"><b>ReClaim</b><span>해체 공법 분석</span></div>
       <p class="caption muted">${esc(state.source === "ifc" ? state.fileName : state.usage)} · ${esc(d.comparisonScope)}</p>
       <h2>부재별 해체 계획<br>분석 결론</h2>
-      <div class="export-metrics">
-        ${metric(d.ifcInputBasis?.materialsOnly ? "자재 순비용 차이" : "예상 순비용 차이", won(delta))}
-        ${metric("고품질 회수율 변화", `${recovery >= 0 ? "+" : "−"}${num(Math.abs(recovery), 1)}%p`)}
-        ${metric("예상 탄소 감축량", `${tco2(carbon)} tCO₂`)}
-      </div>
-      <div class="export-conclusion"><h3>${label} · ${esc(d.plans.baseline.label)} 대비</h3>
-        <p>${d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용"} ${mil(result.total, 2)}백만원 · 고품질 회수율 ${pct(result.recovery.rate)} · 공기 ${workdayLabel(d, result.days)}</p>
+      <div class="export-metrics">${c.metrics.map(metric).join("")}</div>
+      <div class="export-conclusion"><h3>${c.label} · ${esc(c.baseline)} 대비</h3>
+        <p>${c.line}</p>
         ${kind === "recommended" ? `<p>${verdictBadge(exportVerdict)} ${verdictNote(exportVerdict)}</p>` : ""}
         ${d.review.length ? `<p class="caption muted">현장 자료 확인이 필요한 예상 결과입니다. 세부 사항은 분석 자료에서 확인할 수 있습니다.</p>` : ""}
       </div>
@@ -2898,8 +2920,8 @@ function exportTab(d) {
     ${ifcBasisNotice(d)}
     <div class="export-workbench">
       <section class="card workspace-panel export-preview"><h2>결론 미리보기</h2>
-        ${sheet(selective, "recommended", "추천 조합")}
-        ${d.manualResult ? sheet(d.manualResult, "manual", "내 선택") : ""}
+        ${sheet("recommended")}
+        ${d.manualResult ? sheet("manual") : ""}
       </section>
       <section class="card workspace-panel export-settings"><h2>출력 설정</h2>
         <div class="export-options no-print">
@@ -3328,7 +3350,8 @@ async function planMethodSheets(d) {
     const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
     try { modelPng = view.snapshot(); } finally { view.dispose(); }
   } finally { box.remove(); }
-  return { scenario: reportManual(d) ? "내 선택" : "추천 조합", methods: legend(tally(d.classified)), modelPng, floors: floorSheets(floors) };
+  return { scenario: reportManual(d) ? "내 선택" : "추천 조합", methods: legend(tally(d.classified)), modelPng, floors: floorSheets(floors),
+    conclusion: conclusionData(d, reportManual(d)) };
 }
 
 // 보고서용 3D 그림: 분별 대상은 초록, 압쇄 대상은 회색으로 화면 밖에서 한 번 그린다.
@@ -3354,13 +3377,7 @@ function printConclusion(d, manual) {
   const kind = manual ? "manual" : "recommended";
   const preview = $(`.export-sheet[data-scenario="${kind}"]`);
   if (!preview) return;
-  const plan = manual ? d.manualPlan : d.plans.best.plan;
-  const methods = [
-    ...STRUCT_GROUPS.map(({ key, label }) => [label, manual ? manualStructureLabel(d, key) : structMethodLabel(plan.structure[key])]),
-    ...(manual ? manualFloorOverrides(d) : floorPlanRows(d.floorSegments, plan)
-      .filter(row => plan.structureBySegment?.[row.key]).map(row => [row.label, structMethodLabel(row.method)])),
-    ...PLAN_GROUPS.map(({ key, label, on, off }) => [label, plan[key] ? on : off]),
-  ];
+  const methods = conclusionMethods(d, manual);
   const report = $("#print-report") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "print-report" }));
   const sheet = preview.cloneNode(true);
   sheet.classList.add("print-conclusion");

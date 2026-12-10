@@ -92,3 +92,14 @@
 .rp-legend-table tfoot td { font-weight: 700; border-top: 0.5mm solid #6e849b; border-bottom: 0; }
 .rp-index { font-size: 4mm; }
 .rp-index td, .rp-index th { padding: 1.2mm 1.5mm; }
+.rp-conclusion { --rp-cfont: 4mm; display: flex; flex-direction: column; gap: calc(var(--rp-cfont) * 0.6); border-top: 0.5mm solid #6e849b; padding-top: 3mm; font-size: var(--rp-cfont); }
+.rp-conclusion h3 { margin: 0; font-size: calc(var(--rp-cfont) * 1.2); }
+.rp-conclusion p { margin: 0; line-height: 1.45; }
+.rp-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }
+.rp-metrics div { border: 0.3mm solid #6e849b; padding: 1.6mm 2mm; }
+.rp-metrics small { display: block; font-size: calc(var(--rp-cfont) * 0.8); color: #444; }
+.rp-metrics b { display: block; margin-top: 0.8mm; font-size: calc(var(--rp-cfont) * 1.3); white-space: nowrap; }
+.rp-method-table { width: 100%; border-collapse: collapse; }
+.rp-method-table th, .rp-method-table td { border-bottom: 0.2mm solid #b8c4d0; padding: calc(var(--rp-cfont) * 0.28) 1.5mm; text-align: left; vertical-align: top; }
+.rp-method-table thead th { font-weight: 700; border-bottom: 0.5mm solid #6e849b; }
+.rp-method-table tbody th { font-weight: 700; width: 34%; }
