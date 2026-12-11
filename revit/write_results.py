@@ -35,6 +35,9 @@ SIMULATION_LABEL = u"설정 범위에서 분별 순비용이 낮은 시행 비�
 METHOD_LABEL = {"selective": u"전면 분별", "crush": u"일괄 압쇄", "tie": u"동일"}
 PLAN_METHOD = "RC_PlanMethod"
 PLAN_RUN = "RC_PlanRun"
+# 해체 순서: Navisworks TimeLiner 규칙이 RC_Stage 값과 같은 이름의 작업에 부재를 연결한다.
+STAGE = "RC_Stage"
+STAGE_ORDER = "RC_Order"
 PLAN_PREFIX = u"ReClaim 공법 - "
 PLAN_VIEW_3D = u"ReClaim - 부재별 해체 공법 3D"
 PLAN_LEGEND = u"ReClaim - 부재별 해체 공법 범례"
@@ -146,6 +149,12 @@ def read_revit_export(path):
             raise ValueError("Invalid ReClaim element fields")
         if PLAN_METHOD in row and not isinstance(row[PLAN_METHOD], TEXT_TYPE):
             raise ValueError("Invalid ReClaim element fields")
+        if STAGE in row and not isinstance(row[STAGE], TEXT_TYPE):
+            raise ValueError("Invalid ReClaim element fields")
+        if STAGE_ORDER in row:
+            order = row[STAGE_ORDER]
+            if isinstance(order, bool) or not isinstance(order, int) or order < 1:
+                raise ValueError("Invalid ReClaim element fields")
         for key in NUMBER + CRUSH_NUMBER:
             if key not in row:
                 continue   # 이전 버전 결과 파일에는 압쇄 부재별 금액이 없다
@@ -1425,6 +1434,28 @@ def write_economic_sheets(DB, doc, data, project_summary, definitions, run_id, m
     return sheet, pages, done
 
 
+def write_stages(definitions, matched, failures):
+    """부재마다 해체 단계(RC_Stage)와 단계 안 순서(RC_Order)를 기록한다. 이전 매개변수 파일이면 건너뛴다."""
+    stage_definition, order_definition = definitions.get(STAGE), definitions.get(STAGE_ORDER)
+    if stage_definition is None:
+        return 0
+    done = 0
+    for el, row in matched:
+        stage = row.get(STAGE)
+        stage_param = el.get_Parameter(stage_definition.GUID)
+        if stage_param is None or stage_param.IsReadOnly:
+            if stage:
+                failures[(u"해체 단계를 기록할 수 없는 부재", row["Category"])] += 1
+            continue
+        stage_param.Set(stage or u"")   # 이번 결과에 단계가 없는 부재는 지난 값을 지운다
+        order_param = el.get_Parameter(order_definition.GUID) if order_definition is not None else None
+        if order_param is not None and not order_param.IsReadOnly:
+            order_param.Set(int(row.get(STAGE_ORDER) or 0))
+        if stage:
+            done += 1
+    return done
+
+
 def write_plan_sheets(DB, doc, data, definitions, economic_run, matched, failures):
     method_definition = definitions[PLAN_METHOD]
     separate_stamp = definitions.get(PLAN_RUN)
@@ -1524,7 +1555,8 @@ def run_in_revit():
     run_id = uuid4().hex
     sheet, pages, done = None, [], 0
     plan_result = plan_error = None
-    plan_done = 0
+    plan_done = stage_done = 0
+    has_stages = any(row.get(STAGE) for _, row in matched)
     try:
         app.SharedParametersFilename = os.path.join(here, "ReClaim_SharedParams.txt")
         shared_file = app.OpenSharedParameterFile()
@@ -1546,8 +1578,11 @@ def run_in_revit():
             try:
                 with committed_transaction(DB, doc, u"ReClaim 부재별 해체 공법 색상 및 시트"):
                     keys = (PLAN_METHOD, PLAN_RUN) if PLAN_RUN in definitions else (PLAN_METHOD,)
+                    keys += tuple(key for key in (STAGE, STAGE_ORDER) if key in definitions and has_stages)
                     bind_parameters(DB, doc, app, (definitions[key] for key in keys), cats, info, project_info)
                     plan_result, plan_done = write_plan_sheets(DB, doc, data, definitions, run_id, matched, plan_failures)
+                    if has_stages:
+                        stage_done = write_stages(definitions, matched, plan_failures)
             except Exception as error:
                 plan_result, plan_error = None, error
     finally:
@@ -1578,6 +1613,10 @@ def run_in_revit():
             out.print_md(u"- {} · {}: {}개".format(reason, category, count))
         for line in legend_lines(plan):
             out.print_md(u"- " + escape(line))
+        if stage_done:
+            out.print_md(u"- 해체 순서 · {}개 부재에 RC_Stage·RC_Order 기록 (Navisworks TimeLiner 규칙에 사용)".format(stage_done))
+        elif has_stages and STAGE not in definitions:
+            out.print_md(u"- 해체 순서를 기록하려면 사이트에서 최신 ReClaim_SharedParams.txt를 다시 받아 교체하세요.")
         out.print_md(u"뷰의 가시성/그래픽(VG) → 필터 탭에서 공법별로 끄고 켤 수 있습니다.")
     elif plan_error is not None:
         out.print_md(u"**부재별 공법 색상 뷰를 만들지 못했습니다:** {}".format(escape(u"{}".format(plan_error))))
@@ -1649,6 +1688,48 @@ if __name__ == "__main__":
             summary, rows = read_revit_export(p2)
             assert summary["plan_methods"]["methods"][0]["label"] == u"절단" and rows[0]["RC_PlanMethod"] == u"절단"
             assert summary["plan_methods"]["floor_sheets"]
-        print("self-check ok: CSV, comparison labels, schedule columns, plan colors and floor sheets")
+            with io.open(p2, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"schema": "reclaim-revit-v1", "summary": {"source": "a.ifc"},
+                                    "elements": [{"ElementId": "12", "Category": "wall", "RC_Waste": "concrete",
+                                                  "RC_Method": u"압쇄 해체", "RC_Stage": u"S03 2층 구조체 해체", "RC_Order": 4,
+                                                  "RC_Tons": 2, "RC_DisposalCost": 1, "RC_Revenue": 0}]}, ensure_ascii=False))
+            summary, rows = read_revit_export(p2)
+            assert rows[0][STAGE] == u"S03 2층 구조체 해체" and rows[0][STAGE_ORDER] == 4
+
+            class Param(object):
+                def __init__(self):
+                    self.value, self.IsReadOnly = None, False
+
+                def Set(self, value):
+                    self.value = value
+
+            class Definition(object):
+                def __init__(self, guid):
+                    self.GUID = guid
+
+            class Element(object):
+                def __init__(self):
+                    self.params = {"s": Param(), "o": Param()}
+
+                def get_Parameter(self, guid):
+                    return self.params.get(guid)
+
+            staged, unstaged = Element(), Element()
+            stage_failures = Counter()
+            count = write_stages({STAGE: Definition("s"), STAGE_ORDER: Definition("o")},
+                                 [(staged, rows[0]), (unstaged, {"Category": "door"})], stage_failures)
+            assert count == 1 and staged.params["s"].value == u"S03 2층 구조체 해체" and staged.params["o"].value == 4
+            assert unstaged.params["s"].value == u"" and unstaged.params["o"].value == 0 and not stage_failures
+            assert write_stages({}, [(staged, rows[0])], stage_failures) == 0
+            for bad in (0, "3", True):
+                with io.open(p2, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"schema": "reclaim-revit-v1", "summary": {"source": "a.ifc"},
+                                        "elements": [dict(rows[0], RC_Order=bad)]}, ensure_ascii=False))
+                try:
+                    read_revit_export(p2)
+                    raise AssertionError(bad)
+                except ValueError:
+                    pass
+        print("self-check ok: CSV, comparison labels, schedule columns, plan colors, floor sheets and demolition stages")
     else:
         run_in_revit()

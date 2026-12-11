@@ -11,6 +11,7 @@ import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-202612
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=ifc-assigned-input-20261207";
+import { demolitionSequence, timelinerCsv, playbackTimeline, elementStateAt, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261212";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
@@ -81,7 +82,7 @@ const state = {
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
-let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set() };
+let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set(), seqStart: isoDate(new Date()) }, seqRun = null;
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function manualPlanWithMethod(d, key, floor, method) {
@@ -662,7 +663,7 @@ async function mountViewer(d) {
     return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : [METHOD_COLOR.압쇄, 0.06];
   };
   try {
-    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+    const { createViewer } = await import("./viewer3d.js?v=demolition-seq-20261212");
     if (!box.isConnected) return;
     const pick = box.querySelector("#pick");
     viewer = createViewer(box, model, color, id => {
@@ -2750,12 +2751,13 @@ function exportTab(d) {
       <p>숫자형 Revit ID가 담긴 부재 ${num(count)}개 / ${num(d.classified.length)}개. ${count === 0 ? "원본 Revit 모델의 부재 ID를 포함한 IFC를 사용해야 부재 속성을 기록할 수 있습니다." : "실제 기록 가부는 Revit에서 원본 부재와 대조합니다."}</p>
       <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
         <li><strong>Revit용 결과 다운로드</strong>로 부재별 결과, 순비용 요약, 공법별 비용 구성 그래프가 담긴 파일을 받습니다.</li>
-        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=revit-floor-sheets-20261207" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=revit-floor-sheets-20261207" download="write_results.py">가져오기 스크립트 다운로드</a></li>
+        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=demolition-seq-20261212" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=demolition-seq-20261212" download="write_results.py">가져오기 스크립트 다운로드</a></li>
         <li>Revit에서 원본 모델을 열고 pyRevit으로 가져오기 스크립트를 실행한 뒤 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 적용 공법(<span class="mono">RC_PlanMethod</span>), 성상, 중량, 처리비와 매각수익이 기록됩니다.</li>
         <li>기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
         <li>.rvt로 저장합니다.</li>
       </ol></section>
       ${methodMapSection(d)}
+      ${sequenceSection(d)}
       <section class="card workspace-panel"><h2>부재별 결과 미리보기 <span class="caption muted">(${num(d.classified.length)}개 중 최대 12개)</span></h2>
       <p class="caption muted">${d.ifcInputBasis ? "적용 공법, 처리비와 매각수익은 선택한 보고서 조합 기준입니다."
         : `<b>적용 공법</b>은 위 지도와 같은 ${d.manualResult ? "보고서 조합(추천 조합 / 내 선택)" : "추천 조합"} 기준이고, 처리비·매각수익은 전면 분별 기준입니다.`} CSV에는 수동 물량 변경과 처리비·매각수익 정산 차이를 조정 행으로 기록합니다. 톤 합계를 낼 때는 ‘제외’ 행을 빼세요.</p>
@@ -2796,6 +2798,178 @@ function methodMapPlan(d, plan) {
   };
 }
 
+/* ---------------- 해체 순서 (3D 재생·영상, Navisworks 4D) ---------------- */
+function exportSequence(d) {
+  const plan = mapPlanOf(d);
+  const result = reportManual(d) ? d.manualResult : d.cmp.selective;
+  return demolitionSequence({
+    classified: d.classified, methodOf: el => elementMethod(el, plan), storeys: state.model?.storeys,
+    totalDays: d.ifcInputBasis?.materialsOnly ? NaN : result?.days, start: parseDate(mapState.seqStart) ?? new Date(),
+  });
+}
+
+// 내보내기 행(globalId) → 해체 단계·단계 안 순서
+function sequenceByGlobalId(d) {
+  const seq = exportSequence(d);
+  return new Map(d.classified.filter(el => seq.byId.has(el.expressID)).map(el => [el.globalId, seq.byId.get(el.expressID)]));
+}
+
+function sequenceTable(d) {
+  const seq = exportSequence(d);
+  if (!seq.tasks.length) return '<p class="caption muted">해체 순서를 만들 부재가 없습니다.</p>';
+  return `<p class="caption muted">${mapScenarioLabel(d)} 기준 공기 ${seq.assumedDays ? `<b>${seq.totalDays}일(가정)</b> — 이 결과에는 공기가 없어 30일로 두었습니다` : `${num(seq.totalDays)}일`}을 단계별로 나눈 개략 공정입니다. 선행 분리 단계는 공기의 25% 안에서 부재 수 비율로, 구조체 단계는 톤 비율로 나눴고 일요일은 뺐습니다. 실제 공정표가 있으면 Navisworks에서 날짜를 고쳐 쓰세요.</p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>작업 이름 (= RC_Stage)</th><th>시작</th><th>종료</th><th class="r">작업일</th><th class="r">부재</th><th class="r">톤</th></tr></thead><tbody>
+    ${seq.tasks.map(t => `<tr><td>${esc(t.name)}</td><td class="mono">${t.start}</td><td class="mono">${t.end}</td><td class="r">${num(t.days)}</td><td class="r">${num(t.ids.length)}</td><td class="r">${num(t.tons, 1)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+function sequenceSection(d) {
+  if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
+  return `<section class="card workspace-panel" id="seq-section"><h2>해체 순서 공정표 · Navisworks 4D</h2>
+    <div class="seq-settings no-print"><label>착공일 <input type="date" id="seq-start" value="${esc(mapState.seqStart)}"></label>
+      <button class="btn btn-outline" data-act="seq-csv">Navisworks 공정표 CSV ↓</button></div>
+    <div id="seq-table">${sequenceTable(d)}</div>
+    <h3>Navisworks에서 해체 영상 만들기</h3>
+    <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
+      <li>위 <b>Revit용 결과 다운로드</b> 파일을 최신 가져오기 스크립트·공유 매개변수로 Revit에 넣습니다. 부재마다 해체 단계(<span class="mono">RC_Stage</span>)와 단계 안 순서(<span class="mono">RC_Order</span>)가 함께 기록됩니다.</li>
+      <li>Revit에서 Navisworks 파일(<span class="mono">.nwc</span>)로 내보냅니다. (Navisworks NWC 내보내기 도구가 설치돼 있어야 합니다.)</li>
+      <li>Navisworks Manage 또는 Simulate에서 NWC를 열고 TimeLiner › 데이터 원본 › 추가 › CSV 가져오기로 이 CSV를 불러옵니다. 필드 선택기에서 <span class="mono">Task Name</span>은 작업 이름, <span class="mono">Planned Start/End</span>는 계획 시작·종료, <span class="mono">Task Type</span>은 작업 유형으로 맞추고 계층을 다시 작성합니다.</li>
+      <li>작업 탭의 규칙 자동 첨부에서 ‘열 이름의 작업을 같은 속성값을 가진 항목에 연결’하는 규칙을 고르고, 속성 범주 <b>요소(Element)</b> · 속성 <span class="mono">RC_Stage</span>로 지정해 적용합니다.</li>
+      <li>시뮬레이션 탭에서 재생해 확인한 뒤 애니메이션 내보내기(원본: TimeLiner 시뮬레이션)로 AVI 영상을 저장합니다.</li>
+    </ol>
+    <p class="caption muted">TimeLiner는 Navisworks Manage·Simulate에만 있고 무료 Freedom에는 없습니다. Navisworks와 Revit은 Windows 전용이며, 메뉴 이름은 버전과 언어 설정에 따라 조금 다를 수 있습니다. Revit 없이 바로 보려면 위 공법 지도의 <b>해체 순서 재생</b>·<b>영상으로 저장</b>을 쓰세요.</p>
+  </section>`;
+}
+
+const SEQ_MIME = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+const lerpHex = (a, b, k) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
+
+function seqButtons() {
+  const play = $('[data-act="seq-play"]'), rec = $('[data-act="seq-record"]');
+  if (play) play.textContent = seqRun && !seqRun.recorder ? "■ 재생 멈춤" : "▶ 해체 순서 재생";
+  if (rec) rec.textContent = seqRun?.recorder ? "■ 녹화 멈추고 저장" : "● 영상으로 저장";
+  if (play) play.disabled = Boolean(seqRun?.recorder);
+  if (rec) rec.disabled = Boolean(seqRun && !seqRun.recorder);
+}
+
+function stopSequence({ save = true } = {}) {
+  const run = seqRun;
+  if (!run) return;
+  seqRun = null;
+  cancelAnimationFrame(run.raf);
+  if (run.recorder) {
+    run.save = save;
+    if (run.recorder.state !== "inactive") run.recorder.stop();
+  }
+  mapViewer?.setAutoRotate(false);
+  const caption = $("#seq-caption");
+  if (caption) caption.hidden = true;
+  if (mapState.d && mapViewer) mapViewer.recolor(mapColorOf(methodById(mapState.d.classified, mapPlanOf(mapState.d))));
+  seqButtons();
+}
+
+function drawSeqOverlay(ctx, w, h, lines, progress, legend) {
+  const s = w / 960;
+  ctx.fillStyle = "rgba(23,38,58,0.82)";
+  ctx.fillRect(0, 0, w, 64 * s);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `600 ${22 * s}px sans-serif`;
+  ctx.fillText(lines[0], 18 * s, 28 * s);
+  ctx.font = `${15 * s}px sans-serif`;
+  ctx.fillText(lines[1], 18 * s, 52 * s);
+  ctx.fillStyle = "rgba(23,38,58,0.18)";
+  ctx.fillRect(0, h - 8 * s, w, 8 * s);
+  ctx.fillStyle = "#3f7fd6";
+  ctx.fillRect(0, h - 8 * s, w * Math.min(1, progress), 8 * s);
+  ctx.font = `${13 * s}px sans-serif`;
+  legend.forEach(([label, color], i) => {
+    const y = h - (22 + 20 * (legend.length - 1 - i)) * s;
+    ctx.fillStyle = color;
+    ctx.fillRect(14 * s, y - 11 * s, 12 * s, 12 * s);
+    ctx.fillStyle = "#17263a";
+    ctx.fillText(label, 32 * s, y);
+  });
+}
+
+function playSequence(d, record) {
+  stopSequence({ save: false });
+  const status = $("#seq-status");
+  if (!mapViewer || !d) { if (status) status.textContent = "3D 모델이 아직 준비되지 않았습니다."; return; }
+  const seq = exportSequence(d);
+  if (!seq.tasks.length) { if (status) status.textContent = "해체 순서를 만들 부재가 없습니다."; return; }
+  const plan = mapPlanOf(d);
+  const base = mapColorOf(methodById(d.classified, plan));
+  const seconds = Math.min(60, Math.max(16, seq.tasks.length * 2.4));
+  const spans = playbackTimeline(seq.tasks, seconds);
+  const lead = 1.2, tail = 1.8;
+  const totals = methodTotals(d.classified, plan);
+  const legend = MAP_KEYS.filter(({ key }) => totals.has(key) && !mapState.hidden.has(key)).map(({ label, color }) => [label, color]);
+  const run = { raf: 0, recorder: null, save: true };
+  if (record) {
+    const type = typeof MediaRecorder === "undefined" ? null : SEQ_MIME.find(t => MediaRecorder.isTypeSupported?.(t));
+    const source = mapViewer.canvas;
+    if (!type || !source) { if (status) status.textContent = "이 브라우저는 영상 저장을 지원하지 않습니다. 최신 Chrome·Edge·Safari에서 다시 시도하세요."; return; }
+    run.comp = Object.assign(document.createElement("canvas"), { width: source.width, height: source.height });
+    run.ctx = run.comp.getContext("2d");
+    const chunks = [];
+    run.recorder = new MediaRecorder(run.comp.captureStream(30), { mimeType: type, videoBitsPerSecond: 8_000_000 });
+    run.recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    run.recorder.onstop = () => {
+      if (!run.save || !chunks.length) return;
+      const ext = type.startsWith("video/mp4") ? "mp4" : "webm";
+      const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(chunks, { type })), download: `${name}_해체순서.${ext}` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      const s = $("#seq-status");
+      if (s) s.textContent = `영상(${ext.toUpperCase()})을 저장했습니다.`;
+    };
+    run.recorder.start(250);
+    mapViewer.setAutoRotate(true, 1.0);
+  }
+  seqRun = run;
+  seqButtons();
+  if (status) status.textContent = record ? "녹화 중입니다. 끝나면 영상 파일이 자동으로 내려받아집니다." : "";
+  const caption = $("#seq-caption");
+  const t0 = performance.now();
+  const frame = now => {
+    if (seqRun !== run) return;
+    if (!mapViewer || !$("#method-viewer")?.isConnected) return stopSequence({ save: false });
+    const t = (now - t0) / 1000 - lead;
+    const blink = 0.5 + 0.5 * Math.sin(now / 110);
+    mapViewer.recolor(id => {
+      const c = base(id);
+      if (c == null) return null;
+      const st = elementStateAt(seq.byId.get(id), spans, t);
+      if (st === "done") return null;
+      if (st === "wait") return c;
+      const color = Array.isArray(c) ? c[0] : c;
+      return lerpHex(color, "#fff2a8", 0.35 + 0.45 * blink);
+    });
+    const i = Math.max(0, spans.findIndex(span => t < span.to));
+    const finished = t >= spans.at(-1).to;
+    const task = seq.tasks[finished ? seq.tasks.length - 1 : t < 0 ? 0 : i];
+    const span = spans[finished ? seq.tasks.length - 1 : i];
+    const p = t < 0 ? 0 : finished ? 1 : (t - span.from) / (span.to - span.from);
+    const day = finished ? seq.totalDays : t < 0 ? 0 : Math.min(task.endDay + 1, Math.floor(task.startDay + p * task.days) + 1);
+    const lines = t < 0 ? ["해체 전", `${mapScenarioLabel(d)} · ${seq.tasks.length}단계 · 공기 ${seq.totalDays}일${seq.assumedDays ? "(가정)" : ""}`]
+      : finished ? ["해체 완료", `${seq.tasks[0].start} ~ ${seq.tasks.at(-1).end} · 공기 ${seq.totalDays}일${seq.assumedDays ? "(가정)" : ""}`]
+      : [task.name, `${task.start} ~ ${task.end} · 작업일 ${day} / ${seq.totalDays}일`];
+    if (caption) { caption.hidden = false; caption.innerHTML = `<b>${esc(lines[0])}</b><span>${esc(lines[1])}</span><i style="width:${(100 * day / seq.totalDays).toFixed(1)}%"></i>`; }
+    if (run.recorder) {
+      mapViewer.renderNow();
+      const { comp, ctx } = run;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, comp.width, comp.height);
+      ctx.drawImage(mapViewer.canvas, 0, 0, comp.width, comp.height);
+      drawSeqOverlay(ctx, comp.width, comp.height, lines, day / seq.totalDays, legend);
+    }
+    if (t >= spans.at(-1).to + tail) return stopSequence({ save: true });
+    run.raf = requestAnimationFrame(frame);
+  };
+  run.raf = requestAnimationFrame(frame);
+}
+
 function methodMapSection(d) {
   if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
   const plan = mapPlanOf(d);
@@ -2806,7 +2980,10 @@ function methodMapSection(d) {
     <div class="map-legend" id="map-legend">${methodMapLegend(d, plan)}</div>
     <div class="method-map-views">
       <figure class="method-map-3d"><figcaption>입체 모델 <small>끌어서 돌리고 휠로 확대</small></figcaption>
-        <div class="viewer method-viewer" id="method-viewer"><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div></div></figure>
+        <div class="viewer method-viewer" id="method-viewer"><div class="seq-caption" id="seq-caption" hidden></div><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div></div>
+        <div class="seq-bar no-print"><button type="button" class="btn btn-sm btn-secondary" data-act="seq-play">▶ 해체 순서 재생</button>
+          <button type="button" class="btn btn-sm btn-outline" data-act="seq-record">● 영상으로 저장</button>
+          <span class="caption muted" id="seq-status">선행 분리 → 위층부터 구조체 순서로 부재가 사라집니다.</span></div></figure>
       <figure class="method-map-plan"><figcaption>층별 평면도 <small>위에서 내려다본 모습</small></figcaption>
         <div class="map-floors no-print" id="map-floors">${floors}</div>
         <div class="map-plan" id="map-plan">${planSvg}</div></figure>
@@ -2825,6 +3002,7 @@ function mapColorOf(methods) {
 }
 
 function updateMethodMap() {
+  stopSequence({ save: false });
   const d = mapState.d;
   if (!d || !$("#method-map")) return;
   const plan = mapPlanOf(d);
@@ -2837,13 +3015,14 @@ function updateMethodMap() {
 }
 
 async function mountMethodMap(d) {
+  stopSequence({ save: false });
   mapViewer?.dispose(); mapViewer = null;
   mapState.d = d;
   const box = $("#method-viewer");
   if (!box || !d || !state.model) return;
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+    const { createViewer } = await import("./viewer3d.js?v=demolition-seq-20261212");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
     mapViewer = createViewer(box, state.model, mapColorOf(methodById(d.classified, mapPlanOf(d))), id => {
@@ -2944,7 +3123,7 @@ async function modelSnapshot(d) {
     : (id) => { const e = byId.get(id); if (!e || e.stream === "excluded") return null; return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : METHOD_COLOR.압쇄; };
   const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
   document.body.append(box);
-  const { createViewer } = await import("./viewer3d.js?v=methodmap-20261204");
+  const { createViewer } = await import("./viewer3d.js?v=demolition-seq-20261212");
   const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
   try { return view.snapshot(); } finally { view.dispose(); box.remove(); }
 }
@@ -3054,6 +3233,16 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.color) { state.colorMode = t.dataset.color; return render(); }
+  if (t.dataset.act === "seq-play" || t.dataset.act === "seq-record") {
+    const recording = t.dataset.act === "seq-record";
+    if (seqRun && Boolean(seqRun.recorder) === recording) return stopSequence({ save: true });
+    return playSequence(mapState.d, recording);
+  }
+  if (t.dataset.act === "seq-csv") {
+    if (!mapState.d) return;
+    const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
+    return download(name + "_timeliner.csv", "\ufeff" + timelinerCsv(exportSequence(mapState.d)), "text/csv");
+  }
   if (t.dataset.act === "map-floor") { mapState.floor = t.dataset.key; return updateMethodMap(); }
   if (t.dataset.act === "map-key") {
     const key = t.dataset.key;
@@ -3167,6 +3356,7 @@ document.addEventListener("click", async (e) => {
     const projectSummary = summary(d);
     const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
     const crushRows = exportElementRows(d, "crush");
+    const stages = sequenceByGlobalId(d);
     const elements = exportElementRows(d).map((r, index) => {
       const crush = r.category === "adjustment" ? null : crushRows[index];
       return {
@@ -3176,6 +3366,7 @@ document.addEventListener("click", async (e) => {
         RC_Waste: r.stream,
         RC_Method: r.method,
         ...(r.category !== "adjustment" && exportPlanKey(d, r) ? { RC_PlanMethod: MAP_LABEL[exportPlanKey(d, r)] } : {}),
+        ...(r.category !== "adjustment" && stages.has(r.globalId) ? { RC_Stage: stages.get(r.globalId).name, RC_Order: stages.get(r.globalId).order + 1 } : {}),
         RC_Tons: +r.tons.toFixed(4),
         RC_DisposalCost: Math.round(r.disposal),
         RC_Revenue: Math.round(r.revenue),
@@ -3196,7 +3387,11 @@ document.addEventListener("click", async (e) => {
   if (act === "csv") {
     const rows = exportElementRows(d);
     const lines = toCsv(rows).trimEnd().split("\n");
-    const csv = [lines[0] + ",RC_PlanMethod", ...lines.slice(1).map((line, i) => line + "," + (MAP_LABEL[exportPlanKey(d, rows[i])] ?? ""))].join("\n") + "\n";
+    const stages = sequenceByGlobalId(d);
+    const csv = [lines[0] + ",RC_PlanMethod,RC_Stage,RC_Order", ...lines.slice(1).map((line, i) => {
+      const stage = rows[i].category === "adjustment" ? null : stages.get(rows[i].globalId);
+      return line + "," + (MAP_LABEL[exportPlanKey(d, rows[i])] ?? "") + "," + (stage?.name ?? "") + "," + (stage ? stage.order + 1 : "");
+    })].join("\n") + "\n";
     return download("reclaim_elements.csv", "\ufeff" + csv, "text/csv");
   }
   if (act === "json") return download("reclaim_summary.json", JSON.stringify(summary(d), null, 2), "application/json");
@@ -3214,6 +3409,12 @@ document.addEventListener("keydown", e => {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
+  if (t.id === "seq-start") {
+    if (!parseDate(t.value)) return;
+    mapState.seqStart = t.value;
+    if (mapState.d && $("#seq-table")) $("#seq-table").innerHTML = sequenceTable(mapState.d);
+    return;
+  }
   if (state.model?.scenario && t.dataset?.assignedElement) {
     const id = Number(t.dataset.assignedElement);
     const d = derive();

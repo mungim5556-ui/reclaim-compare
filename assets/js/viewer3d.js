@@ -34,9 +34,11 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     const mat = mesh.material;
     mat.color.set(color);
     mat.opacity = opacity;
-    mat.transparent = opacity < 1;
-    mat.depthWrite = opacity === 1;
-    mat.needsUpdate = true;
+    if (mat.transparent !== opacity < 1) { // 셰이더를 다시 고를 때만 needsUpdate (재생 중 매 프레임 칠한다)
+      mat.transparent = opacity < 1;
+      mat.depthWrite = opacity === 1;
+      mat.needsUpdate = true;
+    }
   };
   for (const m of model.meshes) {
     const c = colorOf(m.expressID); // 색, 또는 [색, 불투명도]
@@ -78,6 +80,10 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     recolor(nextColorOf) {
       for (const mesh of meshes) paint(mesh, nextColorOf(mesh.userData.expressID));
     },
+    // 해체 순서 재생·영상 저장용
+    canvas: renderer.domElement,
+    renderNow() { controls.update(); renderer.render(scene, camera); },
+    setAutoRotate(on, speed = 1.2) { controls.autoRotate = on; controls.autoRotateSpeed = speed; },
     // 보고서용 그림: 한 번 그린 직후 캔버스를 PNG로 읽는다.
     snapshot() {
       renderer.render(scene, camera);
