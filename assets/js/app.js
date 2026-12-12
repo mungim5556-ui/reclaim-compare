@@ -13,7 +13,7 @@ import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=svg-text-20261210";
 import { DEMOLITION_COLORS, PLAYBACK_RATES, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=speed-20261210";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
-import { demolitionSequence, timelinerCsv, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261212";
+import { demolitionSequence, timelinerCsv, timelinerElementCsv, TIMELINER_TYPES, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261212b";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
@@ -120,7 +120,7 @@ const state = {
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
 let viewer = null, sim = null, mapViewer = null;
-const mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, stopFloorPlayback: null, motion: null, progress: 0, seqStart: isoDate(new Date()) };
+const mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, stopFloorPlayback: null, motion: null, progress: 0, seqStart: isoDate(new Date()), seqType: TIMELINER_TYPES[0] };
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function manualPlanWithMethod(d, key, floor, method) {
@@ -3345,7 +3345,10 @@ function exportTab(d) {
           <p class="caption muted">${d.ifcInputBasis ? "요약 JSON, Revit용 파일과 CSV에는 위에서 고른 조합의 공법과 계산 결과가 들어갑니다."
             : state.source === "ifc" ? `요약 JSON은 추천 조합 기준이고, Revit용 파일과 CSV의 적용 공법은 ${d.manualResult ? "위에서 고른 보고서 조합" : "추천 조합"} 기준입니다.` : "JSON은 추천 조합 기준으로 저장됩니다."}</p>
           ${state.source === "ifc" ? `<button class="btn btn-outline" data-act="revit">Revit용 결과 다운로드</button>
-          <button class="btn btn-outline" data-act="csv">부재별 결과 CSV</button>
+          <button class="btn btn-outline" data-act="csv">부재별 결과 CSV <small>(Revit·엑셀용)</small></button>
+          ${state.model?.meshes?.length ? `<button class="btn btn-outline" data-act="seq-csv">Navisworks TimeLiner CSV ↓ <small>(단계별 공정표)</small></button>
+          <button class="btn btn-outline" data-act="seq-csv-el">Navisworks TimeLiner CSV ↓ <small>(부재별 · 하나씩 사라지는 영상)</small></button>
+          <p class="caption muted">TimeLiner에는 <b>TimeLiner CSV</b>를 불러오세요. 부재별 결과 CSV에는 날짜가 없어 공정표로 쓸 수 없습니다. 착공일·작업 유형 이름과 불러오는 방법은 아래 <a href="#seq-section">해체 순서 공정표</a>에 있습니다.</p>` : ""}
           ${state.model?.meshes?.length ? `<button class="btn btn-outline btn-video" data-act="video"${videoJob ? " disabled" : ""}>해체 3D 시뮬레이션 영상 (.avi) ↓</button>
           <p class="caption muted" id="video-status" role="status">${videoJob ? esc(videoJob.text) : `공법 지도의 ‘해체 과정 재생’ 전체(약 1분)를 1280×720 영상으로 만듭니다. 만드는 동안 이 탭을 열어 두세요.`}</p>` : ""}` : ""}
         </div>
@@ -3433,14 +3436,25 @@ function sequenceSection(d) {
   if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
   return `<section class="card workspace-panel" id="seq-section"><h2>해체 순서 공정표 · Navisworks 4D</h2>
     <div class="seq-settings no-print"><label>착공일 <input type="date" id="seq-start" value="${esc(mapState.seqStart)}"></label>
-      <button class="btn btn-outline" data-act="seq-csv">Navisworks 공정표 CSV ↓</button></div>
+      <label>작업 유형 이름 <select id="seq-type">${TIMELINER_TYPES.map(v => `<option value="${esc(v)}"${v === mapState.seqType ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+      <button class="btn btn-outline" data-act="seq-csv">TimeLiner CSV (단계별) ↓</button>
+      <button class="btn btn-outline" data-act="seq-csv-el">TimeLiner CSV (부재별) ↓</button></div>
+    <p class="caption muted">작업 유형 이름은 Navisworks 구성(Configure) 탭의 유형 이름과 같아야 합니다. 영문판은 보통 Demolish, 한국어판은 ‘철거’로 보일 수 있습니다.</p>
     <div id="seq-table">${sequenceTable(d)}</div>
     <h3>Navisworks에서 해체 영상 만들기</h3>
+    <p><b>필드 선택기 매핑</b> (TimeLiner › 데이터 원본 › 추가 › CSV 가져오기, ‘1행에 머리글 포함’ 체크)</p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>TimeLiner 항목</th><th>CSV 열</th></tr></thead><tbody>
+      <tr><td>작업 이름 (필수)</td><td class="mono">Task Name</td></tr>
+      <tr><td>표시 ID</td><td class="mono">Display ID</td></tr>
+      <tr><td>작업 유형</td><td class="mono">Task Type</td></tr>
+      <tr><td>계획된 시작 날짜 · 계획된 끝 날짜</td><td class="mono">Planned Start · Planned End</td></tr>
+      <tr><td>날짜 형식 (‘특정 날짜/시간 형식 사용’)</td><td class="mono">단계별 yyyy-MM-dd · 부재별 yyyy-MM-dd HH:mm</td></tr>
+    </tbody></table></div>
+    <p>불러온 뒤 데이터 원본을 오른쪽 클릭해 <b>작업 계층 재구성</b>을 누르면 작업이 생깁니다. 그다음 부재를 연결합니다.</p>
     <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
-      <li>위 <b>Revit용 결과 다운로드</b> 파일을 최신 가져오기 스크립트·공유 매개변수로 Revit에 넣습니다. 부재마다 해체 단계(<span class="mono">RC_Stage</span>)와 단계 안 순서(<span class="mono">RC_Order</span>)가 함께 기록됩니다.</li>
-      <li>Revit에서 Navisworks 파일(<span class="mono">.nwc</span>)로 내보냅니다. (Navisworks NWC 내보내기 도구가 설치돼 있어야 합니다.)</li>
-      <li>Navisworks Manage 또는 Simulate에서 NWC를 열고 TimeLiner › 데이터 원본 › 추가 › CSV 가져오기로 이 CSV를 불러옵니다. 필드 선택기에서 <span class="mono">Task Name</span>은 작업 이름, <span class="mono">Planned Start/End</span>는 계획 시작·종료, <span class="mono">Task Type</span>은 작업 유형으로 맞추고 계층을 다시 작성합니다.</li>
-      <li>작업 탭의 규칙 자동 첨부에서 ‘열 이름의 작업을 같은 속성값을 가진 항목에 연결’하는 규칙을 고르고, 속성 범주 <b>요소(Element)</b> · 속성 <span class="mono">RC_Stage</span>로 지정해 적용합니다.</li>
+      <li><b>단계별 CSV (Revit을 거치는 경우)</b>: 위 <b>Revit용 결과 다운로드</b> 파일을 최신 가져오기 스크립트·공유 매개변수로 Revit에 넣으면 부재마다 해체 단계(<span class="mono">RC_Stage</span>)와 단계 안 순서(<span class="mono">RC_Order</span>)가 기록됩니다. Revit에서 NWC로 내보내 Navisworks에서 연 뒤, 작업 탭의 <b>규칙을 사용하여 자동 첨부</b>에서 ‘열 이름의 작업을 같은 속성값을 가진 항목에 연결’ 규칙을 속성 범주 <b>요소(Element)</b> · 속성 <span class="mono">RC_Stage</span>로 적용합니다.</li>
+      <li><b>부재별 CSV (IFC를 바로 여는 경우)</b>: 이 사이트에 올린 IFC를 Navisworks에서 그대로 엽니다. <span class="mono">Display ID</span>가 부재의 IFC GlobalId라서, 자동 첨부 규칙의 열을 <b>표시 ID</b>로, 속성을 GlobalId(Revit NWC라면 IfcGUID)로 지정하면 부재마다 연결됩니다. 속성이 들어 있는 범주 이름은 부재 하나를 골라 속성 창에서 확인하세요.</li>
+      <li>구성(Configure) 탭에서 작업 유형의 끝 모양을 <b>숨김</b>으로 두면 철거된 부재가 사라집니다. 위 ‘작업 유형 이름’이 이 탭의 이름과 같아야 합니다.</li>
       <li>시뮬레이션 탭에서 재생해 확인한 뒤 애니메이션 내보내기(원본: TimeLiner 시뮬레이션)로 AVI 영상을 저장합니다.</li>
     </ol>
     <p class="caption muted">TimeLiner는 Navisworks Manage·Simulate에만 있고 무료 Freedom에는 없습니다. Navisworks와 Revit은 Windows 전용이며, 메뉴 이름은 버전과 언어 설정에 따라 조금 다를 수 있습니다. Revit 없이 바로 보려면 위 공법 지도의 <b>해체 순서 재생</b>·<b>영상으로 저장</b>을 쓰세요.</p>
@@ -4026,7 +4040,13 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.act === "seq-csv") {
     if (!mapState.d) return;
     const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
-    return download(name + "_timeliner.csv", "\ufeff" + timelinerCsv(exportSequence(mapState.d)), "text/csv");
+    return download(name + "_timeliner.csv", "\ufeff" + timelinerCsv(exportSequence(mapState.d), { taskType: mapState.seqType }), "text/csv");
+  }
+  if (t.dataset.act === "seq-csv-el") {
+    if (!mapState.d) return;
+    const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
+    const info = new Map(mapState.d.classified.map(el => [el.expressID, { globalId: el.globalId, category: el.category }]));
+    return download(name + "_timeliner_elements.csv", "\ufeff" + timelinerElementCsv(exportSequence(mapState.d), info, { taskType: mapState.seqType }), "text/csv");
   }
   if (t.dataset.act === "map-floor") { mapState.floor = t.dataset.key; return updateMethodMap(); }
   if (t.dataset.act === "map-key") {
@@ -4252,6 +4272,10 @@ document.addEventListener("keydown", e => {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
+  if (t.id === "seq-type") {
+    if (TIMELINER_TYPES.includes(t.value)) mapState.seqType = t.value;
+    return;
+  }
   if (t.id === "seq-start") {
     if (!parseDate(t.value)) return;
     mapState.seqStart = t.value;
