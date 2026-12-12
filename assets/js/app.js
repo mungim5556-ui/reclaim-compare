@@ -13,6 +13,7 @@ import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=svg-text-20261210";
 import { DEMOLITION_COLORS, PLAYBACK_RATES, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=speed-20261210";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
+import { demolitionSequence, timelinerCsv, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261212";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
@@ -88,7 +89,7 @@ const state = {
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
 let viewer = null, sim = null, mapViewer = null;
-const mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, stopFloorPlayback: null, motion: null, progress: 0 };
+const mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, stopFloorPlayback: null, motion: null, progress: 0, seqStart: isoDate(new Date()) };
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function manualPlanWithMethod(d, key, floor, method) {
@@ -828,7 +829,7 @@ async function mountViewer(d) {
     return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : [METHOD_COLOR.압쇄, 0.06];
   };
   try {
-    const { createViewer } = await import("./viewer3d.js?v=video-20261210");
+    const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
     if (!box.isConnected) return;
     const pick = box.querySelector("#pick");
     viewer = createViewer(box, model, color, id => {
@@ -2939,7 +2940,7 @@ async function recordDemolitionVideo(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const timeline = guidedDemolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
   const [{ createViewer }, { recordPlaybackVideo, VIDEO }] = await Promise.all([
-    import("./viewer3d.js?v=video-20261210"), import("./demolition-video.js?v=speed-20261210")]);
+    import("./viewer3d.js?v=team-sync-20261212"), import("./demolition-video.js?v=speed-20261210")]);
   const box = Object.assign(document.createElement("div"), { style: `position:fixed;left:-20000px;top:0;width:${VIDEO.width}px;height:${VIDEO.height}px` });
   document.body.append(box);
   const viewer = createViewer(box, model, mapColorOf(methods), null,
@@ -3131,6 +3132,7 @@ function exportTab(d) {
         <li>.rvt로 저장합니다.</li>
       </ol></section>
       ${methodMapSection(d)}
+      ${sequenceSection(d)}
       <section class="card workspace-panel"><h2>부재별 결과 미리보기 <span class="caption muted">(${num(d.classified.length)}개 중 최대 12개)</span></h2>
       <p class="caption muted">${d.ifcInputBasis ? "적용 공법, 처리비와 매각수익은 선택한 보고서 조합 기준입니다."
         : `<b>적용 공법</b>은 위 지도와 같은 ${d.manualResult ? "보고서 조합(추천 조합 / 내 선택)" : "추천 조합"} 기준이고, 처리비·매각수익은 전면 분별 기준입니다.`} CSV에는 수동 물량 변경과 처리비·매각수익 정산 차이를 조정 행으로 기록합니다. 톤 합계를 낼 때는 ‘제외’ 행을 빼세요.</p>
@@ -3170,6 +3172,50 @@ function methodMapPlan(d, plan) {
     plan: drawn?.count ? drawn.svg : '<p class="ifc-preview-empty">이 층에 표시할 부재가 없습니다.</p>',
   };
 }
+
+/* ---------------- 해체 순서 (3D 재생·영상, Navisworks 4D) ---------------- */
+function exportSequence(d) {
+  const plan = mapPlanOf(d);
+  const result = reportManual(d) ? d.manualResult : d.cmp.selective;
+  return demolitionSequence({
+    classified: d.classified, methodOf: el => elementMethod(el, plan), storeys: state.model?.storeys,
+    totalDays: d.ifcInputBasis?.materialsOnly ? NaN : result?.days, start: parseDate(mapState.seqStart) ?? new Date(),
+  });
+}
+
+// 내보내기 행(globalId) → 해체 단계·단계 안 순서
+function sequenceByGlobalId(d) {
+  const seq = exportSequence(d);
+  return new Map(d.classified.filter(el => seq.byId.has(el.expressID)).map(el => [el.globalId, seq.byId.get(el.expressID)]));
+}
+
+function sequenceTable(d) {
+  const seq = exportSequence(d);
+  if (!seq.tasks.length) return '<p class="caption muted">해체 순서를 만들 부재가 없습니다.</p>';
+  return `<p class="caption muted">${mapScenarioLabel(d)} 기준 공기 ${seq.assumedDays ? `<b>${seq.totalDays}일(가정)</b> — 이 결과에는 공기가 없어 30일로 두었습니다` : `${num(seq.totalDays)}일`}을 단계별로 나눈 개략 공정입니다. 선행 분리 단계는 공기의 25% 안에서 부재 수 비율로, 구조체 단계는 톤 비율로 나눴고 일요일은 뺐습니다. 실제 공정표가 있으면 Navisworks에서 날짜를 고쳐 쓰세요.</p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>작업 이름 (= RC_Stage)</th><th>시작</th><th>종료</th><th class="r">작업일</th><th class="r">부재</th><th class="r">톤</th></tr></thead><tbody>
+    ${seq.tasks.map(t => `<tr><td>${esc(t.name)}</td><td class="mono">${t.start}</td><td class="mono">${t.end}</td><td class="r">${num(t.days)}</td><td class="r">${num(t.ids.length)}</td><td class="r">${num(t.tons, 1)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+function sequenceSection(d) {
+  if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
+  return `<section class="card workspace-panel" id="seq-section"><h2>해체 순서 공정표 · Navisworks 4D</h2>
+    <div class="seq-settings no-print"><label>착공일 <input type="date" id="seq-start" value="${esc(mapState.seqStart)}"></label>
+      <button class="btn btn-outline" data-act="seq-csv">Navisworks 공정표 CSV ↓</button></div>
+    <div id="seq-table">${sequenceTable(d)}</div>
+    <h3>Navisworks에서 해체 영상 만들기</h3>
+    <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
+      <li>위 <b>Revit용 결과 다운로드</b> 파일을 최신 가져오기 스크립트·공유 매개변수로 Revit에 넣습니다. 부재마다 해체 단계(<span class="mono">RC_Stage</span>)와 단계 안 순서(<span class="mono">RC_Order</span>)가 함께 기록됩니다.</li>
+      <li>Revit에서 Navisworks 파일(<span class="mono">.nwc</span>)로 내보냅니다. (Navisworks NWC 내보내기 도구가 설치돼 있어야 합니다.)</li>
+      <li>Navisworks Manage 또는 Simulate에서 NWC를 열고 TimeLiner › 데이터 원본 › 추가 › CSV 가져오기로 이 CSV를 불러옵니다. 필드 선택기에서 <span class="mono">Task Name</span>은 작업 이름, <span class="mono">Planned Start/End</span>는 계획 시작·종료, <span class="mono">Task Type</span>은 작업 유형으로 맞추고 계층을 다시 작성합니다.</li>
+      <li>작업 탭의 규칙 자동 첨부에서 ‘열 이름의 작업을 같은 속성값을 가진 항목에 연결’하는 규칙을 고르고, 속성 범주 <b>요소(Element)</b> · 속성 <span class="mono">RC_Stage</span>로 지정해 적용합니다.</li>
+      <li>시뮬레이션 탭에서 재생해 확인한 뒤 애니메이션 내보내기(원본: TimeLiner 시뮬레이션)로 AVI 영상을 저장합니다.</li>
+    </ol>
+    <p class="caption muted">TimeLiner는 Navisworks Manage·Simulate에만 있고 무료 Freedom에는 없습니다. Navisworks와 Revit은 Windows 전용이며, 메뉴 이름은 버전과 언어 설정에 따라 조금 다를 수 있습니다. Revit 없이 바로 보려면 위 공법 지도의 <b>해체 순서 재생</b>·<b>영상으로 저장</b>을 쓰세요.</p>
+  </section>`;
+}
+
 
 function methodMapSection(d) {
   if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
@@ -3345,7 +3391,7 @@ async function mountMethodMap(d) {
   const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=video-20261210");
+    const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
     mapViewer = createViewer(box, model, mapColorOf(methods), id => {
@@ -3525,7 +3571,7 @@ async function planMethodSheets(d) {
   document.body.append(box);
   let modelPng = null;
   try {
-    const { createViewer } = await import("./viewer3d.js?v=video-20261210");
+    const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
     const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
     try { modelPng = view.snapshot(); } finally { view.dispose(); }
   } finally { box.remove(); }
@@ -3541,7 +3587,7 @@ async function modelSnapshot(d) {
     : (id) => { const e = byId.get(id); if (!e || e.stream === "excluded") return null; return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : METHOD_COLOR.압쇄; };
   const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
   document.body.append(box);
-  const { createViewer } = await import("./viewer3d.js?v=video-20261210");
+  const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
   const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
   try { return view.snapshot(); } finally { view.dispose(); box.remove(); }
 }
@@ -3647,6 +3693,11 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.color) { state.colorMode = t.dataset.color; return render(); }
+  if (t.dataset.act === "seq-csv") {
+    if (!mapState.d) return;
+    const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
+    return download(name + "_timeliner.csv", "\ufeff" + timelinerCsv(exportSequence(mapState.d)), "text/csv");
+  }
   if (t.dataset.act === "map-floor") { mapState.floor = t.dataset.key; return updateMethodMap(); }
   if (t.dataset.act === "map-key") {
     const key = t.dataset.key;
@@ -3804,6 +3855,7 @@ document.addEventListener("click", async (e) => {
     const projectSummary = summary(d);
     const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
     const crushRows = exportElementRows(d, "crush");
+    const stages = sequenceByGlobalId(d);
     const elements = exportElementRows(d).map((r, index) => {
       const crush = r.category === "adjustment" ? null : crushRows[index];
       return {
@@ -3813,6 +3865,7 @@ document.addEventListener("click", async (e) => {
         RC_Waste: r.stream,
         RC_Method: r.method,
         ...(r.category !== "adjustment" && exportPlanKey(d, r) ? { RC_PlanMethod: MAP_LABEL[exportPlanKey(d, r)] } : {}),
+        ...(r.category !== "adjustment" && stages.has(r.globalId) ? { RC_Stage: stages.get(r.globalId).name, RC_Order: stages.get(r.globalId).order + 1 } : {}),
         RC_Tons: +r.tons.toFixed(4),
         RC_DisposalCost: Math.round(r.disposal),
         RC_Revenue: Math.round(r.revenue),
@@ -3833,7 +3886,11 @@ document.addEventListener("click", async (e) => {
   if (act === "csv") {
     const rows = exportElementRows(d);
     const lines = toCsv(rows).trimEnd().split("\n");
-    const csv = [lines[0] + ",RC_PlanMethod", ...lines.slice(1).map((line, i) => line + "," + (MAP_LABEL[exportPlanKey(d, rows[i])] ?? ""))].join("\n") + "\n";
+    const stages = sequenceByGlobalId(d);
+    const csv = [lines[0] + ",RC_PlanMethod,RC_Stage,RC_Order", ...lines.slice(1).map((line, i) => {
+      const stage = rows[i].category === "adjustment" ? null : stages.get(rows[i].globalId);
+      return line + "," + (MAP_LABEL[exportPlanKey(d, rows[i])] ?? "") + "," + (stage?.name ?? "") + "," + (stage ? stage.order + 1 : "");
+    })].join("\n") + "\n";
     return download("reclaim_elements.csv", "\ufeff" + csv, "text/csv");
   }
   if (act === "json") return download("reclaim_summary.json", JSON.stringify(summary(d), null, 2), "application/json");
@@ -3856,6 +3913,12 @@ document.addEventListener("keydown", e => {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
+  if (t.id === "seq-start") {
+    if (!parseDate(t.value)) return;
+    mapState.seqStart = t.value;
+    if (mapState.d && $("#seq-table")) $("#seq-table").innerHTML = sequenceTable(mapState.d);
+    return;
+  }
   if (state.model?.scenario && t.dataset?.assignedElement) {
     const id = Number(t.dataset.assignedElement);
     const d = derive();
