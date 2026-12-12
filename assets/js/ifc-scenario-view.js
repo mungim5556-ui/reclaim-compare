@@ -1,6 +1,6 @@
 import { CATEGORY_LABEL } from "./classify.js?v=ifc-assigned-input-20261207";
 import { num } from "./charts.js?v=reclaim-workspace-20261203";
-import { floorPlanSvg, mapLevels, MAP_COLOR, MAP_LABEL, planBounds } from "./method-map.js?v=ifc-assigned-input-20261207";
+import { floorPlanSvg, mapLevels, MAP_COLOR, MAP_LABEL, planBounds } from "./method-map.js?v=svg-text-20261210";
 
 const METHODS = ["crush", "cut", "mech"];
 const SCOPE_LABEL = { above: "지상부", below: "지하부", full: "기초·지하부 포함", partial: "부분해체 모델 참고", unknown: "모델 참고" };

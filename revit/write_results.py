@@ -100,7 +100,26 @@ def read_plan_methods(plan):
         return None
     scenario = plan.get("scenario")
     return {"scenario": scenario if isinstance(scenario, TEXT_TYPE) else u"추천 조합", "methods": methods,
-            "floor_sheets": plan.get("sheet_layout") == PLAN_SHEET_LAYOUT}
+            "floor_sheets": plan.get("sheet_layout") == PLAN_SHEET_LAYOUT,
+            "conclusion": read_conclusion(plan.get("conclusion"))}
+
+
+def read_conclusion(value):
+    """사이트 PDF (A1) RC-04와 같은 분석 결론: 지표 3개, 한 줄 요약, 부재 그룹별 적용 공법."""
+    if not isinstance(value, dict):
+        return None
+    def pairs(items, limit):
+        rows = []
+        for item in (items or [])[:limit]:
+            if isinstance(item, (list, tuple)) and len(item) == 2 and all(isinstance(v, TEXT_TYPE) for v in item):
+                rows.append((item[0], item[1]))
+        return rows
+    texts = [value.get(k) if isinstance(value.get(k), TEXT_TYPE) else u"" for k in ("label", "baseline", "line")]
+    methods = pairs(value.get("methods"), 120)
+    if not methods:
+        return None
+    return {"label": texts[0], "baseline": texts[1], "line": texts[2],
+            "metrics": pairs(value.get("metrics"), 3), "methods": methods}
 
 
 def legend_lines(plan):
@@ -140,6 +159,8 @@ except NameError:
 def read_revit_export(path):
     payload = json.loads(read_export_text(path))
     if not isinstance(payload, dict) or payload.get("schema") != "reclaim-revit-v1":
+        if isinstance(payload, dict) and "schema" not in payload and ("source" in payload or "results" in payload or "costs" in payload):
+            raise ValueError(u"사이트의 '요약 JSON'입니다. 내보내기 탭의 'Revit용 결과 다운로드'로 받은 .reclaim.json 파일을 고르세요.")
         raise ValueError("Invalid ReClaim export schema")
     summary, rows = payload["summary"], payload["elements"]
     if not isinstance(rows, list) or not rows or not summary["source"]:
@@ -233,7 +254,7 @@ def comparison_result(s):
 
 def sheet_text(s, done, missing):
     area = s.get("area_m2")
-    area_text = u"{:,.1f} ㎡".format(area) if area else u"미입력"
+    area_text = u"{:,.1f} ㎡".format(float(area)) if area else u"미입력"
     lines = [u"", u"부재 결과 · {}개 기록 / {}개 매칭 또는 기록 실패".format(done, missing),
              u"부재별 결과는 RC-02 전면 분별과 RC-03 일괄 압쇄 시트에서 확인할 수 있습니다."]
     scope = s.get("comparison_scope")
@@ -1115,9 +1136,12 @@ def apply_plan_filters(DB, view, filters, is_floor=False):
         view.SetFilterVisibility(item.Id, True)
         if is_floor:
             # 평면에서 선으로 표현되는 보 등의 부재에도 같은 공법색을 사용한다.
+            # 부재 경계가 보이도록 선은 같은 색을 어둡게 한 가는 선으로 그린다.
             floor_ogs = DB.OverrideGraphicSettings(ogs)
-            floor_ogs.SetProjectionLineColor(ogs.SurfaceForegroundPatternColor)
-            floor_ogs.SetCutLineColor(ogs.CutForegroundPatternColor)
+            floor_ogs.SetProjectionLineColor(darker(DB, ogs.SurfaceForegroundPatternColor))
+            floor_ogs.SetCutLineColor(darker(DB, ogs.CutForegroundPatternColor))
+            floor_ogs.SetProjectionLineWeight(1)
+            floor_ogs.SetCutLineWeight(2)
             view.SetFilterOverrides(item.Id, floor_ogs)
         else:
             view.SetFilterOverrides(item.Id, ogs)
@@ -1218,7 +1242,347 @@ def fit_ground_view(DB, view, level, levels):
         view.SetViewRange(view_range)
 
 
-def make_plan_floors(DB, doc, filters, level_ids, separate, data):
+PLAN_NOTES = []
+# 사이트 상세 보고서(A1 가로)와 같은 배치 (ft). 표제란은 draw_sheet_border가 frame 아래쪽에 그린다.
+PLAN_FRAME = {"left": 0.0, "right": 2.64, "top": 1.83, "bottom": 0.0}
+PLAN_LAYOUT = {
+    "title": (0.05, 1.80),                 # 시트 제목 왼쪽 위
+    "view": (0.05, 1.97, 0.33, 1.62),      # 왼쪽 상자: left, right, bottom, top
+    "side": (2.00, 2.59, 0.33, 1.62),      # 오른쪽 범례 상자
+}
+
+
+def index_of(items, item):
+    return items.index(item)
+
+
+def swatch_bmp(rgb, width=60, height=36):
+    """단색 견본(가는 어두운 테두리) 24비트 BMP 바이트."""
+    import struct
+    r, g, b = rgb
+    edge = tuple(int(v * 0.55) for v in (b, g, r))
+    row_size = (width * 3 + 3) // 4 * 4
+    pixels = bytearray()
+    for yy in range(height):
+        row = bytearray()
+        for xx in range(width):
+            border = xx == 0 or yy == 0 or xx == width - 1 or yy == height - 1
+            row.extend(bytearray(edge if border else (b, g, r)))
+        row.extend(bytearray(row_size - len(row)))
+        pixels.extend(row)
+    header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
+    info = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(pixels), 2835, 2835, 0, 0)
+    return bytes(bytearray(header) + bytearray(info) + pixels)
+
+
+def hide_viewport_title(DB, doc, viewport):
+    """뷰포트 제목(①·축척)을 숨긴다. 사이트 시트처럼 상자 머리에 제목을 쓴다."""
+    try:
+        name = "ReClaim Plan viewport"
+        current = doc.GetElement(viewport.GetTypeId())
+        viewport_type = next((doc.GetElement(t) for t in viewport.GetValidTypes()
+                              if DB.Element.Name.GetValue(doc.GetElement(t)) == name), None) or current.Duplicate(name)
+        show = viewport_type.get_Parameter(DB.BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)
+        if show is not None and not show.IsReadOnly:
+            show.Set(0)
+        if viewport.GetTypeId() != viewport_type.Id:
+            viewport.ChangeTypeId(viewport_type.Id)
+    except Exception:
+        pass
+
+
+def draw_plan_layout(DB, doc, sheet, data, plan, number, name, subtitle, left_title, side_title, counts, note, index=None,
+                     conclusion=None):
+    """사이트 상세 보고서와 같은 시트: 제목·부제, 왼쪽 도면 상자, 오른쪽 범례 표(색·공법·부재 수·중량·비율)."""
+    from System.Collections.Generic import List
+    prefix = "ReClaim Plan "
+    lines = doc.Settings.Categories.get_Item(DB.BuiltInCategory.OST_Lines)
+    category = next((c for c in lines.SubCategories if c.Name == prefix + "rules"), None)
+    if category is None:
+        category = doc.Settings.Categories.NewSubcategory(lines, prefix + "rules")
+        category.LineColor = DB.Color(110, 132, 155)
+    style = category.GetGraphicsStyle(DB.GraphicsStyleType.Projection)
+    for curve in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.CurveElement).ToElements():
+        if curve.LineStyle is not None and curve.LineStyle.Id == style.Id:
+            doc.Delete(curve.Id)
+    for note_el in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.TextNote).ToElements():
+        if DB.Element.Name.GetValue(doc.GetElement(note_el.GetTypeId())).startswith(prefix):
+            doc.Delete(note_el.Id)
+    # 시트에는 채워진 영역을 만들 수 없어서, 색 견본은 단색 BMP 그림으로 붙인다.
+    # (이전 버전이 굵은 선으로 그린 견본도 지운다.)
+    for curve in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.CurveElement).ToElements():
+        if curve.LineStyle is not None and curve.LineStyle.Name.startswith(prefix + u"swatch"):
+            doc.Delete(curve.Id)
+    for image in DB.FilteredElementCollector(doc, sheet.Id).OfClass(DB.ImageInstance).ToElements():
+        if DB.Element.Name.GetValue(doc.GetElement(image.GetTypeId())).startswith("ReClaim_Swatch_"):
+            doc.Delete(image.Id)
+
+    styles = {}
+    for role, size, bold in (("Title", 10, True), ("Sub", 4.5, False), ("Heading", 6, True),
+                             ("Table", 4.6, False), ("TableBold", 4.6, True), ("Note", 4.2, False)):
+        key = prefix + role
+        text_type = next((t for t in DB.FilteredElementCollector(doc).OfClass(DB.TextNoteType)
+                          if DB.Element.Name.GetValue(t) == key), None)
+        if text_type is None:
+            text_type = doc.GetElement(doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType)).Duplicate(key)
+        text_type.get_Parameter(DB.BuiltInParameter.TEXT_SIZE).Set(size / 304.8)
+        text_type.get_Parameter(DB.BuiltInParameter.TEXT_STYLE_BOLD).Set(int(bold))
+        styles[role] = text_type.Id
+
+    def rule(x1, y1, x2, y2):
+        doc.Create.NewDetailCurve(sheet, DB.Line.CreateBound(DB.XYZ(x1, y1, 0), DB.XYZ(x2, y2, 0))).LineStyle = style
+
+    def text(x, y, value, role, right=False, width=None):
+        options = DB.TextNoteOptions(styles[role])
+        if right:
+            options.HorizontalAlignment = DB.HorizontalTextAlignment.Right
+        if width:
+            return DB.TextNote.Create(doc, sheet.Id, DB.XYZ(x, y, 0), width, value, options)
+        return DB.TextNote.Create(doc, sheet.Id, DB.XYZ(x, y, 0), value, options)
+
+    def box(left, right, bottom, top, heading):
+        for x1, y1, x2, y2 in ((left, top, right, top), (left, bottom, right, bottom), (left, bottom, left, top),
+                               (right, bottom, right, top), (left, top - 0.075, right, top - 0.075)):
+            rule(x1, y1, x2, y2)
+        text(left + 0.03, top - 0.016, heading, "Heading")
+
+    tx, ty = PLAN_LAYOUT["title"]
+    text(tx, ty, u"{}  {}".format(number, name), "Title")
+    text(tx, ty - 0.055, subtitle, "Sub")
+    view_box, side = PLAN_LAYOUT["view"], PLAN_LAYOUT["side"]
+    box(view_box[0], view_box[1], view_box[2], view_box[3], left_title)
+    box(side[0], side[1], side[2], side[3], side_title)
+
+    # 범례 표: 사이트와 같은 열(색 · 해체 공법 · 부재 수 · 중량(t) · 중량 비율)
+    methods = [m for m in (plan or {}).get("methods", []) if m["label"] in counts]
+    # IronPython은 정수에 소수점 형식({:.1f})을 쓰면 오류가 나므로 중량은 항상 float로 둔다.
+    total_count = int(sum(counts[m["label"]][0] for m in methods))
+    total_tons = float(sum(float(counts[m["label"]][1]) for m in methods))
+    left, right = side[0] + 0.03, side[1] - 0.03
+    cols = [left, left + 0.06, left + 0.27, left + 0.36, left + 0.45, right]
+    row_h = 0.042
+    y = side[3] - 0.11
+    heads = [(u"색", 0, False), (u"해체 공법", 1, False), (u"부재 수", 2, True), (u"중량(t)", 3, True), (u"중량 비율", 4, True)]
+    def row(values, bold=False, line=True):
+        for (value, col, right_align) in values:
+            x = cols[col + 1] - 0.008 if right_align else cols[col] + 0.004
+            text(x, y - 0.008, value, "TableBold" if bold else "Table", right=right_align)
+        if line:
+            rule(left, y - row_h, right, y - row_h)
+    row(heads, bold=True)
+    for method in methods:
+        y -= row_h
+        count, tons = int(counts[method["label"]][0]), float(counts[method["label"]][1])
+        place_sheet_image(DB, doc, sheet, swatch_bmp(method["rgb"]),
+                          "ReClaim_Swatch_{}_{}_".format(sheet.SheetNumber, method.get("key") or index_of(methods, method)),
+                          ".bmp", DB.XYZ(cols[0] + 0.027, y - 0.021, 0), 0.04)
+        share = float(tons / total_tons * 100) if total_tons else 0.0
+        row([(method["label"], 1, False), (u"{:,}".format(count), 2, True), (u"{:,.1f}".format(tons), 3, True),
+             (u"{:.1f}%".format(share), 4, True)])
+    y -= row_h
+    row([(u"합계", 1, False), (u"{:,}".format(total_count), 2, True), (u"{:,.1f}".format(total_tons), 3, True),
+         (u"100%", 4, True)], bold=True, line=False)
+    y -= row_h + 0.03
+    text(left, y, note, "Note", width=right - left)
+    y -= 0.11
+    if conclusion:
+        draw_conclusion(DB, doc, sheet, conclusion, left, right, y, side[2] + 0.02, rule, text, prefix)
+    elif index:
+        cols = [left, left + 0.12, left + 0.42, right]
+        row_h = 0.036
+        heads = [(u"시트", 0, False), (u"도면", 1, False), (u"부재 수", 2, True)]
+        row(heads, bold=True)
+        for number_, name__, count in index:
+            y -= row_h
+            row([(number_, 0, False), (name__, 1, False), (u"{:,}".format(count), 2, True)])
+    draw_sheet_border(DB, doc, sheet, data, frame=PLAN_FRAME)
+
+
+def conclusion_rows(n, height):
+    """결론 표가 남은 높이에 들어가도록 행 높이(ft)와 글자 크기(mm)를 정한다."""
+    row_h = min(0.032, height / float(n + 1))
+    return row_h, max(1.8, min(4.0, row_h * 304.8 * 0.42))
+
+
+def draw_conclusion(DB, doc, sheet, conclusion, left, right, top, bottom, rule, text, prefix):
+    """사이트 PDF (A1) RC-04 오른쪽 칸과 같은 '부재별 해체 계획 · 분석 결론' 블록."""
+    rule(left, top, right, top)
+    y = top - 0.02
+    text(left, y, u"부재별 해체 계획 · 분석 결론", "Heading")
+    y -= 0.05
+    metrics = conclusion["metrics"]
+    if metrics:
+        width = (right - left - 0.012 * (len(metrics) - 1)) / len(metrics)
+        for i, (label, value) in enumerate(metrics):
+            x0 = left + i * (width + 0.012)
+            for x1, y1, x2, y2 in ((x0, y, x0 + width, y), (x0, y - 0.085, x0 + width, y - 0.085),
+                                   (x0, y - 0.085, x0, y), (x0 + width, y - 0.085, x0 + width, y)):
+                rule(x1, y1, x2, y2)
+            text(x0 + 0.01, y - 0.01, label, "Note")
+            text(x0 + 0.01, y - 0.04, value, "TableBold")
+        y -= 0.105
+    if conclusion["label"] or conclusion["baseline"]:
+        text(left, y, u"{} · {} 대비".format(conclusion["label"], conclusion["baseline"]), "TableBold")
+        y -= 0.03
+    if conclusion["line"]:
+        text(left, y, conclusion["line"], "Note", width=right - left)
+        y -= 0.075
+    rows = conclusion["methods"]
+    row_h, size = conclusion_rows(len(rows), y - bottom)
+    styles = {}
+    for role, bold in (("Method", False), ("MethodBold", True)):
+        key = u"{}{} {:.1f}mm".format(prefix, role, size)
+        text_type = next((t for t in DB.FilteredElementCollector(doc).OfClass(DB.TextNoteType)
+                          if DB.Element.Name.GetValue(t) == key), None)
+        if text_type is None:
+            text_type = doc.GetElement(doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType)).Duplicate(key)
+            text_type.get_Parameter(DB.BuiltInParameter.TEXT_SIZE).Set(size / 304.8)
+            text_type.get_Parameter(DB.BuiltInParameter.TEXT_STYLE_BOLD).Set(int(bold))
+        styles[role] = text_type.Id
+    split = left + (right - left) * 0.34
+    pad = row_h * 0.2
+    def cell(x, value, bold):
+        DB.TextNote.Create(doc, sheet.Id, DB.XYZ(x, y - pad, 0), value, DB.TextNoteOptions(styles["MethodBold" if bold else "Method"]))
+    cell(left + 0.004, u"부재 그룹", True)
+    cell(split, u"적용 공법", True)
+    rule(left, y - row_h, right, y - row_h)
+    for group, method in rows:
+        y -= row_h
+        cell(left + 0.004, group, True)
+        cell(split, method, False)
+        rule(left, y - row_h, right, y - row_h)
+
+
+GRID_TOLERANCE = 150.0 / 304.8      # 기둥 중심을 같은 축으로 묶는 거리 (ft)
+
+
+def darker(DB, color, ratio=0.55):
+    return DB.Color(*(int(v * ratio) for v in (color.Red, color.Green, color.Blue)))
+
+
+def plan_extents(elements):
+    """공법이 기록된 부재 전체의 평면 범위 (ft): (minX, minY, maxX, maxY)"""
+    boxes = [box for box in (el.get_BoundingBox(None) for el in elements) if box is not None]
+    if not boxes:
+        return None
+    return (min(b.Min.X for b in boxes), min(b.Min.Y for b in boxes),
+            max(b.Max.X for b in boxes), max(b.Max.Y for b in boxes))
+
+
+def cluster_axes(values, tolerance=GRID_TOLERANCE, minimum=2):
+    """가까운 좌표끼리 묶어 평균을 낸다. 기둥이 minimum개 이상 놓인 줄만 축으로 본다."""
+    groups = []
+    for value in sorted(values):
+        if groups and value - groups[-1][-1] <= tolerance:
+            groups[-1].append(value)
+        else:
+            groups.append([value])
+    return [sum(group) / len(group) for group in groups if len(group) >= minimum]
+
+
+def dimension_stops(edge_min, edge_max, axes, tolerance=GRID_TOLERANCE):
+    """외곽 – 기둥 중심 – 외곽 구간 (사이트 method-map.js dimensionStops와 같은 규칙)."""
+    stops = [edge_min] + [v for v in axes if edge_min + tolerance < v < edge_max - tolerance] + [edge_max]
+    return [v for i, v in enumerate(stops) if i == 0 or v - stops[i - 1] > tolerance]
+
+
+def column_axes(DB, elements):
+    columns = (int(DB.BuiltInCategory.OST_Columns), int(DB.BuiltInCategory.OST_StructuralColumns))
+    centers = []
+    for el in elements:
+        if el.Category is None or id_value(el.Category.Id) not in columns:
+            continue
+        box = el.get_BoundingBox(None)
+        if box is not None:
+            centers.append(((box.Min.X + box.Max.X) / 2, (box.Min.Y + box.Max.Y) / 2))
+    return cluster_axes([c[0] for c in centers]), cluster_axes([c[1] for c in centers])
+
+
+def drawing_scale(extents, box):
+    """치수까지 들어가도록 도면 상자(ft)에 맞는 표준 축척."""
+    need = max((extents[2] - extents[0]) * 1.3 / box[0], (extents[3] - extents[1]) * 1.3 / box[1])
+    for scale in (50, 75, 100, 150, 200, 250, 300, 400, 500, 600):
+        if scale >= need:
+            return scale
+    return int(ceil(need))
+
+
+def remove_reclaim_grids(DB, doc):
+    """이전 버전이 기둥 중심으로 만든 X·Y 그리드를 지운다 (모델의 그리드가 모두 X1·Y1 형식일 때만)."""
+    grids = list(DB.FilteredElementCollector(doc).OfClass(DB.Grid))
+    if grids and all(re.match(r"^[XY][0-9]+$", grid.Name or "") for grid in grids):
+        for grid in grids:
+            doc.Delete(grid.Id)
+        PLAN_NOTES.append(u"이전 실행에서 만든 그리드 {}개를 지우고 도면식 치수로 바꿨습니다.".format(len(grids)))
+
+
+def plan_dimensions(DB, doc, view, extents, axes):
+    """실제 평면도처럼 네 변에 치수를 그린다: 안쪽 줄은 외곽–기둥 중심–외곽, 바깥 줄은 전체 길이 (mm).
+    상세 선과 문자로 그려 그리드 없이도 보이고, 다시 실행하면 이 뷰의 치수만 새로 그린다."""
+    from math import pi
+    lines = doc.Settings.Categories.get_Item(DB.BuiltInCategory.OST_Lines)
+    styles = {}
+    for name, color, weight in (("ReClaim Dim", DB.Color(43, 49, 56), 1), ("ReClaim Dim Ext", DB.Color(107, 114, 128), 1)):
+        sub = next((c for c in lines.SubCategories if c.Name == name), None)
+        if sub is None:
+            sub = doc.Settings.Categories.NewSubcategory(lines, name)
+        sub.LineColor = color
+        sub.SetLineWeight(weight, DB.GraphicsStyleType.Projection)
+        styles[name] = sub.GetGraphicsStyle(DB.GraphicsStyleType.Projection)
+    text_name = "ReClaim Dim Text"
+    text_type = next((t for t in DB.FilteredElementCollector(doc).OfClass(DB.TextNoteType)
+                      if DB.Element.Name.GetValue(t) == text_name), None)
+    if text_type is None:
+        text_type = doc.GetElement(doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType)).Duplicate(text_name)
+    text_type.get_Parameter(DB.BuiltInParameter.TEXT_SIZE).Set(2.2 / 304.8)
+    text_type.get_Parameter(DB.BuiltInParameter.TEXT_STYLE_BOLD).Set(0)
+    style_ids = set(st.Id.ToString() for st in styles.values())
+    for curve in DB.FilteredElementCollector(doc, view.Id).OfClass(DB.CurveElement).ToElements():
+        if curve.LineStyle is not None and curve.LineStyle.Id.ToString() in style_ids:
+            doc.Delete(curve.Id)
+    for note in DB.FilteredElementCollector(doc, view.Id).OfClass(DB.TextNote).ToElements():
+        if note.GetTypeId() == text_type.Id:
+            doc.Delete(note.Id)
+
+    paper = lambda mm: mm / 304.8 * view.Scale
+    tick, gap = paper(1.3), paper(1.5)
+
+    def seg(x1, y1, x2, y2, style):
+        if abs(x2 - x1) + abs(y2 - y1) < 1e-6:
+            return
+        doc.Create.NewDetailCurve(view, DB.Line.CreateBound(DB.XYZ(x1, y1, 0), DB.XYZ(x2, y2, 0))).LineStyle = styles[style]
+
+    def label(x, y, value, vertical):
+        options = DB.TextNoteOptions(text_type.Id)
+        options.HorizontalAlignment = DB.HorizontalTextAlignment.Center
+        if vertical:
+            options.Rotation = pi / 2
+        DB.TextNote.Create(doc, view.Id, DB.XYZ(x, y, 0), u"{:,}".format(int(round(value * 304.8))), options)
+
+    min_x, min_y, max_x, max_y = extents
+    xs = dimension_stops(min_x, max_x, axes[0])
+    ys = dimension_stops(min_y, max_y, axes[1])
+    for sign, edge in ((1, max_y), (-1, min_y)):          # 위·아래 변
+        for tier, row in enumerate((xs, [min_x, max_x])):
+            y = edge + sign * paper(9 + tier * 7)
+            seg(row[0], y, row[-1], y, "ReClaim Dim")
+            for v in row:
+                seg(v, edge + sign * gap, v, y + sign * tick, "ReClaim Dim Ext")
+                seg(v - tick, y - tick, v + tick, y + tick, "ReClaim Dim")
+            for a, b in zip(row, row[1:]):
+                label((a + b) / 2, y + paper(3.2), b - a, False)
+    for sign, edge in ((-1, min_x), (1, max_x)):          # 왼쪽·오른쪽 변
+        for tier, row in enumerate((ys, [min_y, max_y])):
+            x = edge + sign * paper(9 + tier * 7)
+            seg(x, row[0], x, row[-1], "ReClaim Dim")
+            for v in row:
+                seg(edge + sign * gap, v, x + sign * tick, v, "ReClaim Dim Ext")
+                seg(x - tick, v - tick, x + tick, v + tick, "ReClaim Dim")
+            for a, b in zip(row, row[1:]):
+                label(x - paper(3.2), (a + b) / 2, b - a, True)
+
+
+def make_plan_floors(DB, doc, filters, level_ids, separate, data, plan=None, elements=(), stats=None, members=None):
     families = (DB.ViewFamily.FloorPlan, DB.ViewFamily.StructuralPlan) if separate else (DB.ViewFamily.FloorPlan,)
     types = list(DB.FilteredElementCollector(doc).OfClass(DB.ViewFamilyType))
     view_types = [t for family in families for t in types if t.ViewFamily == family]
@@ -1239,6 +1603,8 @@ def make_plan_floors(DB, doc, filters, level_ids, separate, data):
 
     result, sheets, labels = [], [], Counter()
     levels = plan_levels(DB, doc, level_ids, separate)
+    if separate:
+        remove_reclaim_grids(DB, doc)
     for level, label in levels:
         name = PLAN_PREFIX + (revit_name(level.Name) or label) + u" 평면"
         candidates = [view for view in named_plan_views(plans, name)
@@ -1268,10 +1634,28 @@ def make_plan_floors(DB, doc, filters, level_ids, separate, data):
                 view.DetailLevel = DB.ViewDetailLevel.Medium
             if label == u"GL":
                 fit_ground_view(DB, view, level, levels)
-            if place_view(DB, doc, sheet, view, DB.XYZ(1.1, 0.82, 0), (1.82, 1.14)) is None:
+            floor_members = (members or {}).get(id_value(level.Id)) or []
+            extents = plan_extents(floor_members)
+            if extents is not None:
+                box_ = PLAN_LAYOUT["view"]
+                view.Scale = drawing_scale(extents, (box_[1] - box_[0] - 0.08, box_[3] - box_[2] - 0.08))
+                try:
+                    plan_dimensions(DB, doc, view, extents, column_axes(DB, floor_members))
+                except Exception as error:
+                    PLAN_NOTES.append(u"{} 치수를 넣지 못했습니다: {}".format(sheet.Name, error))
+            box = PLAN_LAYOUT["view"]
+            viewport = place_view(DB, doc, sheet, view, DB.XYZ((box[0] + box[1]) / 2, (box[2] + box[3]) / 2, 0),
+                                  (box[1] - box[0] - 0.08, box[3] - box[2] - 0.08))
+            if viewport is None:
                 raise ValueError(u"{} 도면을 시트에 배치할 수 없습니다.".format(sheet.Name))
-            draw_sheet_border(DB, doc, sheet, data)
-            sheets.append(sheet)
+            hide_viewport_title(DB, doc, viewport)
+            level_key = id_value(level.Id)
+            floor_name = revit_name(level.Name) or label
+            draw_plan_layout(DB, doc, sheet, data, plan, sheet.SheetNumber, sheet.Name,
+                             u"{} · {} 기준 부재별 해체 공법".format(floor_name, plan["scenario"] if plan else u"추천 조합"),
+                             u"{} 평면".format(floor_name), u"범례 · {}".format(floor_name), (stats or {}).get(level_key, {}),
+                             u"위에서 내려다본 평면입니다. 그리드 축간·전체 치수는 mm입니다.")
+            sheets.append((sheet, level_key))
         result.append(view)
     return result, sheets
 
@@ -1332,21 +1716,35 @@ def place_view(DB, doc, sheet, view, center, box=None):
     return viewport
 
 
-def make_plan_sheet(DB, doc, data, plan, method_param, run_param, run_id, category_ids, level_ids):
+def make_plan_sheet(DB, doc, data, plan, method_param, run_param, run_id, category_ids, level_ids, elements=(), stats=None, members=None):
     categories = filter_categories(DB, doc, category_ids, (method_param, run_param))
     if not categories.Count:
         raise ValueError(u"공법 필터를 적용할 수 있는 범주가 없습니다.")
     filters = make_plan_filters(DB, doc, plan, method_param, run_param, run_id, categories)
+    stats = stats or {}
     sheet = get_reclaim_sheet(DB, doc, PLAN_SHEET[0], PLAN_SHEET[1])
+    # 예전 실행에서 RC-04에 놓았던 범례 제도 뷰는 사이트 형식의 범례 표로 대신한다.
+    for viewport_id in list(sheet.GetAllViewports()):
+        placed = doc.GetElement(doc.GetElement(viewport_id).ViewId)
+        if placed is not None and placed.Name.startswith(PLAN_LEGEND):
+            doc.Delete(viewport_id)
     view3d = make_plan_3d(DB, doc, filters, sheet)
-    legend = make_plan_legend(DB, doc, plan, sheet)
-    viewport = place_view(DB, doc, sheet, view3d, DB.XYZ(1.0, 1.0, 0), (1.6, 1.3))
-    legend_port = place_view(DB, doc, sheet, legend, DB.XYZ(2.3, 1.35, 0))
-    if viewport is None or legend_port is None:
-        raise ValueError(u"공법 3D 뷰와 범례를 시트 {}에 배치할 수 없습니다.".format(sheet.SheetNumber))
-    draw_sheet_border(DB, doc, sheet, data)
-    floors, floor_sheets = make_plan_floors(DB, doc, filters, level_ids, plan["floor_sheets"], data)
-    return sheet, view3d, floors, floor_sheets
+    floors, floor_sheets = make_plan_floors(DB, doc, filters, level_ids, plan["floor_sheets"], data,
+                                            plan=plan, elements=elements, stats=stats, members=members)
+    box = PLAN_LAYOUT["view"]
+    viewport = place_view(DB, doc, sheet, view3d, DB.XYZ((box[0] + box[1]) / 2, (box[2] + box[3]) / 2, 0),
+                          (box[1] - box[0] - 0.08, box[3] - box[2] - 0.08))
+    if viewport is None:
+        raise ValueError(u"공법 3D 뷰를 시트 {}에 배치할 수 없습니다.".format(sheet.SheetNumber))
+    hide_viewport_title(DB, doc, viewport)
+    index = [(s.SheetNumber, s.Name, sum(v[0] for v in stats.get(level_key, {}).values()))
+             for s, level_key in floor_sheets]
+    draw_plan_layout(DB, doc, sheet, data, plan, PLAN_SHEET[0], PLAN_SHEET[1],
+                     u"{} 기준 · 대상 IFC {}".format(plan["scenario"], os.path.basename(data.get("source") or "")),
+                     u"부재별 해체 공법 3D", u"범례 · 건물 전체", stats.get("all", {}),
+                     u"색은 사이트 공법 지도·상세 보고서와 같습니다." + (u" 층별 평면은 {}~{}를 참조하세요.".format(index[0][0], index[-1][0]) if index else u""),
+                     index, conclusion=plan.get("conclusion"))
+    return sheet, view3d, floors, [s for s, _ in floor_sheets]
 
 
 def existing_economic_sheets(DB, doc):
@@ -1463,7 +1861,9 @@ def write_plan_sheets(DB, doc, data, definitions, economic_run, matched, failure
     method_id = DB.SharedParameterElement.Lookup(doc, method_definition.GUID).Id
     stamp_id = DB.SharedParameterElement.Lookup(doc, stamp_definition.GUID).Id
     plan_run = uuid4().hex if separate_stamp else economic_run
-    categories, levels, done = {}, {}, 0
+    categories, levels, done, planned = {}, {}, 0, []
+    stats = {}    # 층(레벨 id 숫자 또는 "all") → {공법 이름: [부재 수, 톤]}
+    members = {}  # 층(레벨 id 숫자) → 공법이 기록된 부재 (치수의 외곽·기둥 위치)
     for el, row in matched:
         method = row.get(PLAN_METHOD)
         if not method and separate_stamp:
@@ -1484,10 +1884,23 @@ def write_plan_sheets(DB, doc, data, definitions, economic_run, matched, failure
             level_id = element_plan_level(DB, doc, el)
             if level_id is not None:
                 levels[id_value(level_id)] = level_id
+            try:
+                tons = float(row.get("RC_Tons") or 0)
+            except (TypeError, ValueError):
+                tons = 0.0
+            for key in ("all", id_value(level_id) if level_id is not None else None):
+                if key is None:
+                    continue
+                entry = stats.setdefault(key, {}).setdefault(method, [0, 0.0])
+                entry[0] += 1
+                entry[1] += tons
+            planned.append(el)
+            if level_id is not None:
+                members.setdefault(id_value(level_id), []).append(el)
             done += 1
     if not categories:
         raise ValueError(u"공법을 기록할 수 있는 부재가 없습니다.")
-    result = make_plan_sheet(DB, doc, data, data["plan_methods"], method_id, stamp_id, plan_run, categories, levels)
+    result = make_plan_sheet(DB, doc, data, data["plan_methods"], method_id, stamp_id, plan_run, categories, levels, planned, stats, members)
     return result, done
 
 
@@ -1613,6 +2026,8 @@ def run_in_revit():
             out.print_md(u"- {} · {}: {}개".format(reason, category, count))
         for line in legend_lines(plan):
             out.print_md(u"- " + escape(line))
+        for note in PLAN_NOTES:
+            out.print_md(u"- " + escape(note))
         if stage_done:
             out.print_md(u"- 해체 순서 · {}개 부재에 RC_Stage·RC_Order 기록 (Navisworks TimeLiner 규칙에 사용)".format(stage_done))
         elif has_stages and STAGE not in definitions:
@@ -1676,6 +2091,15 @@ if __name__ == "__main__":
         assert not plan["floor_sheets"]
         assert legend_lines(plan) == [u"전도 · 51개 · 2,509.8 t", u"구조체와 함께 압쇄 · 10개 · 0.3 t"]
         assert read_plan_methods(None) is None and read_plan_methods({"methods": []}) is None
+        conclusion = read_conclusion({"label": u"내 선택", "baseline": u"일괄 압쇄", "line": u"예상 순비용 1.0백만원",
+                                      "metrics": [[u"예상 순비용 차이", u"+3억"], [u"고품질 회수율 변화", u"+2.7%p"], [u"예상 탄소 감축량", u"−12.7 tCO₂"], [u"x", u"y"]],
+                                      "methods": [[u"슬래브", u"압쇄 3개 층"], [u"bad"], [u"벽", 3]]})
+        assert conclusion["methods"] == [(u"슬래브", u"압쇄 3개 층")] and len(conclusion["metrics"]) == 3
+        assert read_conclusion({"methods": []}) is None and read_conclusion(None) is None
+        assert read_plan_methods({"methods": [{"label": u"절단", "color": "#3f7fd6", "count": 1, "tons": 1}],
+                                  "conclusion": {"methods": [[u"보", u"절단"]]}})["conclusion"]["methods"] == [(u"보", u"절단")]
+        assert conclusion_rows(32, 0.8)[0] <= 0.8 / 33 and conclusion_rows(5, 0.8) == (0.032, 4.0)
+        assert 1.8 <= conclusion_rows(120, 0.5)[1] < 4.0
         with tempfile.TemporaryDirectory() as d2:
             p2 = os.path.join(d2, "r.json")
             with io.open(p2, "w", encoding="utf-8") as f:
@@ -1730,6 +2154,12 @@ if __name__ == "__main__":
                     raise AssertionError(bad)
                 except ValueError:
                     pass
-        print("self-check ok: CSV, comparison labels, schedule columns, plan colors, floor sheets and demolition stages")
+        axes = cluster_axes([0.0, 0.1, 5.0, 5.05, 9.0, 12.0, 13.0])
+        assert [round(v, 3) for v in axes] == [0.05, 5.025], axes   # 기둥 하나뿐인 줄은 축이 아니다
+        assert [round(v, 3) for v in cluster_axes([12.0, 12.4], tolerance=0.5)] == [12.2]
+        assert dimension_stops(0.0, 24.0, [0.05, 8.0, 16.0, 23.9]) == [0.0, 8.0, 16.0, 24.0]
+        bmp = swatch_bmp((63, 127, 214))
+        assert bmp[:2] == b"BM" and len(bmp) == 54 + 36 * 180
+        print("self-check ok: CSV, comparison labels, schedule columns, plan colors, floor sheets, grid axes, dimensions, swatches, RC-04 conclusion and demolition stages")
     else:
         run_in_revit()

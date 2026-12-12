@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=haul-c2-20261209";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=ifc-assigned-input-20261207";
 import { variables, tornado, breakEven, simulate, histogram, costVerdict } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 import { trainTree, predict, evaluate, rules } from "./insight.js?v=tree-20261207";
@@ -7,12 +7,13 @@ import { applyAreaMaterialQuantities, insightSnapshotMatches, isStructurePredict
 import { CARBON_REFS, DECISION_GROUPS, abatementOptions, abatementCurve, carbonPriceSweep, decisionRobustness } from "./decision-insight.js?v=ifc-assigned-input-20261207";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, checkAgainstUnits, elementResults, isStructuralSteelPart, reconcileElementResults, toCsv, groupKey, CATEGORY_LABEL, isOpenSteelFrame } from "./classify.js?v=ifc-assigned-input-20261207";
 import { planScatter, COST_PARTS, REVENUE_COLOR, stackedBars, tornadoChart, histChart, legend, mil, num, formatCostDifference } from "./charts.js?v=reclaim-workspace-20261203";
-import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=ifc-scenario-20261207";
+import { ifcBuildingUse, ifcScopeElements } from "./ifc.js?v=epset2-20261210";
 import { structureLevels, groupShares } from "./structure-levels.js?v=floor-plan-search-20261207";
 import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
-import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=ifc-assigned-input-20261207";
-import { demolitionSequence, timelinerCsv, playbackTimeline, elementStateAt, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261212";
-import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis } from "./report.js?v=ifc-assigned-input-20261207";
+import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=svg-text-20261210";
+import { DEMOLITION_COLORS, PLAYBACK_RATES, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=speed-20261210";
+import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
+import { demolitionSequence, timelinerCsv, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261212";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
@@ -21,26 +22,31 @@ import { environmentalPlan, environmentalPlanDeltas, ENVIRONMENTAL_PLAN_DEFAULT_
 import { environmentalValue } from "./environmental-value.js?v=constrained-recovery-20261207";
 import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
+import { residueSavedRange } from "./residue-range.js?v=residue-ademe-20261209";
+import { loadHaulData, sidoNames, sggNames, dongRows, sggLabel, findDong, sggDistance, locateIfcSite } from "./haul-site.js?v=haul-c2-20261209";
 import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input-20261207";
-import { ifcScenarioView } from "./ifc-scenario-view.js?v=ifc-assigned-input-20261207";
+import { ifcScenarioView } from "./ifc-scenario-view.js?v=svg-text-20261210";
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
-import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=pipeline-20261208";
-import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS } from "./ai-agent.js?v=ai-provider-20261209";
+import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=svg-text-20261210";
+import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
+import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS, aiProgress } from "./ai-agent.js?v=plans12-20261210";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
-  json("rates.json?v=environmental-value-20261207"), json("paper2023_case.json"), json("plan-validation.json?v=cheonmasan-20261204"),
+  json("rates.json?v=haul-c2-20261209"), json("paper2023_case.json"), json("plan-validation.json?v=plans12-20261210"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
   json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
 const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
 
-const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai", "AI 추천"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["insight", "데이터 인사이트"], ["export", "내보내기"]];
-const ANALYSIS_TABS = [["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"]];
+const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai", "AI 추천 공법"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기"]];
+const ANALYSIS_TABS = [["insight", "데이터 인사이트"], ["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"]];
+// AI 탭과 버튼 앞에 붙이는 반짝임 표시(로고 대신 쓰는 단순한 별 모양)
+const AI_SPARK = '<svg class="ai-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
 const STREAM_COLOR = { masonry: "#aa7259", concrete: "#9c9084", metal: "#4a6fa5", wood: "#b0783c", resin: "#c05a9a", glass: "#58b8d8", tile: "#9180a6", panel: "#ad9c5a", board: "#d9b23a", mixed: "#6f747d", copper: "#c8642a", aluminum: "#b8c4d0", excluded: "#d6d3ce" };
 const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
 
@@ -82,7 +88,8 @@ const state = {
   p: personalRates, seed: 1, colorMode: "stream", busy: "", error: "",
   cases: allCases(), caseMessage: "", calibrationType: "plan", useCalibration: false,
 };
-let viewer = null, sim = null, mapViewer = null, mapState = { d: null, floor: "", hidden: new Set(), seqStart: isoDate(new Date()) }, seqRun = null;
+let viewer = null, sim = null, mapViewer = null;
+const mapState = { d: null, floor: "", hidden: new Set(), playback: null, stopPlayback: null, stopFloorPlayback: null, motion: null, progress: 0, seqStart: isoDate(new Date()) };
 const uploadedIfc = () => state.source === "ifc" && !state.plan;
 
 function manualPlanWithMethod(d, key, floor, method) {
@@ -184,6 +191,43 @@ const opts = (options, value) => Object.entries(options).map(([key, label]) =>
 const numeric = (key, label, { max = "", placeholder = "미입력" } = {}) =>
   `<label class="field">${label}<input class="input" type="number" ${key === "pvcPrice" ? "" : 'min="0"'} ${max === "" ? "" : `max="${max}"`} step="any" placeholder="${placeholder}" data-set="${key}" value="${state[key] ?? ""}"></label>`;
 
+// 현장 위치 → 처리장 운반거리 (행정동별 사전 계산 데이터, 처음 필요할 때 불러온다)
+let haulData = null, haulDataError = "";
+function ensureHaulData() {
+  if (haulData || haulDataError) return haulData;
+  loadHaulData("assets/data/haul-distance.json?v=haul-c2-20261209")
+    .then(data => { haulData = data; applyIfcSite(); render(); })
+    .catch(() => { haulDataError = "운반거리 데이터를 불러오지 못했습니다."; render(); });
+  return null;
+}
+function setSite(found, source) {
+  Object.assign(state, { siteSido: found?.sido, siteSgg: found?.sgg, siteDong: found?.code || undefined,
+    siteHaulKm: found?.km, siteNearestKm: found?.nearestKm, siteSource: found ? source : undefined });
+}
+// IFC에 현장 좌표·주소가 있고 아직 위치를 고르지 않았으면 자동으로 정한다
+function applyIfcSite() {
+  if (!haulData || state.source !== "ifc" || state.siteSource || !state.model?.site) return;
+  const found = locateIfcSite(haulData, state.model.site);
+  if (found) { setSite(found, found.from); save(); }
+}
+function siteLocationField() {
+  const data = ensureHaulData();
+  const label = `<label>현장 위치 (처리장 운반거리)</label>`;
+  if (!data) return `<div class="field">${label}<span class="caption muted">${haulDataError || "행정동 목록을 불러오는 중…"}</span></div>`;
+  const sido = state.siteSido, sgg = state.siteSgg;
+  const option = (value, text, selected) => `<option value="${esc(value)}" ${selected ? "selected" : ""}>${esc(text)}</option>`;
+  const select = (level, placeholder, items) => `<select class="select" data-site="${level}" aria-label="${placeholder}">${option("", placeholder, false)}${items}</select>`;
+  const from = { "ifc-coord": "IFC 현장 좌표에서 인식 · 확인 필요", "ifc-address": "IFC 주소에서 인식 · 확인 필요", manual: "직접 선택" }[state.siteSource] ?? "";
+  const summary = state.siteHaulKm != null
+    ? `가까운 처리시설 3곳 평균 ${num(state.siteHaulKm, 1)}km (최근접 ${num(state.siteNearestKm, 1)}km)${state.siteDong ? "" : " · 시군구 평균"}${from ? ` · ${from}` : ""}${state.haulDistanceKm != null ? " · 직접 입력한 운반거리가 우선" : ""} · 운반 탄소(C2)에만 적용`
+    : `미지정: 운반 탄소(C2)는 전국 기본 ${num(state.p.haul_km_default ?? 10, 0)}km`;
+  return `<div class="field site-location">${label}<div class="row">
+    ${select("sido", "시도", sidoNames(data).map(name => option(name, name, name === sido)).join(""))}
+    ${sido ? select("sgg", "시군구", sggNames(data, sido).map(name => option(name, sggLabel(name), name === sgg)).join("")) : ""}
+    ${sido && sgg ? select("dong", "행정동", dongRows(data, sido, sgg).map(row => option(row[1], row[0], row[1] === state.siteDong)).join("")) : ""}
+    </div><span class="caption muted">${summary}</span></div>`;
+}
+
 // 계산은 pipeline.js가 한다. 화면은 현재 상태를 넘기기만 한다.
 function derive() { return deriveState(state, { rates, defaults, sampleCases }); }
 function officeRecoveryEnabled() { return officeRecoveryEnabledFor(state); }
@@ -202,6 +246,120 @@ async function loadPlan(plan, name, planExample = null) {
   } catch (e) {
     state.error = `계획서 데이터를 읽지 못했습니다: ${e.message}`; render();
   }
+}
+
+/* ---------------- 도면 PDF → AI 판독 → 구조체 모델 ---------------- */
+let drawingJob = null;
+const DRAWING_THUMBS = 60;
+function drawingPanel() {
+  const job = drawingJob;
+  if (!job) return "";
+  const ready = aiEndpoint && providerInfo("gemini").ready;
+  const head = `<div class="drawing-head"><b>${esc(job.fileName)}</b><span class="muted">${job.pageCount ? `${num(job.pageCount)}쪽` : ""}</span>
+    <button type="button" class="btn-link" data-act="drawing-clear">닫기</button></div>`;
+  if (job.status === "error") {
+    const claude = providerInfo("claude").ready, gemini = providerInfo("gemini").ready;
+    const retry = job.images?.length ? `<div class="row">
+      ${gemini ? `<button type="button" class="btn btn-primary btn-sm" data-act="drawing-read" data-v="gemini">Gemini로 다시 시도</button>` : ""}
+      ${claude ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-read" data-v="claude">Claude로 판독</button>` : ""}
+      <button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button></div>` : job.thumbs.length ? `<button type="button" class="btn btn-outline btn-sm" data-act="drawing-back">페이지 다시 고르기</button>` : "";
+    return `<div class="drawing-panel">${head}<p class="audit-warn">${esc(job.error)}</p>
+      ${job.location ? `<p class="caption muted">Cloudflare가 요청을 Gemini 미지원 지역(홍콩 등) 서버로 보낸 경우입니다. Worker 설정에서 실행 지역을 미국으로 고정하면 해결됩니다(worker/README.md).</p>` : ""}
+      ${job.busy ? `<p class="caption muted">Gemini 서버가 붐벼서 생긴 일시적인 오류입니다. 잠시 뒤 다시 시도하거나${claude ? " Claude로 판독하세요(Claude 크레딧 사용)" : " 페이지 수를 줄여 보세요"}.</p>` : ""}
+      ${retry}</div>`;
+  }
+  if (job.status === "opening") return `<div class="drawing-panel">${head}<p class="muted">PDF를 여는 중…</p></div>`;
+  if (job.status === "reading") return `<div class="drawing-panel">${head}
+    <div class="ai-step is-run"><div class="ai-step-head"><span class="ai-dot">AI</span><b>${esc(job.stage)}</b><span class="ai-spin" aria-label="진행 중"></span></div>
+    <p class="caption muted">선택한 ${num(job.selected.size)}쪽을 ${job.provider === "claude" ? "Claude" : "Gemini"}가 읽고 있습니다. 도면이 많으면 1~2분 걸릴 수 있습니다.</p></div></div>`;
+  if (job.status === "done") {
+    const r = job.result, p = r.plan, b = p.building;
+    const typical = p.levels[Math.floor((p.levels.length - 1) / 2)]?.layout ?? p.levels[0].layout;
+    const kindLabel = { column: "기둥", beam: "보", wall: "벽", slab: "슬래브", finish: "바닥 마감" };
+    return `<div class="drawing-panel">${head}
+      <div class="drawing-result">
+        <div class="drawing-preview">${layoutSvg(p, typical)}<span class="caption muted">${esc(typical)} 평면 · 주황 기둥, 굵은 선 벽, 가는 선 보, 파란 면 슬래브</span></div>
+        <div>
+          <div class="ai-facts">
+            <div><span>층</span><b>지상 ${num(b.floors_above)}${b.floors_below ? ` · 지하 ${num(b.floors_below)}` : ""}</b></div>
+            <div><span>연면적</span><b>${num(b.area_m2)}㎡</b></div>
+            <div><span>높이</span><b>${num(b.height_m, 1)}m</b></div>
+            <div><span>구조체 부피</span><b>${num(r.volumes.structure, 0)}㎥</b></div>
+            <div><span>폐콘크리트 추정</span><b>${num(r.concreteTons, 0)}t</b></div>
+            <div><span>판독 신뢰도</span><b>${r.confidence == null ? "미표시" : num(r.confidence * 100, 0) + "%"}</b></div>
+          </div>
+          <p class="caption">${Object.entries(r.kinds).map(([k, n]) => `${kindLabel[k] ?? k} ${num(n)}개`).join(" · ")} · 층 ${p.levels.map(lv => esc(lv.name)).join(", ")}</p>
+          ${r.usage ? `<p class="caption muted">${r.provider === "claude" ? "Claude" : "Gemini"} 사용 토큰: 입력 ${num(r.usage.input)} · 출력 ${num(r.usage.output)} (합계 ${num(r.usage.total)})</p>` : ""}
+        </div>
+      </div>
+      ${r.warnings.length ? `<p class="audit-warn">자동으로 고친 점: ${r.warnings.map(esc).join(" / ")}</p>` : ""}
+      ${r.assumptions.length ? `<details><summary>AI가 추정한 내용 ${num(r.assumptions.length)}건</summary><ul>${r.assumptions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></details>` : ""}
+      <p class="caption muted">AI가 도면을 읽어 만든 <b>추정 모델</b>입니다. 층수·면적·부재 수가 도면과 맞는지 확인한 뒤 사용하세요. 고칠 곳이 있으면 JSON을 내려받아 수정하고 '계획서 데이터(JSON) 고르기'로 다시 올리면 됩니다.</p>
+      <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-use">이 데이터로 모델 만들기</button>
+        <button type="button" class="btn btn-outline" data-act="drawing-json">JSON 내려받기</button>
+        <button type="button" class="btn btn-outline" data-act="drawing-back">페이지 다시 고르기</button></div>
+    </div>`;
+  }
+  const done = job.thumbs.length, more = job.pageCount > DRAWING_THUMBS;
+  return `<div class="drawing-panel">${head}
+    <p class="caption">${job.pageCount <= MAX_DRAWING_PAGES ? "모든 페이지를 골라 두었습니다. 구조와 관계없는 페이지는 눌러서 빼세요." : `구조평면도·부재일람표·단면도 페이지를 눌러 고르세요 (최대 ${MAX_DRAWING_PAGES}쪽).`} 파란 테두리 페이지만 Gemini로 보냅니다.${done < Math.min(job.pageCount, DRAWING_THUMBS) ? ` 미리보기 ${num(done)}/${num(Math.min(job.pageCount, DRAWING_THUMBS))}쪽…` : ""}</p>
+    <div class="drawing-thumbs">${job.thumbs.map((src, i) => `<button type="button" class="drawing-thumb${job.selected.has(i + 1) ? " is-on" : ""}" data-act="drawing-page" data-v="${i + 1}" aria-pressed="${job.selected.has(i + 1)}"><img src="${src}" alt="${i + 1}쪽"><span>${i + 1}</span></button>`).join("")}</div>
+    ${more ? `<p class="caption muted">${num(DRAWING_THUMBS)}쪽까지만 미리보기를 보여줍니다. 뒤쪽 페이지는 번호로 넣으세요: <input class="input sm" id="drawing-pages" placeholder="예: 72-75, 80"></p>` : ""}
+    <div class="row"><button type="button" class="btn btn-primary" data-act="drawing-read" ${job.selected.size && ready ? "" : "disabled"}>선택한 ${num(job.selected.size)}쪽 AI로 판독</button>
+      <span class="caption muted">${ready ? "Gemini · 도면 이미지가 Google 서버로 전송됩니다." : "AI 추천 공법 탭에서 Gemini 연결을 먼저 확인하세요."}</span></div>
+  </div>`;
+}
+function drawingPaint() { const box = $("#drawing-box"); if (box) box.innerHTML = drawingPanel(); }
+
+async function startDrawing(file) {
+  const job = { fileName: file.name, status: "opening", pageCount: 0, thumbs: [], selected: new Set(), doc: null };
+  drawingJob = job; checkAiServer(); render();
+  try {
+    job.doc = await openPdf(await file.arrayBuffer());
+    job.pageCount = job.doc.numPages;
+    // 페이지가 적으면 모두 골라 둔다(바로 판독 가능). 많으면 사용자가 구조도면 페이지를 고른다.
+    if (job.pageCount <= MAX_DRAWING_PAGES) for (let n = 1; n <= job.pageCount; n++) job.selected.add(n);
+    job.status = "pick"; drawingPaint();
+    for (let n = 1; n <= Math.min(job.pageCount, DRAWING_THUMBS); n++) {
+      if (drawingJob !== job) return;
+      job.thumbs.push(await renderPage(job.doc, n, 220, 0.6));
+      if (n % 4 === 0 || n === Math.min(job.pageCount, DRAWING_THUMBS)) drawingPaint();
+    }
+  } catch (e) {
+    if (drawingJob !== job) return;
+    job.status = "error"; job.error = `PDF를 열지 못했습니다: ${e.message}`; drawingPaint();
+  }
+}
+async function readDrawingJob(provider = "gemini") {
+  const job = drawingJob;
+  if (!job?.doc) return;
+  job.provider = provider;
+  const typed = ($("#drawing-pages")?.value ?? "").split(",").flatMap(part => {
+    const [a, b] = part.split("-").map(v => parseInt(v, 10));
+    return Number.isFinite(a) ? Array.from({ length: Math.max(1, (Number.isFinite(b) ? b : a) - a + 1) }, (_, i) => a + i) : [];
+  }).filter(n => n >= 1 && n <= job.pageCount);
+  for (const n of typed) if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
+  const pages = [...job.selected].sort((a, b) => a - b).slice(0, MAX_DRAWING_PAGES);
+  const pageKey = pages.join(",");
+  job.status = "reading"; job.stage = "페이지를 고해상도 이미지로 바꾸는 중"; job.busy = false; drawingPaint();
+  const label = provider === "claude" ? "Claude" : "Gemini";
+  try {
+    if (job.imageKey !== pageKey) {
+      job.images = [];
+      for (const n of pages) job.images.push(await renderPage(job.doc, n, 2000, 0.85));
+      job.imageKey = pageKey;
+    }
+    if (drawingJob !== job) return;
+    job.stage = `${label}가 도면을 읽는 중`; drawingPaint();
+    job.result = await readDrawings({ endpoint: aiEndpoint, images: job.images, fileName: job.fileName, provider,
+      onRetry: (n, ms) => { if (drawingJob === job) { job.stage = `${label} 서버가 붐벼 ${Math.round(ms / 1000)}초 뒤 다시 보내는 중 (${n}번째)`; drawingPaint(); } } });
+    if (drawingJob !== job) return;
+    job.status = "done";
+  } catch (e) {
+    if (drawingJob !== job) return;
+    job.status = "error"; job.error = `판독하지 못했습니다: ${e.message}`; job.busy = Boolean(e.busy); job.location = Boolean(e.location);
+  }
+  drawingPaint();
 }
 
 function planAreaFor(plan, scope, referenceScope) {
@@ -260,7 +418,7 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
   const version = ++loadVersion;
   state.busy = "IFC를 읽는 중입니다…"; state.error = ""; state.formError = ""; render();
   try {
-    const { parseIfc } = await import("./ifc.js?v=ifc-scenario-20261207");
+    const { parseIfc } = await import("./ifc.js?v=epset2-20261210");
     const model = await parseIfc(buffer);
     if (!model.elements.some(e => e.category !== "other" && e.volume > 0)) throw new Error("비용 산정에 사용할 건축 부재 물량을 찾지 못했습니다.");
     const digest = globalThis.crypto?.subtle ? await sha256(buffer) : null;
@@ -341,7 +499,8 @@ async function loadIfc(buffer, name, area, plan = null, conditions = null, planE
     state.planNotes = conditions?.notes ?? [];
     state.scenarioFloor = ""; state.scenarioMethod = "";
     state.reportUsesManual = Boolean(model.scenario);
-    state.tab = model.scenario ? "compare" : "model"; state.colorMode = "stream";
+    state.tab = "model"; state.colorMode = "stream";
+    if (!previous?.siteSource) applyIfcSite();
   } catch (e) {
     if (version !== loadVersion) return;
     state.tab = "model";
@@ -432,8 +591,10 @@ function modelWorkbench(d) {
     <section class="model-info">
       <h2>모델 정보</h2>
       <div class="drop" id="drop">
-        <p class="model-file">${isIfc ? esc(state.fileName) : state.source === "area" ? "면적 기반 분석" : "IFC 파일을 선택하거나 여기에 놓으세요."}</p>
+        <p class="model-file">${isIfc ? esc(state.fileName) : state.source === "area" ? "면적 기반 분석" : "IFC 또는 도면 PDF를 선택하거나 여기에 놓으세요."}</p>
         <label class="btn btn-primary model-upload">IFC 파일 불러오기 <span aria-hidden="true">↑</span><input type="file" id="file" accept=".ifc"></label>
+        <label class="btn btn-primary model-upload">도면 PDF 파일 불러오기 <span aria-hidden="true">↑</span><input type="file" id="drawingfile" accept=".pdf,application/pdf"></label>
+        <span class="caption muted model-upload-note">도면 PDF는 AI(Gemini)가 구조도면을 읽어 모델을 만듭니다.</span>
         <button class="btn btn-outline" data-act="sample">예시 모델 불러오기</button>
         <button class="btn btn-outline" data-act="area">IFC 없이 면적으로 계산</button>
         ${state.busy ? `<p role="status" class="badge badge-info">${esc(state.busy)}</p>` : ""}
@@ -450,12 +611,16 @@ function modelWorkbench(d) {
     </section>
   </div>
   <div class="workspace-actions model-next"><span>${scenario ? "3D 모델과 층별 평면도에서 부재의 적용 공법을 확인하세요." : isIfc ? "현장 조건과 인식된 부재를 확인하세요." : "IFC 또는 연면적으로 분석을 시작하세요."}</span>
-    <button class="btn btn-primary" data-tab="${showIfcResults ? "compare" : "methods"}" ${!d ? "disabled" : ""}>${showIfcResults ? "결과 비교 보기" : "부재별 공법 선택"} <span aria-hidden="true">↗</span></button></div>`;
+    ${showIfcResults ? `<button class="btn btn-primary" data-tab="compare">결과 비교 보기 <span aria-hidden="true">↗</span></button>`
+      : `<div class="model-next-choices">
+        <button class="btn btn-primary" data-tab="methods" ${!d ? "disabled" : ""}>부재별 공법 직접 선택 <span aria-hidden="true">↗</span></button>
+        <button class="btn btn-ai" data-tab="ai" ${!d ? "disabled" : ""}>${AI_SPARK}AI 추천 공법 받기 <span aria-hidden="true">↗</span></button></div>`}</div>`;
 }
 
 function modelTab(d) {
   const input = `
     ${modelWorkbench(d)}
+    <div id="drawing-box">${drawingPanel()}</div>
     <section class="card model-settings">
       <h2>물량과 현장 조건</h2>
       <details class="plan-source"><summary>해체계획서 데이터로 모델 만들기</summary>
@@ -476,6 +641,7 @@ function modelTab(d) {
           concreteCaseFor(state.concreteCase))}</select><span class="caption muted">기본은 양쪽 순수 비율 66%. 중간·양호와 조사 B안은 선택형 가정입니다. 조사 B안의 공법별 비율은 ‘근거·민감도’에서 확인할 수 있습니다.</span></label>
         <div class="field"><label>용도·구조 (원단위 기준)</label><select class="select" data-set="usage">${Object.keys(rates.wasteUnits).map((u) => `<option ${u === state.usage ? "selected" : ""}>${u}</option>`).join("")}</select></div>
         <div class="field"><label>대지 조건 (장비 구성)</label><select class="select" data-set="site">${Object.entries(SITES).map(([k, v]) => `<option value="${k}" ${k === state.site ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        ${siteLocationField()}
         <div class="field"><label>발파 해체 검토</label><label class="row"><input type="checkbox" data-set="blastAllowed" ${state.blastAllowed ? "checked" : ""} ${state.site === "tight" || state.site === "restricted" ? "disabled" : ""}> 주변 이격·진동 허용 여건이 확인된 현장</label><span class="caption muted">인접 건물이 가깝거나 유동인구가 많은 도심은 발파를 쓰지 않으므로 기본은 꺼 둡니다.</span></div>
         ${state.source === "ifc" ? `<div class="field"><label>모델에 없는 내장재</label><label class="row"><input type="checkbox" data-set="supplement" ${d?.openSteelFrame ? "disabled" : state.supplement ? "checked" : ""}> ${d?.openSteelFrame ? "개방형 철골 · 보충 생략" : "원단위로 보충한다"}</label></div>` : ""}
       </div>
@@ -523,7 +689,7 @@ function modelTab(d) {
           ${numeric("haulDistanceKm", "현장→처리장 운반거리 (km)", { placeholder: "기본 30 km" })}
           ${numeric("transportCrush", "일괄 압쇄 수집·운반 견적 (원, VAT 별도)")}
           ${numeric("transportSel", "전면 분별 수집·운반 견적 (원, VAT 별도)")}
-          <p class="caption muted">양쪽 견적이 있으면 현장 견적을 사용합니다. 그 외에는 상차비에 30km 계약 단가를 거리 비례로 환산한 운반비를 더합니다. 처리 견적에 운반비가 포함돼 있다면 해당 운반 견적에 0원을 입력하세요.</p>
+          <p class="caption muted">입력한 운반거리는 운반비와 운반 탄소(C2)에 함께 씁니다. 비워 두면 운반비는 30km 계약 단가, 운반 탄소는 현장 위치의 처리시설 거리(위치가 없으면 전국 기본 10km)를 씁니다. 양쪽 견적이 있으면 운반비는 현장 견적을 사용합니다. 그 외에는 상차비에 30km 계약 단가를 거리 비례로 환산한 운반비를 더합니다. 처리 견적에 운반비가 포함돼 있다면 해당 운반 견적에 0원을 입력하세요.</p>
           <fieldset><legend>창틀 회수 · 현장 확인값</legend>
           ${d?.q.windowMode ? `<p>${WINDOW_ASSUMPTION}. 주택의 재질 미확인 창틀은 PVC, 그 외는 알루미늄으로 추정합니다. 창호 유리는 혼합 반출합니다.</p>${numeric("glassPdPerM2","창짝·유리 철거 공수 (인·일/㎡)",{placeholder:"미입력 시 창짝 실측 품 참조"})}` : ""}
           <p>유리·보강철을 제외한 프레임 중량을 입력하세요. 규격이 여러 개면 전체 순중량을 총 세트 수로 나눈 값을 사용하세요. 계근한 전체 중량은 1묶음으로 입력할 수 있습니다. 공법별 회수율이 같으면 같은 %를 입력하세요.</p>
@@ -663,7 +829,7 @@ async function mountViewer(d) {
     return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : [METHOD_COLOR.압쇄, 0.06];
   };
   try {
-    const { createViewer } = await import("./viewer3d.js?v=demolition-seq-20261212");
+    const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
     if (!box.isConnected) return;
     const pick = box.querySelector("#pick");
     viewer = createViewer(box, model, color, id => {
@@ -1226,7 +1392,7 @@ function methodsTab(d) {
   </section>`;
 }
 
-const RESULT_OPTIONS = { manual: "내가 고른 공법", ai: "AI 추천",
+const RESULT_OPTIONS = { manual: "내가 고른 공법", ai: "AI 추천 공법",
   cost: OBJECTIVES.cost, recovery: OBJECTIVES.recovery };
 
 function resultOption(d, key) {
@@ -1356,8 +1522,8 @@ function resultCards(d, selection) {
         if (!result && key === "ai") return `<button type="button" class="result-card result-card-ai is-empty" data-tab="ai">
           <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span>
           <span class="result-card-plan">아직 받지 않았습니다</span>
-          <span class="caption muted">AI 추천 탭에서 유사 사례·체크리스트를 근거로 조합을 고릅니다.</span>
-          <span class="btn btn-primary btn-sm">AI 추천 받기</span>
+          <span class="caption muted">AI 추천 공법 탭에서 유사 사례·체크리스트를 근거로 조합을 고릅니다.</span>
+          <span class="btn btn-ai btn-sm">${AI_SPARK}AI 추천 공법 받기</span>
         </button>`;
         if (!result) return `<button type="button" class="result-card" ${focus(key)}>
           <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span><span class="result-card-plan">조건 충족안 없음</span>
@@ -1457,12 +1623,13 @@ function optimizeTab(d) {
   if (d.openSteelFrame) return openSteelNotice(d);
   const { plans, q } = d, p = state.p;
   const selection = state.resultFocus ?? plans.objective;
-  const heading = '<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div></div>';
+  const heading = `<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div>
+    <button class="btn btn-impact" data-tab="impact" data-impact-focus="${esc(selection)}"><i aria-hidden="true"></i>환경 효과 보기 <span aria-hidden="true">↗</span></button></div>`;
   if (selection === "ai" && !aiPickOption(d)) {
     return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
       <section class="hero" id="selected-result" aria-label="AI 추천 결과">
         <div class="hero-main"><div class="hero-k">AI 추천</div><p><strong>${aiRun.pick ? "입력이 바뀌어 다시 받아야 합니다" : "아직 AI 추천을 받지 않았습니다"}</strong></p></div>
-        <p><button class="btn btn-primary" data-tab="ai">AI 추천 받기 ↗</button></p>
+        <p><button class="btn btn-ai" data-tab="ai">${AI_SPARK}AI 추천 공법 받기 ↗</button></p>
       </section>${resultBasis(d, selection, null, "")}`;
   }
   if (selection === "environmental" && !d.environmental.option) {
@@ -1548,7 +1715,7 @@ function optimizeTab(d) {
       </div>
       <div class="hero-foot">
         ${ecoDeltas ? `<span>순탄소 감축 <b>${num(ecoDeltas.co2Saved, 2)}tCO₂</b> · 감축 1t당 비용 <b>${num(ecoDeltas.abatementCostPerTon)}원</b></span>` : `<span>순탄소 차이 <b>${signedMeasure(detailResult.carbon.net - reference.carbon.net, 2, "tCO₂")}</b></span>`}
-        <div class="row"><button class="btn-link" data-tab="impact" data-impact-focus="${selection}">환경 효과 보기 ↗</button>${isEnvironmental ? '<button class="btn-link" data-tab="insight">탄소값 반영 비교 ↗</button>' : ""}</div>
+        ${isEnvironmental ? '<div class="row"><button class="btn-link" data-tab="insight">탄소값 반영 비교 ↗</button></div>' : ""}
       </div>
     </section>
     <div class="compare-grid grid-2">
@@ -1580,6 +1747,15 @@ function optimizeTab(d) {
 }
 
 const tco2 = (v, d = 1) => `${v < 0 ? "−" : ""}${num(Math.abs(v), d)}`;
+// 혼합잔재 처리 계수 범위(단가 표 최소~최대)를 적용한 감축량 범위 문구
+// 혼합잔재 톤수가 같아 범위가 한 값이면 표시하지 않는다.
+const residueRangeText = (crush, result, p, d = 1) => {
+  const range = residueSavedRange(crush, result, p, rates.params.co2_mixed_residue);
+  if (!range || range.hi - range.lo < 0.5 * 10 ** -d) return "";
+  if (range.lo >= 0) return `감축 ${num(range.lo, d)}~${num(range.hi, d)} tCO₂`;
+  if (range.hi <= 0) return `증가 ${num(-range.hi, d)}~${num(-range.lo, d)} tCO₂`;
+  return `${tco2(range.lo, d)}~${tco2(range.hi, d)} tCO₂ (음수 = 증가)`;
+};
 function scenarioPicker(id, label, useManual = false) {
   return `<div class="seg scenario-picker" role="group" aria-label="${label}">
     <input type="radio" id="${id}-manual" name="${id}" value="manual" ${useManual ? "checked" : ""}><label for="${id}-manual">내 선택</label>
@@ -1603,7 +1779,7 @@ const IMPACT_PHOTOS = [
 ];
 
 // 환경 효과를 건물 규모·비용 기준으로 환산: 연면적당 감축량, 감축 1t당 비용, 폐콘크리트 회수, 혼합 폐기물 감소.
-function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUptake) {
+function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUptake, p) {
   const kets = CARBON_REFS[0].value;
   const rows = scenarios.map(({ key, result }) => {
     const saved = crush.carbon.net - result.carbon.net;
@@ -1613,6 +1789,8 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
     const recoveredShare = concreteTons > 0 ? Math.abs(recovered) / concreteTons * 100 : null;
     const perArea = area > 0 ? Math.abs(saved) * 1000 / area : null;
     const treeNote = annualTreeUptake > 0 && Math.abs(saved) > 0 ? ` · 소나무 ${num(Math.abs(saved) / annualTreeUptake)}그루의 1년 흡수량` : "";
+    const rangeText = residueRangeText(crush, result, p);
+    const rangeNote = rangeText ? ` · 혼합잔재 계수 범위 적용 시 ${rangeText}` : "";
     const abates = saved >= 1;
     const perTon = abates ? cost / saved : null;
     const costCaption = saved <= 1e-6 ? "일괄 압쇄보다 탄소가 줄지 않는 조합입니다."
@@ -1625,7 +1803,7 @@ function impactEquivalences(crush, scenarios, concreteTons, area, annualTreeUpta
         total: perArea == null ? "" : `총 ${saved < 0 ? "증가" : "감축"} ${num(Math.abs(saved), 1)} tCO₂`,
         value: perArea == null ? num(Math.abs(saved), 1) : num(perArea, 1),
         unit: perArea == null ? "tCO₂" : "kgCO₂/㎡",
-        caption: perArea == null ? "일괄 압쇄 대비 예상 순배출 변화" : `연면적 ${num(area)}㎡ 기준${treeNote}`,
+        caption: perArea == null ? `일괄 압쇄 대비 예상 순배출 변화${rangeNote}` : `연면적 ${num(area)}㎡ 기준${treeNote}${rangeNote}`,
       },
       {
         label: "탄소 감축 1t당 비용",
@@ -1748,7 +1926,7 @@ function treeFeatures(data) {
 function ensureTreeModels() {
   if (treeData.status !== "idle") return;
   treeData.status = "loading";
-  json("insight-dataset.json?v=environmental-value-20261207").then(data => {
+  json("insight-dataset.json?v=haul-c2-20261209").then(data => {
     const rows = data.rows.map(row => ({ ...row, ...Object.fromEntries(TREE_TARGETS.map(t => [t.key, t.of(row)])) }));
     const features = treeFeatures(data);
     const models = TREE_TARGETS.map(target => ({ target, tree: trainTree(rows, features, target.key, TREE_OPTS),
@@ -2027,8 +2205,10 @@ function aiStepBody(step, ctx) {
     return `<ol class="ai-cases">${ctx.similar.map(c => `<li>
       <div class="ai-case-head"><b>${esc(c.name)}</b><span class="ai-sim"><i style="width:${Math.round(c.similarity * 100)}%"></i></span><span class="mono">${Math.round(c.similarity * 100)}%</span></div>
       <p>${esc(c.approach)}${c.total_days ? ` · 계획 ${num(c.total_days)}작업일` : ""}${c.structure_days ? ` (구조체 ${num(c.structure_days)}일)` : ""}</p>
+      ${c.methods?.length || c.asbestos ? `<p class="ai-plan-facts">${c.methods?.length ? `<span>계획 공법 <b>${esc(c.methods.join("·"))}</b></span>` : ""}${c.asbestos ? `<span>석면 <b>${esc(c.asbestos)}</b></span>` : ""}${c.adjacent_min_m ? `<span>인접 이격 <b>${num(c.adjacent_min_m, 1)}m~</b></span>` : ""}${c.waste_plan_t ? `<span>계획 폐기물 <b>${esc(Object.entries(c.waste_plan_t).map(([k, v]) => `${k} ${num(v)}t`).join(", "))}</b></span>` : ""}</p>` : ""}
+      ${c.actual ? `<p class="ai-actual"><span>실적</span>${c.actual.direct_manwon ? `직접공사비 ${num(c.actual.direct_manwon)}만원` : ""}${c.actual.waste_increase_pct != null ? ` · 폐기물 설계 대비 ${c.actual.waste_increase_pct >= 0 ? "+" : ""}${c.actual.waste_increase_pct}%` : ""}${c.actual.scope ? ` · ${esc(c.actual.scope)}` : ""}</p>` : ""}
       <p class="caption">${c.reasons.map(r => `<span class="ai-reason${r.close ? " is-close" : ""}">${esc(r.label)} ${esc(r.text)}</span>`).join("")}</p></li>`).join("")}</ol>
-      <p class="caption muted">사례 ${num(ctx.cases.length)}건 중 연면적·층수·구조·높이·대지 여건의 가중 거리로 찾았습니다. 사례가 적어 유사도는 참고용입니다.</p>`;
+      <p class="caption muted">사례 ${num(ctx.cases.length)}건 중 연면적·층수·구조·높이·대지 여건의 가중 거리로 찾았습니다. 사례가 적어 유사도는 참고용입니다. 완료 공사 실적은 ${num(ctx.cases.filter(c => c.actual).length)}건입니다.</p>`;
   }
   if (step.id === "methods") {
     const g = ctx.digest;
@@ -2062,10 +2242,56 @@ function aiRunHtml() {
 }
 function aiPaint() { const box = $("#ai-run"); if (box) box.innerHTML = aiRunHtml(); }
 
+// 진행률 막대: 단계 목록과 따로 그려서 0.2초마다 숫자와 막대만 바꾼다.
+let aiTicker = null;
+function aiProgressState() {
+  const p = aiRun.progress;
+  if (!p) return null;
+  const agent = aiRun.steps.find(step => step.id === "agent");
+  const calls = agent?.calls ?? [];
+  const callsDone = calls.filter(call => call.done).length;
+  const pct = Math.max(p.pct ?? 0, aiProgress({
+    phase: agent && agent.status !== "done" ? "agent" : "local",
+    localDone: aiRun.steps.filter(step => step.id !== "agent" && step.status === "done").length, localTotal: 4,
+    callsDone, waitingMs: performance.now() - (p.since ?? performance.now()), done: !aiRun.running,
+  }));
+  p.pct = pct;
+  const running = [...calls].reverse().find(call => !call.done);
+  const last = calls.at(-1);
+  const label = !aiRun.running ? "분석 완료"
+    : agent && agent.status !== "done" ? (running ? `AI가 ${TOOL_LABEL[running.name] ?? running.name} 중`
+      : last ? (last.name === "choose_plan" ? "AI가 최종 추천안을 쓰는 중" : `AI가 ‘${TOOL_LABEL[last.name] ?? last.name}’ 결과를 검토하는 중`) : "AI에 건물 자료를 보내는 중")
+      : aiRun.steps.at(-1)?.title ?? "준비 중";
+  return { pct, label, seconds: ((p.end ?? performance.now()) - p.start) / 1000 };
+}
+function aiProgressHtml() {
+  const s = aiProgressState();
+  if (!s) return "";
+  return `<div class="ai-progress-head"><b data-ai-progress-label>${esc(s.label)}</b><span><span data-ai-progress-pct>${s.pct}%</span> · <span data-ai-progress-time>${s.seconds.toFixed(0)}초</span></span></div>
+    <div class="ai-progress-track" role="progressbar" aria-label="AI 분석 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div>`;
+}
+function aiProgressPaint() {
+  const box = $("#ai-progress");
+  const s = aiProgressState();
+  if (!box || !s) return;
+  box.classList.toggle("is-done", !aiRun.running);
+  if (!box.firstChild) { box.innerHTML = aiProgressHtml(); return; }
+  box.querySelector("[data-ai-progress-label]").textContent = s.label;
+  box.querySelector("[data-ai-progress-pct]").textContent = `${s.pct}%`;
+  box.querySelector("[data-ai-progress-time]").textContent = `${s.seconds.toFixed(0)}초`;
+  const track = box.querySelector("[role=progressbar]");
+  track.setAttribute("aria-valuenow", String(s.pct));
+  track.firstElementChild.style.width = `${s.pct}%`;
+  const button = $('[data-act="ai-run"]');
+  if (button && aiRun.running) button.textContent = `분석 중 ${s.pct}%`;
+}
+
 async function startAi(d) {
   const key = aiKeyOf(d);
   const ctx = aiContext(d);
-  aiRun = { key, running: true, steps: [], final: null, ctx, pick: null };
+  aiRun = { key, running: true, steps: [], final: null, ctx, pick: null, progress: { start: performance.now(), since: performance.now(), pct: 0 } };
+  clearInterval(aiTicker);
+  aiTicker = setInterval(aiProgressPaint, 200);
   const rulePick = reason => ctx.pick && { label: ctx.pick.option.label, option: ctx.pick.option, source: "rule", reason };
   const RULE_REASON = `환경·회수 절충 규칙(순비용 최소안 대비 추가 비용 ${num(state.environmentalBudgetPct)}% 안에서 탄소를 줄이고 회수율을 지키는 조합)으로 고른 후보입니다.`;
   const alive = () => aiRun.key === key && aiRun.ctx === ctx;
@@ -2087,11 +2313,13 @@ async function startAi(d) {
       aiRun.final = { html: fallback(), source: "rule", note: "AI 서버가 연결되지 않아 규칙 기반 요약을 보여줍니다. 아래 'AI 서버 설정'에서 Worker 주소를 넣으면 Gemini나 Claude가 판단합니다." };
     } else {
       const agent = add("agent", "AI가 근거를 모아 종합 판단");
+      aiRun.progress.since = performance.now();
       agent.calls = [];
       try {
         const provider = aiProvider, model = providerInfo(provider).model;
         const { text, choice } = await runAgent({ endpoint: aiEndpoint, ctx, provider, onEvent: ev => {
           if (!alive()) return;
+          aiRun.progress.since = performance.now();
           if (ev.type === "tool") agent.calls.push({ name: ev.name, args: ev.args, done: false });
           if (ev.type === "tool-done") {
             const call = [...agent.calls].reverse().find(c => c.name === ev.name && !c.done);
@@ -2112,7 +2340,12 @@ async function startAi(d) {
       }
     }
   } finally {
-    if (alive()) { aiRun.running = false; if (state.tab === "ai") render(); }
+    if (alive()) {
+      aiRun.running = false;
+      aiRun.progress.end = performance.now();
+      clearInterval(aiTicker);
+      if (state.tab === "ai") render();
+    }
   }
 }
 
@@ -2130,6 +2363,7 @@ async function checkAiServer() {
     }
   } catch { aiServer = { checked: aiEndpoint, ok: false, model: "", providers: null }; }
   if (state.tab === "ai") render();
+  else drawingPaint();
 }
 
 function aiTab(d) {
@@ -2152,7 +2386,7 @@ function aiTab(d) {
           <p class="muted">사례 ${num(allCases().length)}건과 ${num(d.plans.options.length)}개 공법 조합을 근거로 판단합니다.</p>
           <p class="ai-server ${aiServer.ok === true && current.ready ? "is-ok" : ""}"><i aria-hidden="true"></i>${esc(serverLabel)}</p>
           ${providerSeg}</div>
-        <button type="button" class="btn btn-primary" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${aiRun.running ? "분석 중…" : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
+        <button type="button" class="btn btn-ai" data-act="ai-run" ${aiRun.running ? "disabled" : ""}>${AI_SPARK}${aiRun.running ? `분석 중 ${aiProgressState()?.pct ?? 0}%` : aiRun.steps.length ? "다시 분석" : "AI 분석 시작"}</button>
       </div>
       ${stale ? `<p class="audit-warn">입력이 바뀌었습니다. 다시 분석하면 새 조건으로 판단합니다.</p>` : ""}
       <details class="ai-settings"${aiEndpointError || !aiEndpoint ? " open" : ""}><summary>AI 서버 설정</summary>
@@ -2162,6 +2396,7 @@ function aiTab(d) {
         <p class="caption muted">API 키는 Worker에만 저장되고 이 사이트에는 들어가지 않습니다. 주소는 이 브라우저에만 저장됩니다. 설정 방법은 저장소의 worker/README.md를 보세요.</p>
       </details>
     </section>
+    <div id="ai-progress" class="ai-progress${aiRun.running ? "" : " is-done"}">${aiProgressHtml()}</div>
     <div id="ai-run" aria-live="polite">${aiRunHtml()}</div>`;
 }
 
@@ -2189,6 +2424,7 @@ function impactTab(d) {
       <span class="impact-scenario-label">${esc(label)}</span>
       <strong class="impact-scenario-value${saved <= -0.005 ? " is-increase" : ""}">${Math.abs(saved) < 0.005 ? "순배출 변화 0.01t 미만" : `${num(Math.abs(saved), 2)} tCO₂ ${saved < 0 ? "증가" : "감축"}`}</strong>
       <span class="impact-scenario-recovery">고품질 회수율 ${pct(result.recovery.rate)}</span>
+      ${residueRangeText(crush, result, p, 2) ? `<span class="impact-scenario-range caption muted">혼합잔재 계수 범위 적용 시 ${residueRangeText(crush, result, p, 2)}</span>` : ""}
     </label>`;
   }).join("");
   const chartRows = scenarios.map(({ key, label, result }) => [
@@ -2230,7 +2466,8 @@ function impactTab(d) {
           <tr><td colspan="4"><b>해체·처리 단계 (C1–C4 중 산정 항목)</b></td></tr>
           ${row("장비 연료 (굴착기)", cc.ops, bc.ops, -1)}
           ${row("구조체 공법 차이", cc.method, bc.method, -1)}
-          ${row("혼합잔재 처리 (기본: 매립 장비 연료)", cc.residue, bc.residue, -1)}
+          ${row("혼합잔재 처리 (매립·소각 평균)", cc.residue, bc.residue, -1)}
+          ${row(`운반 (C2 · ${num(cc.haulKm, 1)}km)`, cc.haul, bc.haul, -1)}
           ${row("소계 (C)", cc.emitted, bc.emitted, -1)}
           <tr><td colspan="4"><b>재활용 효과 (모듈 D · 시스템 경계 밖 이득, 별도 표기)</b></td></tr>
           ${row("철 재활용으로 피한 배출", -cc.credit.steel, -bc.credit.steel, -1)}
@@ -2246,7 +2483,7 @@ function impactTab(d) {
     ${ifcBasisNotice(d)}
     <div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택">${tiles}</div>
     ${impactCarbonBalance(crush, scenarios)}
-    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year)}
+    ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year, p)}
     <div class="impact-comparison grid-2">
       <section class="card workspace-panel"><h2>조합별 탄소 감축량</h2><p class="caption muted">일괄 압쇄 대비 · 음수는 탄소 배출이 늘어난 경우입니다.</p>${barGroup(chartRows)}</section>
       <section class="card workspace-panel"><h2>고품질 자재 회수율</h2>${scenarios.map(recoveryShare).join("")}</section>
@@ -2261,7 +2498,7 @@ function impactTab(d) {
       </section>
       <section class="card">${basis}</section>
     </div>
-    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t)입니다. C2 운반 배출과 매립 메탄은 제외합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
+    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t, ADEME 혼합 건설폐기물 폐기 단계 평균), 운반(C2: 처리비를 내고 반출하는 톤수 × ${num(crush.carbon.haulKm, 1)}km × ${num(p.co2_haul_kg_per_tkm, 3)} kgCO₂e/t·km)입니다. 운반거리는 ${crush.carbon.haulBasis === "input" ? "직접 입력한 값" : crush.carbon.haulBasis === "site" ? "현장 위치(행정동)에서 가까운 중간처리업체 3곳까지의 평균 도로거리" : `현장 위치를 고르지 않아 전국 기본값(행정동별 가까운 처리시설 3곳 평균의 인구 가중 중앙값, 범위 ${num(rates.params.haul_km_default.min, 1)}~${num(rates.params.haul_km_default.max, 1)}km)`}입니다. 매각 자재의 운반과 매립 메탄은 제외합니다. 혼합잔재 계수는 잔재 속 플라스틱 비율과 소각 비율에 따라 크게 달라지므로 ${num(rates.params.co2_mixed_residue.min * 1000, 1)}(전량 매립·장비 연료만)~${num(rates.params.co2_mixed_residue.max * 1000, 0)} kgCO₂/t 범위를 적용한 감축량을 함께 표시합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
     </details></div>`;
 }
 
@@ -2684,35 +2921,171 @@ function planMethodsSummary(d) {
     methods: MAP_KEYS.filter(({ key }) => totals.has(key)).map(({ key, label, color }) => ({
       key, label, color, count: totals.get(key).count, tons: +totals.get(key).tons.toFixed(3),
     })),
+    // RC-04 오른쪽 칸(사이트 PDF (A1)과 같은 분석 결론 · 부재 그룹별 적용 공법 표)
+    conclusion: (({ label, baseline, metrics, line, methods }) => ({ label, baseline, metrics, line, methods }))(conclusionData(d, reportManual(d))),
   };
 }
 
+// 해체 3D 시뮬레이션 영상: 공법 지도의 '해체 과정 재생' 전체를 화면 밖 1280×720 화면에서 그려 .avi로 받는다.
+let videoJob = null;
+
+function videoStatus(text) {
+  if (videoJob) videoJob.text = text;
+  const el = $("#video-status");
+  if (el) el.textContent = text;
+}
+
+async function recordDemolitionVideo(d) {
+  const model = state.model;
+  const methods = methodById(d.classified, mapPlanOf(d));
+  const timeline = guidedDemolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
+  const [{ createViewer }, { recordPlaybackVideo, VIDEO }] = await Promise.all([
+    import("./viewer3d.js?v=team-sync-20261212"), import("./demolition-video.js?v=speed-20261210")]);
+  const box = Object.assign(document.createElement("div"), { style: `position:fixed;left:-20000px;top:0;width:${VIDEO.width}px;height:${VIDEO.height}px` });
+  document.body.append(box);
+  const viewer = createViewer(box, model, mapColorOf(methods), null,
+    { width: VIDEO.width, height: VIDEO.height, animate: false, demolition: true, keepHidden: true, pixelRatio: 1 });
+  const title = (state.fileName || "IFC 모델").replace(/\.ifc$/i, "");
+  try {
+    const { blob } = await recordPlaybackVideo({
+      viewer, stages: timeline.stages, stageById: timeline.stageById, methods,
+      colorOf: playback => mapColorOf(methods, playback),
+      legend: MAP_KEYS.filter(({ key }) => [...methods.values()].includes(key) && !mapState.hidden.has(key)).map(({ label, color }) => ({ label, color })),
+      title, scenario: mapScenarioLabel(d), canvas: document.createElement("canvas"),
+      onStatus: videoStatus, isCancelled: () => Boolean(videoJob?.cancelled),
+    });
+    return { blob, name: `${title.replace(/[<>:"/\\|?*]/g, "_")}_해체시뮬레이션.avi` };
+  } finally {
+    viewer.dispose();
+    box.remove();
+  }
+}
+
+// 결론 보고서(인쇄 · PDF)와 A1 상세 보고서 RC-04가 같은 숫자와 부재별 공법 표를 쓴다.
+function conclusionMethods(d, manual) {
+  const plan = manual ? d.manualPlan : d.plans.best.plan;
+  return [
+    ...STRUCT_GROUPS.map(({ key, label }) => [label, manual ? manualStructureLabel(d, key) : structMethodLabel(plan.structure[key])]),
+    ...(manual ? manualFloorOverrides(d) : floorPlanRows(d.floorSegments, plan)
+      .filter(row => plan.structureBySegment?.[row.key]).map(row => [row.label, structMethodLabel(row.method)])),
+    ...PLAN_GROUPS.map(({ key, label, on, off }) => [label, plan[key] ? on : off]),
+  ];
+}
+
+function conclusionData(d, manual) {
+  const result = manual ? d.manualResult : d.cmp.selective;
+  const { crush } = d.cmp;
+  const materials = d.ifcInputBasis?.materialsOnly;
+  const recovery = (result.recovery.rate - crush.recovery.rate) * 100;
+  return {
+    label: manual ? "내 선택" : "추천 조합",
+    baseline: d.plans.baseline.label,
+    metrics: [
+      [materials ? "자재 순비용 차이" : "예상 순비용 차이", won(result.total - crush.total)],
+      ["고품질 회수율 변화", `${recovery >= 0 ? "+" : "−"}${num(Math.abs(recovery), 1)}%p`],
+      ["예상 탄소 감축량", `${tco2(crush.carbon.net - result.carbon.net)} tCO₂`],
+    ],
+    line: `${materials ? "자재 순비용" : "예상 순비용"} ${mil(result.total, 2)}백만원 · 고품질 회수율 ${pct(result.recovery.rate)} · 공기 ${workdayLabel(d, result.days)}`,
+    methods: conclusionMethods(d, manual),
+  };
+}
+
+// pyRevit 설치 파일: 사이트와 같은 버전의 스크립트·매개변수 파일을 받는다.
+// 버전은 assets/data/revit-files.json(스크립트 파일 지문)에서 읽는다. revit/ 파일이 바뀌면 자동으로 새 버전이 된다.
+let REVIT_FILES_TAG = "latest";
+let REVIT_FILES_DATE = "";
+const REVIT_BUTTON_DIR = "ReClaim.extension/ReClaim.tab/해체분석.panel/비교시트.pushbutton";
+const REVIT_FILES = [
+  { src: "write_results.py", name: "script.py", zip: `${REVIT_BUTTON_DIR}/script.py`, title: "가져오기 스크립트",
+    role: "Revit 부재에 결과를 기록하고 RC-01~ 시트(공법 3D·층별 평면도)를 만듭니다.",
+    where: "비교시트.pushbutton 폴더의 script.py를 이 파일로 바꿉니다." },
+  { src: "ReClaim_SharedParams.txt", name: "ReClaim_SharedParams.txt", zip: `${REVIT_BUTTON_DIR}/ReClaim_SharedParams.txt`, title: "공유 매개변수",
+    role: "RC_PlanMethod, 중량, 처리비 같은 부재 매개변수 정의입니다.",
+    where: "script.py와 같은 폴더에 둡니다. 스크립트가 자동으로 연결합니다." },
+  { src: "ReClaim_IFC_UserPsets.txt", name: "ReClaim_IFC_UserPsets.txt", zip: "ReClaim_IFC_UserPsets.txt", title: "IFC 사용자 정의 속성 세트",
+    role: ".rvt를 IFC로 다시 내보낼 때 해체 공법 속성이 사라지지 않게 합니다.",
+    where: "Revit 파일 > 내보내기 > IFC > 설정 수정 > 특성 세트 > ‘사용자 정의 특성 세트 내보내기’에서 이 파일을 고릅니다." },
+];
+const revitReadme = () => `\ufeffReClaim pyRevit 설치 파일 (${REVIT_FILES_DATE} · ${REVIT_FILES_TAG})
+
+1. ReClaim.extension 폴더를 pyRevit 확장 폴더에 넣습니다.
+   - 이미 ReClaim.extension을 쓰고 있다면 같은 위치에 덮어씁니다.
+   - 처음이면 pyRevit 설정 > Custom Extension Directories에 이 폴더가 있는 위치를 추가합니다.
+2. pyRevit 탭에서 Reload를 누르면 ReClaim 탭 > 해체분석 > 비교시트 버튼이 보입니다.
+3. 사이트 내보내기에서 'Revit용 결과 다운로드'로 받은 .reclaim.json을 비교시트 버튼으로 엽니다.
+4. .rvt를 IFC로 다시 내보낼 때는 ReClaim_IFC_UserPsets.txt를
+   IFC 설정 수정 > 특성 세트 > '사용자 정의 특성 세트 내보내기'에 지정합니다.
+
+사이트가 업데이트되면 이 파일들도 다시 받아 바꿔 주세요.
+`;
+
+const revitVersionText = () => `항상 사이트에 올라간 최신 파일을 받습니다${REVIT_FILES_DATE ? ` (${REVIT_FILES_DATE} 갱신 · ${REVIT_FILES_TAG})` : ""}.`;
+
+async function loadRevitFiles() {
+  try {
+    const res = await fetch("assets/data/revit-files.json", { cache: "no-cache" });
+    if (!res.ok) return;
+    const info = await res.json();
+    if (typeof info.version === "string") REVIT_FILES_TAG = info.version;
+    if (typeof info.updated === "string") REVIT_FILES_DATE = info.updated;
+  } catch { /* 버전을 못 읽어도 다운로드는 된다 */ }
+}
+
+function revitKitSection() {
+  return `<section class="card workspace-panel revit-kit"><div class="revit-kit-head"><div><h2>pyRevit 설치 파일</h2>
+      <p class="caption muted">Revit에서 결과를 기록하고 시트를 만들 때 쓰는 파일입니다. ${revitVersionText()}</p></div>
+      <button class="btn btn-primary" data-act="revit-kit">전체 받기 (ZIP) ↓</button></div>
+    <div class="revit-kit-files">${REVIT_FILES.map(f => `<article class="revit-kit-file">
+      <div><b>${f.title}</b><span class="mono">${f.name}</span></div>
+      <p>${f.role}</p><p class="caption muted">${f.where}</p>
+      <a class="btn btn-outline" href="revit/${f.src}?v=${REVIT_FILES_TAG}" download="${f.name}">받기 ↓</a>
+    </article>`).join("")}</div>
+    <p class="caption muted">ZIP에는 pyRevit 확장 폴더 구조(<span class="mono">ReClaim.extension › ReClaim.tab › 해체분석.panel › 비교시트.pushbutton</span>)와 설치 안내(README.txt)가 들어 있습니다.</p>
+  </section>`;
+}
+
+// 머리글 'pyRevit 설치 파일' 메뉴: 처음 들어온 화면에서도 바로 받을 수 있게 한다.
+function revitKitMenu() {
+  return `<h3>pyRevit 설치 파일</h3>
+    <p>Revit에서 해체 결과를 기록하고 RC 시트를 만들 때 필요한 파일입니다. ${revitVersionText()}</p>
+    <button type="button" class="kit-zip" data-act="revit-kit">전체 받기 (ZIP) ↓</button>
+    <ul>${REVIT_FILES.map(f => `<li><div><b>${f.title}</b><span>${f.name}</span></div>
+      <a href="revit/${f.src}?v=${REVIT_FILES_TAG}" download="${f.name}">받기</a></li>`).join("")}</ul>
+    <p>ZIP을 풀어 <b>ReClaim.extension</b> 폴더를 pyRevit 확장 폴더에 덮어쓰고 Reload 하세요. 자세한 순서는 ZIP 안 README.txt와 내보내기 화면에 있습니다.</p>`;
+}
+
+async function downloadRevitKit() {
+  const files = await Promise.all(REVIT_FILES.map(async f => {
+    const res = await fetch(`revit/${f.src}?v=${REVIT_FILES_TAG}`, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`${f.name}을(를) 받지 못했습니다 (${res.status}).`);
+    return { name: f.zip, data: new Uint8Array(await res.arrayBuffer()) };
+  }));
+  const { makeZip } = await import("./zip.js?v=revit-kit-20261210");
+  const zip = makeZip([...files, { name: "README.txt", data: revitReadme() }]);
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([zip], { type: "application/zip" })), download: "ReClaim_pyRevit.zip" });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 function exportTab(d) {
-  if (!d) return empty();
+  if (!d) return empty() + revitKitSection();
   if (d.comparisonLimit) return planLimitNotice(d);
   if (d.openSteelFrame) return openSteelNotice(d);
   const res = state.source === "ifc" ? exportElementRows(d) : [];
   const count = d.classified.filter(element => /^[1-9][0-9]*$/.test(String(element.tag ?? ""))).length;
   const preview = res.filter(r => r.category !== "adjustment").sort((a, b) => b.revenue - a.revenue).slice(0, 12);
   preview.push(...res.filter(r => r.category === "adjustment"));
-  const { crush, selective } = d.cmp;
   const exportVerdict = recommendationVerdict(d);
-  const sheet = (result, kind, label) => {
-    const delta = result.total - crush.total;
-    const recovery = (result.recovery.rate - crush.recovery.rate) * 100;
-    const carbon = crush.carbon.net - result.carbon.net;
-    const metric = (label, value) => `<div><small>${label}</small><strong>${value}</strong></div>`;
+  const sheet = (kind) => {
+    const c = conclusionData(d, kind === "manual");
+    const metric = ([label, value]) => `<div><small>${label}</small><strong>${value}</strong></div>`;
     return `<article class="export-sheet" data-scenario="${kind}">
       <div class="export-sheet-heading"><b>ReClaim</b><span>해체 공법 분석</span></div>
       <p class="caption muted">${esc(state.source === "ifc" ? state.fileName : state.usage)} · ${esc(d.comparisonScope)}</p>
       <h2>부재별 해체 계획<br>분석 결론</h2>
-      <div class="export-metrics">
-        ${metric(d.ifcInputBasis?.materialsOnly ? "자재 순비용 차이" : "예상 순비용 차이", won(delta))}
-        ${metric("고품질 회수율 변화", `${recovery >= 0 ? "+" : "−"}${num(Math.abs(recovery), 1)}%p`)}
-        ${metric("예상 탄소 감축량", `${tco2(carbon)} tCO₂`)}
-      </div>
-      <div class="export-conclusion"><h3>${label} · ${esc(d.plans.baseline.label)} 대비</h3>
-        <p>${d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용"} ${mil(result.total, 2)}백만원 · 고품질 회수율 ${pct(result.recovery.rate)} · 공기 ${workdayLabel(d, result.days)}</p>
+      <div class="export-metrics">${c.metrics.map(metric).join("")}</div>
+      <div class="export-conclusion"><h3>${c.label} · ${esc(c.baseline)} 대비</h3>
+        <p>${c.line}</p>
         ${kind === "recommended" ? `<p>${verdictBadge(exportVerdict)} ${verdictNote(exportVerdict)}</p>` : ""}
         ${d.review.length ? `<p class="caption muted">현장 자료 확인이 필요한 예상 결과입니다. 세부 사항은 분석 자료에서 확인할 수 있습니다.</p>` : ""}
       </div>
@@ -2724,17 +3097,16 @@ function exportTab(d) {
     ${ifcBasisNotice(d)}
     <div class="export-workbench">
       <section class="card workspace-panel export-preview"><h2>결론 미리보기</h2>
-        ${sheet(selective, "recommended", "추천 조합")}
-        ${d.manualResult ? sheet(d.manualResult, "manual", "내 선택") : ""}
+        ${sheet("recommended")}
+        ${d.manualResult ? sheet("manual") : ""}
       </section>
       <section class="card workspace-panel export-settings"><h2>출력 설정</h2>
         <div class="export-options no-print">
           <h3>보고서에 사용할 조합</h3>
           ${d.manualResult ? scenarioPicker("report", "보고서 조합", d.ifcInputBasis && state.reportUsesManual) : "<p>추천 조합</p>"}
           <p class="caption muted">인쇄 창에서 ‘PDF로 저장’을 선택하면 보고서를 PDF로 저장할 수 있습니다.</p>
-          ${d.manualResult ? `<button class="btn btn-outline" data-scenario="manual" data-act="print-manual">내 선택 보고서 인쇄 · PDF</button>` : ""}
           <button class="btn btn-outline" data-scenario="recommended" data-act="print">보고서 인쇄 · PDF</button>
-          <button class="btn btn-outline" data-act="print-detail">상세 보고서 인쇄 · A1</button>
+          <button class="btn btn-report" data-act="print-detail">PDF (A1) <small>표지 · 부재별 결과 · 공법 3D · 층별 평면도</small></button>
         </div>
         <div class="export-downloads no-print">
           <h3>결과 파일</h3>
@@ -2742,18 +3114,21 @@ function exportTab(d) {
           <p class="caption muted">${d.ifcInputBasis ? "요약 JSON, Revit용 파일과 CSV에는 위에서 고른 조합의 공법과 계산 결과가 들어갑니다."
             : state.source === "ifc" ? `요약 JSON은 추천 조합 기준이고, Revit용 파일과 CSV의 적용 공법은 ${d.manualResult ? "위에서 고른 보고서 조합" : "추천 조합"} 기준입니다.` : "JSON은 추천 조합 기준으로 저장됩니다."}</p>
           ${state.source === "ifc" ? `<button class="btn btn-outline" data-act="revit">Revit용 결과 다운로드</button>
-          <button class="btn btn-outline" data-act="csv">부재별 결과 CSV</button>` : ""}
+          <button class="btn btn-outline" data-act="csv">부재별 결과 CSV</button>
+          ${state.model?.meshes?.length ? `<button class="btn btn-outline btn-video" data-act="video"${videoJob ? " disabled" : ""}>해체 3D 시뮬레이션 영상 (.avi) ↓</button>
+          <p class="caption muted" id="video-status" role="status">${videoJob ? esc(videoJob.text) : `공법 지도의 ‘해체 과정 재생’ 전체(약 1분)를 1280×720 영상으로 만듭니다. 만드는 동안 이 탭을 열어 두세요.`}</p>` : ""}` : ""}
         </div>
       </section>
     </div>
     <details class="card workspace-panel"><summary>요약 JSON 보기</summary><pre class="mono" style="margin-top:12px;white-space:pre-wrap">${esc(JSON.stringify(summary(d), null, 2))}</pre></details>
+    ${revitKitSection()}
     ${state.source === "ifc" ? `<section class="card workspace-panel"><h2>Revit에 결과 넣기</h2>
       <p>숫자형 Revit ID가 담긴 부재 ${num(count)}개 / ${num(d.classified.length)}개. ${count === 0 ? "원본 Revit 모델의 부재 ID를 포함한 IFC를 사용해야 부재 속성을 기록할 수 있습니다." : "실제 기록 가부는 Revit에서 원본 부재와 대조합니다."}</p>
       <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
         <li><strong>Revit용 결과 다운로드</strong>로 부재별 결과, 순비용 요약, 공법별 비용 구성 그래프가 담긴 파일을 받습니다.</li>
-        <li>최신 공유 매개변수 파일과 가져오기 스크립트를 같은 폴더에 둡니다. <a href="revit/ReClaim_SharedParams.txt?v=demolition-seq-20261212" download="ReClaim_SharedParams.txt">공유 매개변수 다운로드</a> · <a href="revit/write_results.py?v=demolition-seq-20261212" download="write_results.py">가져오기 스크립트 다운로드</a></li>
+        <li>위 <b>pyRevit 설치 파일</b>에서 받은 스크립트와 공유 매개변수 파일을 <span class="mono">비교시트.pushbutton</span> 폴더에 같이 둡니다. 사이트가 바뀌면 이 파일들도 다시 받으세요.</li>
         <li>Revit에서 원본 모델을 열고 pyRevit으로 가져오기 스크립트를 실행한 뒤 <span class="mono">.reclaim.json</span> 파일을 고릅니다. 부재마다 적용 공법(<span class="mono">RC_PlanMethod</span>), 성상, 중량, 처리비와 매각수익이 기록됩니다.</li>
-        <li>기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
+        <li>PDF (A1)에도 Revit과 같은 <b>RC-01~03</b>, <b>RC-04</b>(공법 3D·범례), <b>RC-05~</b>(층별 공법 평면도)가 모두 들어갑니다. 기존 <b>RC-01~03</b> 시트를 유지하고, <b>RC-04</b>에는 공법별 색상을 적용한 3D 뷰와 범례를 배치합니다. 모델에 있는 레벨은 <b>평면도_1F</b>, <b>평면도_2F</b>, <b>평면도_RF</b>, <b>평면도_GL</b>처럼 각각 별도 시트에 배치합니다.</li>
         <li>.rvt로 저장합니다.</li>
       </ol></section>
       ${methodMapSection(d)}
@@ -2841,168 +3216,154 @@ function sequenceSection(d) {
   </section>`;
 }
 
-const SEQ_MIME = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
-const lerpHex = (a, b, k) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
-
-function seqButtons() {
-  const play = $('[data-act="seq-play"]'), rec = $('[data-act="seq-record"]');
-  if (play) play.textContent = seqRun && !seqRun.recorder ? "■ 재생 멈춤" : "▶ 해체 순서 재생";
-  if (rec) rec.textContent = seqRun?.recorder ? "■ 녹화 멈추고 저장" : "● 영상으로 저장";
-  if (play) play.disabled = Boolean(seqRun?.recorder);
-  if (rec) rec.disabled = Boolean(seqRun && !seqRun.recorder);
-}
-
-function stopSequence({ save = true } = {}) {
-  const run = seqRun;
-  if (!run) return;
-  seqRun = null;
-  cancelAnimationFrame(run.raf);
-  if (run.recorder) {
-    run.save = save;
-    if (run.recorder.state !== "inactive") run.recorder.stop();
-  }
-  mapViewer?.setAutoRotate(false);
-  const caption = $("#seq-caption");
-  if (caption) caption.hidden = true;
-  if (mapState.d && mapViewer) mapViewer.recolor(mapColorOf(methodById(mapState.d.classified, mapPlanOf(mapState.d))));
-  seqButtons();
-}
-
-function drawSeqOverlay(ctx, w, h, lines, progress, legend) {
-  const s = w / 960;
-  ctx.fillStyle = "rgba(23,38,58,0.82)";
-  ctx.fillRect(0, 0, w, 64 * s);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `600 ${22 * s}px sans-serif`;
-  ctx.fillText(lines[0], 18 * s, 28 * s);
-  ctx.font = `${15 * s}px sans-serif`;
-  ctx.fillText(lines[1], 18 * s, 52 * s);
-  ctx.fillStyle = "rgba(23,38,58,0.18)";
-  ctx.fillRect(0, h - 8 * s, w, 8 * s);
-  ctx.fillStyle = "#3f7fd6";
-  ctx.fillRect(0, h - 8 * s, w * Math.min(1, progress), 8 * s);
-  ctx.font = `${13 * s}px sans-serif`;
-  legend.forEach(([label, color], i) => {
-    const y = h - (22 + 20 * (legend.length - 1 - i)) * s;
-    ctx.fillStyle = color;
-    ctx.fillRect(14 * s, y - 11 * s, 12 * s, 12 * s);
-    ctx.fillStyle = "#17263a";
-    ctx.fillText(label, 32 * s, y);
-  });
-}
-
-function playSequence(d, record) {
-  stopSequence({ save: false });
-  const status = $("#seq-status");
-  if (!mapViewer || !d) { if (status) status.textContent = "3D 모델이 아직 준비되지 않았습니다."; return; }
-  const seq = exportSequence(d);
-  if (!seq.tasks.length) { if (status) status.textContent = "해체 순서를 만들 부재가 없습니다."; return; }
-  const plan = mapPlanOf(d);
-  const base = mapColorOf(methodById(d.classified, plan));
-  const seconds = Math.min(60, Math.max(16, seq.tasks.length * 2.4));
-  const spans = playbackTimeline(seq.tasks, seconds);
-  const lead = 1.2, tail = 1.8;
-  const totals = methodTotals(d.classified, plan);
-  const legend = MAP_KEYS.filter(({ key }) => totals.has(key) && !mapState.hidden.has(key)).map(({ label, color }) => [label, color]);
-  const run = { raf: 0, recorder: null, save: true };
-  if (record) {
-    const type = typeof MediaRecorder === "undefined" ? null : SEQ_MIME.find(t => MediaRecorder.isTypeSupported?.(t));
-    const source = mapViewer.canvas;
-    if (!type || !source) { if (status) status.textContent = "이 브라우저는 영상 저장을 지원하지 않습니다. 최신 Chrome·Edge·Safari에서 다시 시도하세요."; return; }
-    run.comp = Object.assign(document.createElement("canvas"), { width: source.width, height: source.height });
-    run.ctx = run.comp.getContext("2d");
-    const chunks = [];
-    run.recorder = new MediaRecorder(run.comp.captureStream(30), { mimeType: type, videoBitsPerSecond: 8_000_000 });
-    run.recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    run.recorder.onstop = () => {
-      if (!run.save || !chunks.length) return;
-      const ext = type.startsWith("video/mp4") ? "mp4" : "webm";
-      const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(chunks, { type })), download: `${name}_해체순서.${ext}` });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      const s = $("#seq-status");
-      if (s) s.textContent = `영상(${ext.toUpperCase()})을 저장했습니다.`;
-    };
-    run.recorder.start(250);
-    mapViewer.setAutoRotate(true, 1.0);
-  }
-  seqRun = run;
-  seqButtons();
-  if (status) status.textContent = record ? "녹화 중입니다. 끝나면 영상 파일이 자동으로 내려받아집니다." : "";
-  const caption = $("#seq-caption");
-  const t0 = performance.now();
-  const frame = now => {
-    if (seqRun !== run) return;
-    if (!mapViewer || !$("#method-viewer")?.isConnected) return stopSequence({ save: false });
-    const t = (now - t0) / 1000 - lead;
-    const blink = 0.5 + 0.5 * Math.sin(now / 110);
-    mapViewer.recolor(id => {
-      const c = base(id);
-      if (c == null) return null;
-      const st = elementStateAt(seq.byId.get(id), spans, t);
-      if (st === "done") return null;
-      if (st === "wait") return c;
-      const color = Array.isArray(c) ? c[0] : c;
-      return lerpHex(color, "#fff2a8", 0.35 + 0.45 * blink);
-    });
-    const i = Math.max(0, spans.findIndex(span => t < span.to));
-    const finished = t >= spans.at(-1).to;
-    const task = seq.tasks[finished ? seq.tasks.length - 1 : t < 0 ? 0 : i];
-    const span = spans[finished ? seq.tasks.length - 1 : i];
-    const p = t < 0 ? 0 : finished ? 1 : (t - span.from) / (span.to - span.from);
-    const day = finished ? seq.totalDays : t < 0 ? 0 : Math.min(task.endDay + 1, Math.floor(task.startDay + p * task.days) + 1);
-    const lines = t < 0 ? ["해체 전", `${mapScenarioLabel(d)} · ${seq.tasks.length}단계 · 공기 ${seq.totalDays}일${seq.assumedDays ? "(가정)" : ""}`]
-      : finished ? ["해체 완료", `${seq.tasks[0].start} ~ ${seq.tasks.at(-1).end} · 공기 ${seq.totalDays}일${seq.assumedDays ? "(가정)" : ""}`]
-      : [task.name, `${task.start} ~ ${task.end} · 작업일 ${day} / ${seq.totalDays}일`];
-    if (caption) { caption.hidden = false; caption.innerHTML = `<b>${esc(lines[0])}</b><span>${esc(lines[1])}</span><i style="width:${(100 * day / seq.totalDays).toFixed(1)}%"></i>`; }
-    if (run.recorder) {
-      mapViewer.renderNow();
-      const { comp, ctx } = run;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, comp.width, comp.height);
-      ctx.drawImage(mapViewer.canvas, 0, 0, comp.width, comp.height);
-      drawSeqOverlay(ctx, comp.width, comp.height, lines, day / seq.totalDays, legend);
-    }
-    if (t >= spans.at(-1).to + tail) return stopSequence({ save: true });
-    run.raf = requestAnimationFrame(frame);
-  };
-  run.raf = requestAnimationFrame(frame);
-}
 
 function methodMapSection(d) {
   if (state.source !== "ifc" || !state.model?.meshes?.length) return "";
   const plan = mapPlanOf(d);
   const { floors, plan: planSvg } = methodMapPlan(d, plan);
+  const detailLevels = mapLevels(d.classified, state.model.storeys);
   return `<section class="card workspace-panel method-map" id="method-map">
     <div class="method-map-head"><h2>부재별 해체 공법 지도</h2>
       <p class="caption muted"><b data-map-scenario>${mapScenarioLabel(d)}</b> 기준으로 부재마다 적용되는 공법을 색으로 표시합니다. 범례를 누르면 그 공법을 숨기거나 다시 보입니다.</p></div>
     <div class="map-legend" id="map-legend">${methodMapLegend(d, plan)}</div>
     <div class="method-map-views">
-      <figure class="method-map-3d"><figcaption>입체 모델 <small>끌어서 돌리고 휠로 확대</small></figcaption>
-        <div class="viewer method-viewer" id="method-viewer"><div class="seq-caption" id="seq-caption" hidden></div><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div></div>
-        <div class="seq-bar no-print"><button type="button" class="btn btn-sm btn-secondary" data-act="seq-play">▶ 해체 순서 재생</button>
-          <button type="button" class="btn btn-sm btn-outline" data-act="seq-record">● 영상으로 저장</button>
-          <span class="caption muted" id="seq-status">선행 분리 → 위층부터 구조체 순서로 부재가 사라집니다.</span></div></figure>
-      <figure class="method-map-plan"><figcaption>층별 평면도 <small>위에서 내려다본 모습</small></figcaption>
-        <div class="map-floors no-print" id="map-floors">${floors}</div>
-        <div class="map-plan" id="map-plan">${planSvg}</div></figure>
+      <figure class="method-map-3d" id="map-playback"><figcaption>건물 전체 <small>전체 해체 진행</small></figcaption>
+        <div class="viewer method-viewer" id="method-viewer"><div class="pick" id="method-pick">부재를 누르면 적용 공법이 나옵니다.</div>
+          ${playerControls("건물 전체 재생 시간", "예상 해체 순서")}</div>
+        <div class="map-playback-demos no-print" role="group" aria-label="공법 동작 미리보기">
+          <span>공법 동작 미리보기</span>
+          ${["crush", "cut", "mech", "opening"].map(key => `<button type="button" class="btn btn-sm btn-outline" data-playback-demo="${key}" disabled><i aria-hidden="true" style="background:${DEMOLITION_COLORS[key]}"></i>${MAP_LABEL[key]}</button>`).join("")}
+        </div>
+        <p class="caption muted">건물 전체의 예상 해체 순서입니다. 같은 공법이 반복되는 층은 묶어 보여줍니다.</p></figure>
+      <figure class="method-map-3d" id="map-floor-playback"><figcaption>층별 상세 <small id="map-detail-title"></small></figcaption>
+        <label class="map-detail-floor no-print">상세 층 <select id="map-detail-floor" ${detailLevels.length ? "" : "disabled"}>
+          ${detailLevels.map(level => `<option value="${esc(level.key)}">${esc(level.label)}</option>`).join("")}
+        </select></label>
+        <div class="viewer method-viewer" id="method-detail-viewer">${playerControls("이 층의 재생 시간", "층별 해체 재생")}</div></figure>
     </div>
+    <details class="map-floor-drawing"><summary>층별 평면도</summary>
+      <div class="map-floors no-print" id="map-floors">${floors}</div>
+      <div class="map-plan" id="map-plan">${planSvg}</div></details>
   </section>`;
 }
 
-function mapColorOf(methods) {
+// 유튜브식 재생 막대: 3D 화면 아래쪽에 겹친다. 재생 중에는 얇은 진행선으로 접혀 화면을 가리지 않는다.
+const PLAYER_ICONS = `<svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>
+  <svg data-icon="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>
+  <svg data-icon="replay" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1.5L7 6l5 4.5V7a5.5 5.5 0 1 1-5.5 5.5h-2A7.5 7.5 0 1 0 12 5z"/></svg>`;
+function playerControls(rangeLabel, groupLabel) {
+  return `<div class="map-player no-print" role="group" aria-label="${groupLabel}">
+    <div class="mp-track"><div class="mp-segs" data-playback-segments></div><span class="mp-knob" aria-hidden="true"></span>
+      <input class="mp-range" type="range" min="0" max="1" value="0" step="1" aria-label="${rangeLabel}" data-playback-position disabled></div>
+    <div class="mp-labels" role="group" aria-label="층별 타임라인" data-playback-chapters></div>
+    <div class="mp-row">
+      <button type="button" class="mp-btn" data-playback-play data-state="play" aria-label="재생" title="재생" disabled>${PLAYER_ICONS}</button>
+      <button type="button" class="mp-btn" data-playback-reset aria-label="처음으로" title="처음으로" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h2.5v15H5zM20 4.5v15L9 12z"/></svg></button>
+      <span class="mp-time" data-playback-time>0.0 / 0.0초</span>
+      <p class="mp-caption" data-playback-caption role="status">3D 모델 불러오는 중</p>
+      <div class="mp-speed"><button type="button" class="mp-rate" data-playback-rate-toggle aria-haspopup="menu" aria-expanded="false" title="재생 속도" aria-label="재생 속도">1×</button>
+        <div class="mp-rate-menu" role="menu" aria-label="재생 속도" hidden>${PLAYBACK_RATES.map(rate => `<button type="button" role="menuitemradio" aria-checked="false" data-playback-rate="${rate}">${rate}×</button>`).join("")}</div></div>
+    </div></div>`;
+}
+
+function mapPlaybackState(id, playback) {
+  if (!playback) return "waiting";
+  if (playback.preview?.id === id) return "working";
+  const stage = playback.stageById.get(id);
+  if (stage === undefined || stage > playback.frame) return "waiting";
+  if (stage < playback.frame) return "removed";
+  const shot = playback.shotOrder.get(id);
+  if (shot !== undefined && shot < playback.shotAt) return "removed";
+  const repeated = playback.repeatOrder.get(id);
+  if (repeated === undefined || repeated === playback.repeatAt) return "working";
+  return repeated < playback.repeatAt ? "removed" : "waiting";
+}
+
+function mapColorOf(methods, playback = null) {
   return id => {
     const key = methods.get(id);
+    if (playback?.preview) return playback.preview.id === id ? DEMOLITION_COLORS[playback.preview.method] : null;
     if (!key || mapState.hidden.has(key)) return null;
+    const phase = mapPlaybackState(id, playback);
+    if (phase === "removed") return null;
+    if (phase === "working") return DEMOLITION_COLORS[key] ?? MAP_COLOR[key];
     if (key === "together") return [MAP_COLOR.together, 0.28];
     if (key === "opening") return [MAP_COLOR.opening, 0.7];
     return MAP_COLOR[key];
   };
 }
 
+function mountFloorPlayback(createViewer, model, methods, byId, timeline) {
+  const select = $("#map-detail-floor"), title = $("#map-detail-title"), controls = $("#map-floor-playback");
+  const byFloor = new Map();
+  for (const el of byId.values()) if (Number.isInteger(el.storeyIndex) && el.storeyIndex > 0 && timeline.stageById.has(el.expressID)) {
+    if (!byFloor.has(el.storeyIndex)) byFloor.set(el.storeyIndex, new Set());
+    byFloor.get(el.storeyIndex).add(el.expressID);
+  }
+  const detailViewer = createViewer($("#method-detail-viewer"), model, () => null, null,
+    { keepHidden: true, demolition: true, grid: false });
+  let disposeFloor;
+
+  function chooseFloor() {
+    disposeFloor?.();
+    const level = Number(select.value), ids = byFloor.get(level) ?? new Set();
+    const floorTimeline = floorDemolitionTimeline(timeline, ids, methods, model.meshes, (id, method) => {
+      const el = byId.get(id);
+      return `${CATEGORY_LABEL[el?.category] ?? "부재"} · ${MAP_LABEL[method] ?? "해체"}`;
+    });
+    title.textContent = ids.size ? `${select.selectedOptions[0]?.textContent} · 층 전체 시점` : "이 층에 재생할 부재가 없습니다.";
+    detailViewer.focusFloor(level, ids);
+    let motion = null;
+    disposeFloor = mountDemolitionPlayback(controls, floorTimeline, {
+      playLabel: "이 층 해체 재생",
+      demos: new Map(),
+      onFrame({ frame, stage, stageById }) {
+        const current = stage?.focus;
+        const method = methods.get(current);
+        motion = method ? id => id === current && (method === "together" ? "crush" : method) : null;
+        detailViewer.recolor(id => {
+          const index = stageById.get(id);
+          if (index === undefined || index < frame) return null;
+          const key = methods.get(id);
+          if (id === current) return DEMOLITION_COLORS[key] ?? MAP_COLOR[key];
+          const category = byId.get(id)?.category;
+          if (category === "roof" || category === "slab") return [MAP_COLOR[key], 0.27];
+          return MAP_COLOR[key];
+        });
+      },
+      onProgress(progress, reduceMotion) {
+        detailViewer.demolitionFrame(motion, reduceMotion ? 0 : progress);
+      },
+    });
+  }
+
+  if (byFloor.has(timeline.representative)) select.value = String(timeline.representative);
+  select.onchange = chooseFloor;
+  chooseFloor();
+  return () => { disposeFloor?.(); select.onchange = null; detailViewer.dispose(); };
+}
+
+function paintMethodPlayback(methods) {
+  const playback = mapState.playback;
+  const color = mapColorOf(methods, playback);
+  const focus = playback?.preview?.id ?? playback?.stage?.shots?.[playback.shotAt] ?? playback?.stage?.focus;
+  const method = playback?.preview?.method ?? methods.get(focus);
+  mapState.motion = focus !== undefined && method ? id => id === focus && (method === "together" ? "crush" : method) : null;
+  mapViewer?.recolor(color);
+  mapViewer?.demolitionFrame(mapState.motion, mapState.progress);
+  for (const element of $("#map-plan").querySelectorAll("[data-map-element]")) {
+    const id = Number(element.dataset.mapElement);
+    const phase = mapPlaybackState(id, playback);
+    element.classList.toggle("is-demolished", phase === "removed");
+    element.classList.toggle("is-demolishing", phase === "working");
+    if (phase === "working") {
+      const method = playback?.preview?.id === id ? playback.preview.method : methods.get(id);
+      element.style.setProperty("--demolition-color", DEMOLITION_COLORS[method] ?? MAP_COLOR[method]);
+    }
+  }
+}
+
 function updateMethodMap() {
-  stopSequence({ save: false });
   const d = mapState.d;
   if (!d || !$("#method-map")) return;
   const plan = mapPlanOf(d);
@@ -3011,27 +3372,85 @@ function updateMethodMap() {
   $("#map-floors").innerHTML = floors;
   $("#map-plan").innerHTML = planSvg;
   $("[data-map-scenario]").textContent = mapScenarioLabel(d);
-  mapViewer?.recolor(mapColorOf(methodById(d.classified, plan)));
+  paintMethodPlayback(methodById(d.classified, plan));
 }
 
 async function mountMethodMap(d) {
-  stopSequence({ save: false });
+  mapState.stopPlayback?.();
+  mapState.stopPlayback = mapState.playback = null;
+  mapState.stopFloorPlayback?.();
+  mapState.stopFloorPlayback = null;
+  mapState.motion = null;
+  mapState.progress = 0;
   mapViewer?.dispose(); mapViewer = null;
   mapState.d = d;
   const box = $("#method-viewer");
   if (!box || !d || !state.model) return;
+  const model = state.model;
+  const controls = $("#map-playback");
+  const methods = methodById(d.classified, mapPlanOf(d));
   const byId = new Map(d.classified.map(e => [e.expressID, e]));
   try {
-    const { createViewer } = await import("./viewer3d.js?v=demolition-seq-20261212");
+    const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
     if (!box.isConnected) return;
     const pick = box.querySelector("#method-pick");
-    mapViewer = createViewer(box, state.model, mapColorOf(methodById(d.classified, mapPlanOf(d))), id => {
+    mapViewer = createViewer(box, model, mapColorOf(methods), id => {
       const e = byId.get(id);
-      const key = e && methodById([e], mapPlanOf(d)).get(id);
+      const key = methods.get(id);
       pick.innerHTML = e ? `<strong style="color:${MAP_COLOR[key]}">● ${esc(MAP_LABEL[key] ?? "–")}</strong> · ${esc(CATEGORY_LABEL[e.category] ?? e.category)} ${esc(e.name)} · ${e.floor}층 · ${num(e.tons, 3)} t` : "부재를 누르면 적용 공법이 나옵니다.";
-    }, { keepHidden: true });
+    }, { keepHidden: true, demolition: true });
+    const timeline = guidedDemolitionTimeline(d.classified, methods, model.meshes, model.storeys ?? []);
+    try {
+      mapState.stopFloorPlayback = mountFloorPlayback(createViewer, model, methods, byId, timeline);
+    } catch {
+      $("#map-detail-floor").disabled = true;
+      $("#map-detail-title").textContent = "상세 3D 화면을 표시하지 못했습니다.";
+      $("#map-floor-playback [data-playback-caption]").textContent = "상세 3D 모델이 필요해 재생할 수 없습니다.";
+    }
+    const top = d.classified.filter(el => timeline.stageById.has(el.expressID))
+      .sort((a, b) => (b.storeyIndex ?? 0) - (a.storeyIndex ?? 0));
+    const structure = top.find(el => el.category === "wall" && ["crush", "cut", "mech"].includes(methods.get(el.expressID)))
+      ?? top.find(el => ["crush", "cut", "mech"].includes(methods.get(el.expressID)));
+    const opening = top.find(el => methods.get(el.expressID) === "opening" && el.category === "window")
+      ?? top.find(el => methods.get(el.expressID) === "opening");
+    const demos = new Map();
+    if (structure) for (const method of ["crush", "cut", "mech"]) {
+      const label = method === "mech" ? `${MAP_LABEL[method]} (대형 브레이커)` : MAP_LABEL[method];
+      demos.set(method, { id: structure.expressID, method, label });
+    }
+    if (opening) demos.set("opening", { id: opening.expressID, method: "opening", label: MAP_LABEL.opening });
+    mapState.stopPlayback = mountDemolitionPlayback(controls, timeline, {
+      demos,
+      onFrame(playback) {
+        playback.repeatAt = 0;
+        playback.repeatOrder = new Map(playback.stage?.repeat?.flatMap((row, index) => row.ids.map(id => [id, index])));
+        playback.shotAt = 0;
+        playback.shotOrder = new Map(playback.stage?.shots?.map((id, index) => [id, index]));
+        mapState.playback = playback;
+        mapState.progress = 0;
+        paintMethodPlayback(methods);
+        mapViewer?.focusDemolition(playback.preview?.id, playback.preview?.method);
+      },
+      onProgress(progress, reduceMotion) {
+        const playback = mapState.playback;
+        const shots = playback.stage?.shots?.length ?? 0;
+        const shot = shots ? Math.min(shots - 1, Math.floor(progress * shots)) : 0;
+        mapState.progress = reduceMotion ? 0 : shots ? progress * shots - shot : progress;
+        const repeated = playback.stage?.repeat;
+        const index = repeated ? Math.min(repeated.length - 1, Math.floor(progress * repeated.length)) : 0;
+        if (index !== playback.repeatAt || shot !== playback.shotAt) {
+          playback.repeatAt = index;
+          playback.shotAt = shot;
+          paintMethodPlayback(methods);
+        }
+        mapViewer?.demolitionFrame(mapState.motion, mapState.progress);
+      },
+    });
   } catch {
-    if (box.isConnected) box.querySelector("#method-pick").textContent = "3D 모델을 표시하지 못했습니다. 아래 평면도와 표는 사용할 수 있습니다.";
+    if (box.isConnected) {
+      box.querySelector("#method-pick").textContent = "3D 모델을 표시하지 못했습니다. 아래 평면도와 표는 사용할 수 있습니다.";
+      controls.querySelector("[data-playback-caption]").textContent = "3D 모델이 필요해 재생할 수 없습니다.";
+    }
   }
 }
 
@@ -3092,13 +3511,14 @@ async function printReport(d) {
   }));
   const elements = state.source === "ifc" ? named(exportElementRows(d), true) : [];
   const crushElements = state.source === "ifc" ? named(exportElementRows(d, "crush")) : [];
-  const [chartPng, modelPng] = await Promise.all([
+  const [chartPng, modelPng, planMethods] = await Promise.all([
     revitCostChart(d).catch(() => null),
     modelSnapshot(d).catch(() => null),
+    planMethodSheets(d).catch(() => null),
   ]);
   const report = $("#print-report") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "print-report" }));
   report.innerHTML = reportHtml({
-    summary: summary(d), elements, crushElements, unattributed: state.source === "ifc" ? unattributedCosts(d) : null, chartPng, modelPng,
+    summary: summary(d), elements, crushElements, unattributed: state.source === "ifc" ? unattributedCosts(d) : null, chartPng, modelPng, planMethods,
     costs: Object.fromEntries(["selective", "crush"].map((key) => {
       const { disposal, revenue } = exportResult(d, key);
       return [key, { disposal, revenue }];
@@ -3115,6 +3535,50 @@ async function printReport(d) {
   window.print();
 }
 
+// RC-04(공법 색 3D·범례)와 RC-05~(층별 공법 평면도) 자료. Revit용 결과와 같은 조합(mapPlanOf) 기준.
+async function planMethodSheets(d) {
+  if (state.source !== "ifc" || !state.model?.meshes?.length) return null;
+  const plan = mapPlanOf(d);
+  const methods = methodById(d.classified, plan);
+  if (!methods.size) return null;
+  const legend = rows => MAP_KEYS.filter(({ key }) => rows.has(key)).map(({ key, label, color }) => ({ key, label, color, ...rows.get(key) }));
+  const tally = list => {
+    const rows = new Map();
+    for (const el of list) {
+      const key = methods.get(el.expressID);
+      if (!key) continue;
+      const row = rows.get(key) ?? { count: 0, tons: 0 };
+      row.count++; row.tons += Number.isFinite(el.tons) ? el.tons : 0;
+      rows.set(key, row);
+    }
+    return rows;
+  };
+  const bounds = planBounds(state.model.meshes, new Set(methods.keys()));
+  const floors = mapLevels(d.classified, state.model.storeys).map(level => ({
+    name: level.label,
+    svg: floorPlanSvg({ meshes: state.model.meshes, classified: d.classified, floorKey: level.key, methods, bounds, dimensions: true, outline: true,
+      title: el => `${CATEGORY_LABEL[el.category] ?? el.category} ${el.name ?? ""}`.trim() })?.svg ?? "",
+    methods: legend(tally(d.classified.filter(el => String(el.storeyIndex) === level.key))),
+  })).filter(floor => floor.methods.length);
+  const color = id => {
+    const key = methods.get(id);
+    if (!key) return null;
+    if (key === "together") return [MAP_COLOR.together, 0.28];
+    if (key === "opening") return [MAP_COLOR.opening, 0.7];
+    return MAP_COLOR[key];
+  };
+  const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
+  document.body.append(box);
+  let modelPng = null;
+  try {
+    const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
+    const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
+    try { modelPng = view.snapshot(); } finally { view.dispose(); }
+  } finally { box.remove(); }
+  return { scenario: reportManual(d) ? "내 선택" : "추천 조합", methods: legend(tally(d.classified)), modelPng, floors: floorSheets(floors),
+    conclusion: conclusionData(d, reportManual(d)) };
+}
+
 // 보고서용 3D 그림: 분별 대상은 초록, 압쇄 대상은 회색으로 화면 밖에서 한 번 그린다.
 async function modelSnapshot(d) {
   if (!state.model) return null;
@@ -3123,7 +3587,7 @@ async function modelSnapshot(d) {
     : (id) => { const e = byId.get(id); if (!e || e.stream === "excluded") return null; return SEPARATED.has(e.stream) ? METHOD_COLOR.분별 : METHOD_COLOR.압쇄; };
   const box = Object.assign(document.createElement("div"), { style: "position:fixed;left:-10000px;top:0;width:1600px;height:1000px" });
   document.body.append(box);
-  const { createViewer } = await import("./viewer3d.js?v=demolition-seq-20261212");
+  const { createViewer } = await import("./viewer3d.js?v=team-sync-20261212");
   const view = createViewer(box, state.model, color, null, { width: 1600, height: 1000, animate: false, grid: false });
   try { return view.snapshot(); } finally { view.dispose(); box.remove(); }
 }
@@ -3138,13 +3602,7 @@ function printConclusion(d, manual) {
   const kind = manual ? "manual" : "recommended";
   const preview = $(`.export-sheet[data-scenario="${kind}"]`);
   if (!preview) return;
-  const plan = manual ? d.manualPlan : d.plans.best.plan;
-  const methods = [
-    ...STRUCT_GROUPS.map(({ key, label }) => [label, manual ? manualStructureLabel(d, key) : structMethodLabel(plan.structure[key])]),
-    ...(manual ? manualFloorOverrides(d) : floorPlanRows(d.floorSegments, plan)
-      .filter(row => plan.structureBySegment?.[row.key]).map(row => [row.label, structMethodLabel(row.method)])),
-    ...PLAN_GROUPS.map(({ key, label, on, off }) => [label, plan[key] ? on : off]),
-  ];
+  const methods = conclusionMethods(d, manual);
   const report = $("#print-report") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "print-report" }));
   const sheet = preview.cloneNode(true);
   sheet.classList.add("print-conclusion");
@@ -3167,7 +3625,7 @@ const HEAD = {
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
   methods: ["부재별 공법", "부재를 골라 적용할 공법과 예상 결과를 확인합니다."],
   compare: ["결과 비교", "일괄 압쇄와 내 선택을 기준으로 추천 조합을 비교합니다."],
-  ai: ["AI 추천", "해체계획서 사례 DB에서 비슷한 현장을 찾고, 공법 조합 계산과 주의사항을 모아 AI가 최종 추천안을 정리합니다."],
+  ai: ["AI 추천 공법", "해체계획서 사례 DB에서 비슷한 현장을 찾고, 공법 조합 계산과 주의사항을 모아 AI가 최종 추천안을 정리합니다."],
   insight: ["데이터 인사이트", "조합 전체와 단가 불확실성을 돌려 탄소 감축 비용, 결정의 강건성, 먼저 모아야 할 데이터를 찾습니다."],
   impact: ["환경 효과", "조합별 탄소 감축량과 자재 회수율을 확인합니다."],
   evidence: ["이 결론은 얼마나 믿을 만한가", "추천 조합과 일괄 압쇄의 비용 구성, 결론을 뒤집는 단가, 단가 변동 시뮬레이션과 상세 내역입니다."],
@@ -3181,7 +3639,7 @@ function render() {
     state.manualFloor = "";
   }
   const current = k => k === state.tab ? 'aria-current="step"' : "";
-  $("#tabs").innerHTML = TABS.map(([k, label], i) => `<button data-tab="${k}" ${current(k)}><span aria-hidden="true">0${i + 1}</span>${label}</button>`).join("");
+  $("#tabs").innerHTML = TABS.map(([k, label], i) => `<button data-tab="${k}" ${current(k)}${k === "ai" ? ' class="tab-ai"' : ""}><span aria-hidden="true">0${i + 1}</span>${k === "ai" ? AI_SPARK : ""}${label}</button>`).join("");
   $("#analysis-tabs").innerHTML = ANALYSIS_TABS.map(([k, label]) => `<button data-tab="${k}" ${current(k)}>${label}</button>`).join("");
   $("#analysis-menu").classList.toggle("is-current", ANALYSIS_TABS.some(([k]) => k === state.tab));
   const project = $("#project-label");
@@ -3213,6 +3671,8 @@ function render() {
 document.addEventListener("click", async (e) => {
   const menu = $("#analysis-menu");
   if (menu.open && !menu.contains(e.target)) menu.open = false;
+  const kitMenu = $("#revit-kit-menu");
+  if (kitMenu?.open && !kitMenu.contains(e.target)) kitMenu.open = false;
   const t = e.target.closest("[data-tab],[data-act],[data-color]");
   if (!t) return;
   if (t.dataset.tab) {
@@ -3233,11 +3693,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.color) { state.colorMode = t.dataset.color; return render(); }
-  if (t.dataset.act === "seq-play" || t.dataset.act === "seq-record") {
-    const recording = t.dataset.act === "seq-record";
-    if (seqRun && Boolean(seqRun.recorder) === recording) return stopSequence({ save: true });
-    return playSequence(mapState.d, recording);
-  }
   if (t.dataset.act === "seq-csv") {
     if (!mapState.d) return;
     const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
@@ -3336,6 +3791,24 @@ document.addEventListener("click", async (e) => {
     if (!Object.hasOwn(SORT_SCOPES, t.dataset.v) || state.sortScope === t.dataset.v) return;
     state.sortScope = t.dataset.v; sim = null; save(); return render();
   }
+  if (act === "drawing-page") {
+    const n = Number(t.dataset.v), job = drawingJob;
+    if (!job || job.status !== "pick") return;
+    if (job.selected.has(n)) job.selected.delete(n); else if (job.selected.size < MAX_DRAWING_PAGES) job.selected.add(n);
+    return drawingPaint();
+  }
+  if (act === "drawing-read") return readDrawingJob(t.dataset.v === "claude" ? "claude" : "gemini");
+  if (act === "drawing-back") { if (drawingJob) { drawingJob.status = drawingJob.doc ? "pick" : "error"; drawingPaint(); } return; }
+  if (act === "drawing-clear") { drawingJob?.doc?.destroy?.(); drawingJob = null; return drawingPaint(); }
+  if (act === "drawing-json") {
+    if (drawingJob?.result) download(drawingJob.fileName.replace(/\.pdf$/i, "") + "_AI판독.json", JSON.stringify(drawingJob.result.plan, null, 1), "application/json");
+    return;
+  }
+  if (act === "drawing-use") {
+    const job = drawingJob;
+    if (!job?.result) return;
+    return loadPlan(job.result.plan, `${job.fileName} (AI 판독)`);
+  }
   if (act === "ai-provider") {
     if (!PROVIDERS[t.dataset.v] || !providerInfo(t.dataset.v).ready || aiRun.running) return;
     aiProvider = t.dataset.v; store.setItem(AI_PROVIDER_KEY, aiProvider); return render();
@@ -3352,6 +3825,32 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "reset") { state.p = { ...defaults }; sim = null; save(); return render(); }
   if (["csv", "json", "revit"].includes(act) && !d?.cmp) return;
+  if (act === "video" && d && state.model) {
+    if (videoJob) return;
+    videoJob = { text: "영상 준비 중…" };
+    t.disabled = true;
+    videoStatus("영상 준비 중…");
+    try {
+      const { blob, name } = await recordDemolitionVideo(d);
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      videoJob = null;
+      videoStatus(`완료 · ${name} (${(blob.size / 1048576).toFixed(0)} MB)`);
+    } catch (error) {
+      videoJob = null;
+      videoStatus(`영상을 만들지 못했습니다: ${error.message}`);
+    } finally {
+      const button = $('[data-act="video"]');
+      if (button) button.disabled = false;
+    }
+    return;
+  }
+  if (act === "revit-kit") {
+    t.disabled = true;
+    try { await downloadRevitKit(); } catch (error) { alert(error.message); } finally { t.disabled = false; }
+    return;
+  }
   if (act === "revit" && state.source === "ifc") {
     const projectSummary = summary(d);
     const name = (state.fileName || "reclaim").replace(/\.ifc$/i, "").replace(/[<>:"/\\|?*]/g, "_");
@@ -3396,10 +3895,15 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "json") return download("reclaim_summary.json", JSON.stringify(summary(d), null, 2), "application/json");
   if (act === "print-detail" && d?.cmp) return printReport(d);
-  if ((act === "print" || act === "print-manual") && d?.cmp) return printConclusion(d, act === "print-manual");
+  if (act === "print" && d?.cmp) return printConclusion(d, false);
 });
 
 document.addEventListener("keydown", e => {
+  const kitMenu = $("#revit-kit-menu");
+  if (e.key === "Escape" && kitMenu?.open) {
+    kitMenu.open = false;
+    kitMenu.querySelector("summary").focus();
+  }
   const menu = $("#analysis-menu");
   if (e.key === "Escape" && menu.open) {
     menu.open = false;
@@ -3447,6 +3951,7 @@ document.addEventListener("change", async (e) => {
       state.reportUsesManual = t.value === "manual";
       return render();
     }
+    mountMethodMap(mapState.d);
     updateMethodMap();
     return;
   }
@@ -3539,6 +4044,7 @@ document.addEventListener("change", async (e) => {
     }
     sim = null; return render();
   }
+  if (t.id === "drawingfile" && t.files[0]) { const file = t.files[0]; t.value = ""; return startDrawing(file); }
   if (t.id === "planfile" && t.files[0]) {
     try { return loadPlan(JSON.parse(await t.files[0].text()), t.files[0].name); }
     catch (e) { state.error = `JSON을 읽지 못했습니다: ${e.message}`; return render(); }
@@ -3571,6 +4077,13 @@ document.addEventListener("change", async (e) => {
     if (meta.optional && !t.value) state.p[key] = -1;
     else if (!meta.locked && t.value && validRate(key, v)) state.p[key] = v;
     else return render();
+  }
+  else if (t.dataset.site && haulData) {
+    const level = t.dataset.site, value = t.value || undefined;
+    if (level === "sido") setSite(value ? { sido: value } : null, "manual");
+    else if (level === "sgg") setSite(value ? sggDistance(haulData, state.siteSido, value) : { sido: state.siteSido }, "manual");
+    else setSite(value ? findDong(haulData, value) : sggDistance(haulData, state.siteSido, state.siteSgg), "manual");
+    if (state.siteHaulKm == null) state.siteSource = undefined;
   }
   else if (t.dataset.set === "estimateServiceArea") state.estimateServiceArea = t.checked;
   else if (t.dataset.set === "cutScopeChecked" || /^cutReference(Common|Crush|Sel)$/.test(t.dataset.set)) state[t.dataset.set] = t.checked;
@@ -3636,6 +4149,7 @@ document.addEventListener("drop", async (e) => {
   if (!$("#drop")) return;
   e.preventDefault();
   const f = e.dataTransfer.files[0];
+  if (f && /\.pdf$/i.test(f.name)) return startDrawing(f);
   if (f) loadIfc(await f.arrayBuffer(), f.name);
 });
 
@@ -3649,4 +4163,10 @@ document.addEventListener("mousemove", (e) => {
   tip.style.top = e.clientY + 16 + "px";
 });
 
+const kitPop = $("#revit-kit-pop");
+if (kitPop) kitPop.innerHTML = revitKitMenu();
 render();
+loadRevitFiles().then(() => {
+  if (kitPop) kitPop.innerHTML = revitKitMenu();
+  if (state.tab === "export") render();
+});

@@ -491,6 +491,34 @@ function groundLevelY(api, model, W, storeys, scale) {
   }
 }
 
+// IfcCompoundPlaneAngleMeasure [도, 분, 초, 백만분의 1초] → 십진 도.
+// web-ifc 0.0.78은 {value: [37, 34, 24, 240000], type}로 주고, 각 원소가 {value}인 경우도 받는다.
+export function compoundAngle(parts) {
+  const list = Array.isArray(parts) ? parts : Array.isArray(parts?.value) ? parts.value : [];
+  const v = list.map(x => Number(x?.value ?? x));
+  if (!v.length || v.some(n => !Number.isFinite(n))) return null;
+  const [d = 0, m = 0, s = 0, us = 0] = v;
+  const sign = [d, m, s, us].some(n => n < 0) ? -1 : 1;
+  return sign * (Math.abs(d) + Math.abs(m) / 60 + (Math.abs(s) + Math.abs(us) / 1e6) / 3600);
+}
+
+// IfcPostalAddress → 한 줄 주소
+export function postalAddressText(address) {
+  if (!address) return "";
+  const text = x => String(x?.value ?? x ?? "").trim();
+  return [text(address.Country), text(address.Region), text(address.Town), ...(address.AddressLines ?? []).map(text), text(address.PostalBox)]
+    .filter(Boolean).join(" ");
+}
+
+// IfcSite의 RefLatitude/RefLongitude와 현장·건물 주소. 0,0(미입력)은 좌표 없음으로 본다.
+export function ifcSiteLocation({ site, siteAddress, buildingAddress } = {}) {
+  const lat = compoundAngle(site?.RefLatitude), lon = compoundAngle(site?.RefLongitude);
+  const hasCoord = lat != null && lon != null && !(lat === 0 && lon === 0);
+  const address = [postalAddressText(siteAddress), postalAddressText(buildingAddress)].filter(Boolean).join(" / ");
+  if (!hasCoord && !address) return null;
+  return { lat: hasCoord ? lat : null, lon: hasCoord ? lon : null, address };
+}
+
 export async function parseIfc(buffer) {
   const W = await import(CDN + "web-ifc-api.js");
   const api = new W.IfcAPI();
@@ -508,6 +536,10 @@ export async function parseIfc(buffer) {
     const [ua] = ids(W.IFCUNITASSIGNMENT);
     const units = ua ? api.GetLine(model, ua, true).Units || [] : [];
     const scale = lengthScale(units);
+    const lineOf = ref => { try { return ref?.value != null ? read(ref.value, true) : null; } catch { return null; } };
+    const [siteId] = ids(W.IFCSITE), [buildingLineId] = ids(W.IFCBUILDING);
+    const siteLine = siteId != null ? read(siteId) : null, buildingLine = buildingLineId != null ? read(buildingLineId) : null;
+    const site = ifcSiteLocation({ site: siteLine, siteAddress: lineOf(siteLine?.SiteAddress), buildingAddress: lineOf(buildingLine?.BuildingAddress) });
     const projectMass = units.find(u => enumOf(u.UnitType) === "MASSUNIT");
     const volumeUnit = units.find(u => enumOf(u.UnitType) === "VOLUMEUNIT");
     const projectVolume = volumeUnitM3(volumeUnit);
@@ -544,14 +576,15 @@ export async function parseIfc(buffer) {
       if (definitionType === W.IFCPROPERTYSET) {
         for (const service of serviceObjects) service.properties.push(id);
         const set = read(id);
-        const name = set.Name?.value;
+        // Revit 2027 사용자 정의 특성 세트는 표준(Pset_)과 구분하려고 이름 앞에 e를 붙여 내보낸다(ePset_…).
+        const name = String(set.Name?.value ?? "").replace(/^ePset_/, "Pset_");
         if (name === "Pset_DemolitionScope") {
           const remove = (set.HasProperties ?? []).map(ref => read(ref.value)).find(property => property.Name?.value === "RemoveInPlan");
           if (remove?.NominalValue?.value === false) for (const object of relation.RelatedObjects ?? []) retained.add(object.value);
         } else if (name === SCENARIO_MARKER || name === SCENARIO_ASSIGNMENT) {
           const properties = (set.HasProperties ?? []).map(ref => read(ref.value))
             .filter(property => property?.type === W.IFCPROPERTYSINGLEVALUE)
-            .map(property => ({ name: property.Name?.value, value: property.NominalValue?.name === "IFCLABEL" ? property.NominalValue.value : null }));
+            .map(property => ({ name: property.Name?.value, value: ["IFCLABEL", "IFCTEXT", "IFCIDENTIFIER"].includes(property.NominalValue?.name) ? property.NominalValue.value : null }));
           scenarioPropertySets.push({ name, objectIds: (relation.RelatedObjects ?? []).map(object => object.value), properties });
         }
       }
@@ -724,7 +757,7 @@ export async function parseIfc(buffer) {
     let survey = "";
     for (const id of ids(W.IFCPROPERTYSET)) {
       const properties = read(id);
-      if (properties.Name?.value !== "Pset_SurveyEvidence") continue;
+      if (String(properties.Name?.value ?? "").replace(/^ePset_/, "Pset_") !== "Pset_SurveyEvidence") continue;
       const source = (properties.HasProperties ?? []).map(ref => read(ref.value)).find(prop => prop.Name?.value === "Source");
       const title = source?.NominalValue?.value;
       if (typeof title === "string" && title.trim()) {
@@ -738,7 +771,7 @@ export async function parseIfc(buffer) {
     const groundY = groundLevelY(api, model, W, storeys, unitDefaults.length);
     const aboveHeight_m = ifcAboveGroundHeight(groundY, elements, storeys, elementFloorOf, topById);
     const scenario = ifcScenarioFromProperties(scenarioPropertySets, elements, ids(W.IFCBUILDING));
-    return { meshes, elements, services, size, floors, storeys, scenario, ...scopeGeometry(elements, size, storeys), ...buildingUse, lengthScale: scale, gross: grossArea(elements, size, floors),
+    return { meshes, elements, services, size, floors, storeys, scenario, site, ...scopeGeometry(elements, size, storeys), ...buildingUse, lengthScale: scale, gross: grossArea(elements, size, floors),
       retainedCount: elements.filter(el => el.removeInPlan === false).length,
       aboveHeight_m, aboveHeightBasis: aboveHeight_m == null ? null : "ifc-geometry",
       volumeCheck: volumeCheck(elements) };

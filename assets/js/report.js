@@ -1,4 +1,5 @@
-// 보고서 인쇄 · PDF: Revit의 RC-01, RC-02, RC-03 시트와 같은 구성을 A1 종이로 만든다.
+// 보고서 인쇄 · PDF: Revit의 RC-01~03(경제성·부재별 결과), RC-04(부재별 해체 공법 3D),
+// RC-05~(층별 공법 평면도) 시트와 같은 구성을 A1 종이로 만든다.
 // DOM을 쓰지 않는 순수 함수만 둔다 (HTML 문자열을 만든다).
 
 import { formatCostDifference } from "./charts.js?v=plan-combo-20261203";
@@ -174,6 +175,89 @@ function methodSheet(ctx, { number, name, heading, rows, costs, net, scope, fiel
   </section>`;
 }
 
+// Revit write_results.py의 floor_sheet_label과 같은 규칙: 층 이름 → 도면 약어 (1F, B1, RF, GL).
+export function floorSheetLabel(name) {
+  const raw = String(name ?? "").trim();
+  const token = raw.replace(/[\s._/-]+/g, "").toUpperCase();
+  if (["RF", "ROOF", "ROOFLEVEL", "옥상", "옥상층", "지붕", "지붕층"].includes(token)) return "RF";
+  if (["GL", "GROUND", "GROUNDLEVEL", "지면", "지표면", "지반", "지반면"].includes(token)) return "GL";
+  const basement = /^(?:B|BASEMENT|지하(?:층)?)0*([1-9][0-9]*)(?:F|층)?$/.exec(token);
+  if (basement) return `B${basement[1]}`;
+  const floor = /^(?:LEVEL|LVL|FLOOR|FL|F|지상(?:층)?)?0*([1-9][0-9]*)(?:FL|F|층)?$/.exec(token);
+  return floor ? `${floor[1]}F` : raw;
+}
+
+// RC-05부터 층마다 한 장. 같은 약어가 겹치면 (2), (3)을 붙인다 (Revit과 같은 규칙).
+export function floorSheets(floors, start = 5) {
+  const seen = new Map();
+  return floors.map((floor, i) => {
+    const label = floorSheetLabel(floor.name);
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    return { ...floor, number: `RC-${String(start + i).padStart(2, "0")}`, sheetName: `평면도_${n === 1 ? label : `${label} (${n})`}` };
+  });
+}
+
+function legendTable(methods, { share = true } = {}) {
+  const totalTons = methods.reduce((sum, m) => sum + (Number(m.tons) || 0), 0);
+  return `<table class="rp-legend-table"><thead><tr><th>색</th><th>해체 공법</th><th class="r">부재 수</th><th class="r">중량(t)</th>${share ? '<th class="r">중량 비율</th>' : ""}</tr></thead><tbody>
+    ${methods.map((m) => `<tr><td><i style="background:${esc(m.color)}"></i></td><td>${esc(m.label)}</td><td class="r">${(m.count ?? 0).toLocaleString("ko-KR")}</td><td class="r">${(Number(m.tons) || 0).toLocaleString("ko-KR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}</td>${share ? `<td class="r">${totalTons ? ((Number(m.tons) || 0) / totalTons * 100).toFixed(1) : "0.0"}%</td>` : ""}</tr>`).join("")}
+    </tbody><tfoot><tr><td></td><td>합계</td><td class="r">${methods.reduce((sum, m) => sum + (m.count ?? 0), 0).toLocaleString("ko-KR")}</td><td class="r">${totalTons.toLocaleString("ko-KR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}</td>${share ? '<td class="r">100%</td>' : ""}</tr></tfoot></table>`;
+}
+
+// '내 선택 보고서 인쇄 · PDF'와 같은 결론 숫자와 부재 그룹별 적용 공법 표
+function conclusionBlock(c) {
+  if (!c) return "";
+  return `<div class="rp-conclusion"><h3>부재별 해체 계획 · 분석 결론</h3>
+    <div class="rp-metrics">${c.metrics.map(([label, value]) => `<div><small>${esc(label)}</small><b>${esc(value)}</b></div>`).join("")}</div>
+    <p><b>${esc(c.label)} · ${esc(c.baseline)} 대비</b><br>${esc(c.line)}</p>
+    <table class="rp-method-table"><thead><tr><th>부재 그룹</th><th>적용 공법</th></tr></thead><tbody>
+      ${c.methods.map(([group, method]) => `<tr><th scope="row">${esc(group)}</th><td>${esc(method)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+// RC-04: 공법 색 3D + 범례 (Revit RC-04와 같은 구성)
+function rc04(ctx) {
+  const pm = ctx.planMethods;
+  return `<section class="rp-sheet rp-landscape">
+    <div class="rp-frame">
+      <div class="rp-body rp-plan">
+        <div class="rp-plan-head"><h1>RC-04&nbsp;&nbsp;부재별 해체 공법</h1><p>${esc(pm.scenario)} 기준 · 대상 IFC ${esc(ctx.summary.source)}</p></div>
+        <div class="rp-plan-main">
+          <div class="rp-box rp-figure"><h2>부재별 해체 공법 3D</h2>
+            ${pm.modelPng ? `<img src="${pm.modelPng}" alt="부재별 해체 공법 3D">` : '<p class="rp-empty">3D 그림을 만들지 못했습니다.</p>'}
+          </div>
+          <div class="rp-box rp-side"><h2>범례 · 건물 전체</h2>
+            ${legendTable(pm.methods)}
+            <p class="rp-note">색은 Revit RC-04 시트와 사이트 공법 지도와 같습니다. 층별 평면은 ${pm.floors.length ? `${esc(pm.floors[0].number)}${pm.floors.length > 1 ? `~${esc(pm.floors.at(-1).number)}` : ""}` : "다음 시트"}를 참조하세요.</p>
+            ${conclusionBlock(pm.conclusion)}
+          </div>
+        </div>
+      </div>
+      ${titleBlock({ ...ctx, source: ctx.summary.source, number: "RC-04", heading: "부재별 해체 공법" })}
+    </div>
+  </section>`;
+}
+
+// RC-05~: 층별 공법 평면도
+function floorSheet(ctx, floor) {
+  return `<section class="rp-sheet rp-landscape">
+    <div class="rp-frame">
+      <div class="rp-body rp-plan">
+        <div class="rp-plan-head"><h1>${esc(floor.number)}&nbsp;&nbsp;${esc(floor.sheetName)}</h1><p>${esc(floor.name)} · ${esc(ctx.planMethods.scenario)} 기준 부재별 해체 공법</p></div>
+        <div class="rp-plan-main">
+          <div class="rp-box rp-figure rp-floor"><h2>${esc(floor.name)} 평면</h2>${floor.svg || '<p class="rp-empty">이 층에 표시할 부재가 없습니다.</p>'}</div>
+          <div class="rp-box rp-side"><h2>범례 · ${esc(floor.name)}</h2>
+            ${legendTable(floor.methods)}
+            <p class="rp-note">위에서 내려다본 평면입니다. 왼쪽 아래 막대는 축척입니다.</p>
+          </div>
+        </div>
+      </div>
+      ${titleBlock({ ...ctx, source: ctx.summary.source, number: floor.number, heading: floor.sheetName })}
+    </div>
+  </section>`;
+}
+
 const WASTE_ORDER = ["concrete", "masonry", "metal", "wood", "resin", "glass", "tile", "board", "panel", "mixed", "copper", "aluminum", "excluded"];
 
 // Revit 일람표와 같이 성상 → 처리 방식 순으로 정렬한다. 금액이 없으면 '미산정'으로 표시한다.
@@ -189,7 +273,8 @@ export function scheduleRows(elements) {
 
 // ctx: { summary, elements / crushElements:[{category,categoryLabel,typeName,stream,streamLabel,method,tons,disposal,revenue}],
 //        unattributed:{selective:{disposal,revenue},crush:{...}},
-//        costs:{selective:{disposal,revenue},crush:{...}}, chartPng, modelPng, logo, url, stamp }
+//        costs:{selective:{disposal,revenue},crush:{...}}, chartPng, modelPng, logo, url, stamp,
+//        planMethods:{scenario, methods:[{key,label,color,count,tons}], modelPng, floors:floorSheets([{name, svg, methods}])} }
 export function reportHtml(ctx) {
   const sheets = [rc01(ctx)];
   if (ctx.elements.length) {
@@ -214,11 +299,27 @@ export function reportHtml(ctx) {
       fields, unattributed: ctx.unattributed?.crush,
     }));
   }
+  if (ctx.planMethods?.methods?.length) {
+    sheets.push(rc04(ctx));
+    for (const floor of ctx.planMethods.floors) sheets.push(floorSheet(ctx, floor));
+  }
   return sheets.join("");
 }
 
 // 브라우저에서 실제 높이를 재서, 표가 칸을 넘치면 행 높이와 글자를 줄인다.
 export function fitSchedules(root) {
+  // RC-04 오른쪽 칸: 결론 표가 넘치면 표 글자와 행 높이를 줄인다.
+  for (const side of root.querySelectorAll(".rp-side")) {
+    const box = side.querySelector(".rp-conclusion");
+    if (!box) continue;
+    for (let i = 0; i < 6; i++) {
+      const over = side.scrollHeight - side.clientHeight;
+      if (!(over > 1) || !box.offsetHeight) break;
+      const scale = Math.max(0.5, (box.offsetHeight - over) / box.offsetHeight) * 0.98;
+      const value = parseFloat(box.style.getPropertyValue("--rp-cfont")) || 4;
+      box.style.setProperty("--rp-cfont", `${(value * scale).toFixed(3)}mm`);
+    }
+  }
   for (const box of root.querySelectorAll(".rp-columns")) {
     for (let i = 0; i < 4; i++) {
       const tallest = Math.max(...[...box.querySelectorAll(".rp-schedule")].map((t) => t.offsetHeight));

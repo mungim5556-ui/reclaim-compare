@@ -114,3 +114,47 @@ test("에이전트(Claude): tool_use를 실행해 tool_result로 돌려준다", 
   assert.equal(result.type, "tool_result");
   assert.equal(result.tool_use_id, "tu1");
 });
+
+test("AI 분석 진행률은 단계마다 늘고 끝나기 전에는 97%를 넘지 않는다", async () => {
+  const { aiProgress } = await import("../assets/js/ai-agent.js");
+  assert.equal(aiProgress({ phase: "local", localDone: 0, localTotal: 4 }), 2);
+  assert.equal(aiProgress({ phase: "local", localDone: 4, localTotal: 4 }), 20);
+  const a = aiProgress({ phase: "agent", callsDone: 0, waitingMs: 0 });
+  const b = aiProgress({ phase: "agent", callsDone: 0, waitingMs: 10000 });
+  const c = aiProgress({ phase: "agent", callsDone: 1, waitingMs: 0 });
+  assert.ok(a === 20 && b > a && b < c + 1);
+  assert.ok(aiProgress({ phase: "agent", callsDone: 5, waitingMs: 1e9 }) <= 97);
+  assert.ok(aiProgress({ phase: "agent", callsDone: 9, waitingMs: 1e9 }) <= 97);
+  assert.equal(aiProgress({ done: true }), 100);
+});
+
+test("완료 공사 실적은 AI 도구 결과에 비율·단가로 들어간다", async () => {
+  const { actualDigest, actualRecords, similarCases } = await import("../assets/js/ai-agent.js");
+  const db = JSON.parse(readFileSync(new URL("../assets/data/plan-validation.json", import.meta.url), "utf8")).cases;
+  const cheon = db.find(c => c.id === "cheonmasan");
+  const a = actualDigest(cheon.actual);
+  assert.equal(a.waste_increase_pct, 44);
+  assert.equal(a.direct_manwon, 8449);
+  assert.equal(a.direct_won_per_waste_t, Math.round(84487460 / 792.08));
+  assert.equal(a.disposal_included, false);
+  const records = actualRecords(db);
+  assert.ok(records.length >= 1 && records.every(r => r.actual));
+  const near = similarCases({ structure: "other", floors: 2, area_m2: 130, height_m: 7, site: "unknown" }, db, 3);
+  assert.ok(near.find(c => c.id === "cheonmasan")?.actual);
+  assert.equal(actualDigest(null), null);
+});
+
+test("해체계획서 재판독 값(계획 공법·석면·대지 여건)이 유사 사례와 체크리스트에 들어간다", async () => {
+  const { similarCases, checklist } = await import("../assets/js/ai-agent.js");
+  const db = JSON.parse(readFileSync(new URL("../assets/data/plan-validation.json", import.meta.url), "utf8")).cases;
+  assert.ok(db.every(c => c.site && c.site !== "unknown"), "모든 사례의 대지 여건이 채워져 있다");
+  assert.ok(db.every(c => Array.isArray(c.methods) && c.methods.length && c.plan_pages));
+  const near = similarCases({ structure: "rc", floors: 4, area_m2: 1000, height_m: 16, site: "tight" }, db, 3);
+  const nonhyeon = near.find(c => c.id === "nonhyeon-124-1");
+  assert.ok(nonhyeon && nonhyeon.methods.includes("압쇄") && nonhyeon.asbestos === "불검출" && nonhyeon.waste_plan_t["폐콘크리트"] === 1200);
+  const similar = [{ name: "가", asbestos: "검출" }, { name: "나", asbestos: "불검출" }];
+  const items = checklist({ q: { structure: "rc", floors: 4, area_m2: 1000, height: 16, asbestosStatus: "unknown" }, plans: null, similar });
+  const asb = items.find(i => i.title === "석면 조사 결과 확인");
+  assert.equal(asb.status, "warn");
+  assert.match(asb.detail, /2건 중 1건/);
+});

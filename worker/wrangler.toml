@@ -1,0 +1,12 @@
+# reclaim-ai Worker 배포 설정 (GitHub Actions 또는 `npx wrangler deploy`로 배포)
+name = "reclaim-ai"
+main = "reclaim-ai-worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# 한국 요청이 홍콩 데이터센터로 가면 Gemini·Claude API가 "User location is not supported"로 거절한다.
+# 미국 중부 GCP 리전과 가장 가까운 Cloudflare 데이터센터에서 실행하도록 고정한다.
+[placement]
+region = "gcp:us-central1"
+
+# API 키는 여기 적지 않는다. Cloudflare 대시보드의 Secret(GEMINI_API_KEY, ANTHROPIC_API_KEY)이 그대로 유지된다.

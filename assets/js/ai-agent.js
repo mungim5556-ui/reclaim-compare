@@ -1,6 +1,6 @@
 // AI 추천: 유사 사례 검색(k-최근접) + 규칙 체크리스트 + LLM 에이전트(도구 호출).
 // 숫자는 모두 사이트 계산(planOptions)과 사례 DB에서 나오고, LLM은 도구를 불러 근거를 모으고 설명만 한다.
-import { planOptions, structMethodLabel, equipmentMode, EQUIPMENT, SITES, OBJECTIVES, STRUCT_GROUPS } from "./scenario.js?v=ifc-assigned-input-20261207";
+import { planOptions, structMethodLabel, equipmentMode, EQUIPMENT, SITES, OBJECTIVES, STRUCT_GROUPS } from "./scenario.js?v=haul-c2-20261209";
 
 export const CASE_EQUIPMENT = {
   mounted: "탑재 장비 + 크레인 (상층에 올려 위에서부터 압쇄)",
@@ -12,6 +12,7 @@ export const CASE_EQUIPMENT = {
 };
 const STRUCTURE_LABEL = { rc: "철근콘크리트", steel: "철골", masonry: "조적", other: "기타·혼합" };
 const SITE_LABEL = { ...SITES, unknown: "미상" };
+export const ASBESTOS_LABEL = { detected: "검출", not_detected: "불검출", exempt: "조사 비대상", unknown: "미기재" };
 
 const known = v => v != null && v !== "" && v !== "unknown" && Number.isFinite(Number(v)) && Number(v) > 0;
 
@@ -36,6 +37,29 @@ const FEATURES = [
   { key: "site", label: "대지 여건", w: 1, d: (a, b) => (a === b ? 0 : 1), show: v => SITE_LABEL[v] ?? v },
 ];
 
+// 완료 공사 실적(기성·정산 서류)을 AI가 쓰기 좋게 줄인다. 범위가 다를 수 있어 총액보다 비율·단가를 앞세운다.
+export function actualDigest(actual) {
+  if (!actual || typeof actual !== "object") return null;
+  const n = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  const direct = n(actual.direct_won), supply = n(actual.supply_won), design = n(actual.waste_design_t), weighed = n(actual.waste_actual_t);
+  return {
+    source: String(actual.source ?? ""), scope: String(actual.scope ?? ""),
+    direct_manwon: direct && Math.round(direct / 1e4), supply_manwon: supply && Math.round(supply / 1e4),
+    indirect_rate_pct: n(actual.indirect_rate) && Math.round(actual.indirect_rate * 1000) / 10,
+    waste_design_t: design, waste_actual_t: weighed,
+    waste_increase_pct: design && weighed ? Math.round((weighed / design - 1) * 1000) / 10 : null,
+    direct_won_per_waste_t: direct && weighed ? Math.round(direct / weighed) : null,
+    waste_stream: actual.waste_stream ?? null,
+    disposal_included: actual.disposal_included ?? null,
+  };
+}
+
+// 실적이 있는 사례 전부(유사도와 무관). AI가 계획값을 실제 결과와 견줄 때 쓴다.
+export function actualRecords(cases) {
+  return cases.filter(c => c.actual).map(c => ({ id: c.id, name: c.name, area_m2: c.area_m2 ?? null, floors: c.floors ?? null,
+    structure: STRUCTURE_LABEL[c.structure] ?? c.structure, actual: actualDigest(c.actual), note: String(c.note ?? "").slice(0, 400) }));
+}
+
 export function similarCases(target, cases, k = 3) {
   const rows = [];
   for (const c of cases) {
@@ -57,6 +81,11 @@ export function similarCases(target, cases, k = 3) {
       equipment: c.equipment ?? "unknown", approach: CASE_EQUIPMENT[c.equipment] ?? CASE_EQUIPMENT.unknown,
       total_days: c.total_days ?? null, structure_days: c.structure_days ?? null,
       note: String(c.note ?? ""), source: c.source ?? "", reasons,
+      actual: actualDigest(c.actual), budget_manwon: known(c.budget_won) ? Math.round(c.budget_won / 1e4) : null,
+      methods: Array.isArray(c.methods) ? c.methods : [], equipment_plan: c.equipment_plan ?? "",
+      asbestos: ASBESTOS_LABEL[c.asbestos] ?? null, asbestos_note: c.asbestos_note ?? "",
+      waste_plan_t: c.waste_plan_t ?? null, year_built: c.year_built ?? null,
+      adjacent_min_m: c.adjacent_min_m ?? null, site_basis: c.site_basis ?? "", pages: c.plan_pages ?? "",
     });
   }
   return rows.sort((a, b) => b.similarity - a.similarity).slice(0, k);
@@ -127,7 +156,12 @@ export function checklist({ q, plans, similar = [], review = [], audit = null })
   }
   if (q.asbestosStatus === "present") add("must", "todo", "석면 해체·제거 선행", "석면 해체·제거업자가 먼저 제거하고, 제거 완료 후 본 해체에 들어가야 합니다.", "산업안전보건법");
   else if (q.asbestosStatus === "absent") add("must", "ok", "석면 조사 완료", "석면 없음으로 입력되어 있습니다.", "입력값");
-  else add("must", "todo", "석면 조사 결과 확인", "석면 조사 결과가 입력되지 않았습니다. 준공연도가 오래된 건물은 석면 자재 가능성이 높습니다.", "산업안전보건법");
+  else {
+    const seen = similar.filter(c => c.asbestos === "검출" || c.asbestos === "불검출");
+    const hit = seen.filter(c => c.asbestos === "검출");
+    const evidence = seen.length ? ` 비슷한 사례 ${seen.length}건 중 ${hit.length}건에서 석면이 검출됐습니다${hit.length ? `(${hit.map(c => c.name).join(", ")})` : ""}.` : "";
+    add("must", hit.length ? "warn" : "todo", "석면 조사 결과 확인", `석면 조사 결과가 입력되지 않았습니다. 준공연도가 오래된 건물은 석면 자재 가능성이 높습니다.${evidence}`, "산업안전보건법 · 해체계획서 사례 DB");
+  }
   add("must", "todo", "환경 신고 (착공 전)", "규모에 따라 비산먼지 발생사업 신고, 특정공사 사전신고(소음·진동), 건설폐기물 처리계획 신고 대상인지 확인하세요. 학교·공동주택 부지 50m 이내면 관리가 강화됩니다.", "대기환경보전법 · 소음·진동관리법 · 건설폐기물법");
 
   if (t.equipment === "mounted") add("caution", "warn", "탑재 장비 하중 검토", "굴착기를 상층 슬래브에 올리므로 장비 하중을 지지하는 동바리 보강과 크레인 양중 계획이 필요합니다.", "해체계획서 작성 기준");
@@ -183,6 +217,8 @@ export const SYSTEM_PROMPT = `당신은 건축물 해체공사 공법 검토를 
 - 사례를 말할 때는 사례 이름을 밝히고, 사례 수가 적어(현재 십여 건) 유사도는 참고용임을 한 번 언급합니다.
 - 추천 조합은 반드시 candidates(현재 조건에서 계산된 후보) 중에서 골라 choose_plan 도구로 한 번 지정합니다. 비용만 보지 말고 회수율·탄소·공기, 체크리스트의 현장 조건, 유사 사례의 공법을 함께 따져 고릅니다.
 - 조건에 따라 결론이 바뀌는지 궁금하면 evaluate_methods 도구로 조건(발파 허용, 대지 여건, 목적)을 바꿔 다시 계산해 확인합니다. 최대 3번까지만 부릅니다.
+- 사례의 methods(계획 공법), equipment_plan(장비), asbestos(석면), site_basis(대지 여건 근거), waste_plan_t(계획 폐기물량)는 해체계획서 원문 값입니다. 추천 공법과 꼭 확인할 점을 쓸 때 비슷한 사례가 실제로 고른 공법·장비를 근거로 들고, 사례 이름과 쪽(pages)을 함께 밝힙니다.
+- 사례에 actual(완료 공사 실적)이 있으면 계획 대비 실제 차이(폐기물 증가율, 간접비 요율, 폐기물 1t당 직접공사비 등)를 근거로 씁니다. 실적의 범위(scope)가 계획서·대상과 다르면 총액은 비교하지 않고 비율·단가만 쓰며, 실적 자료가 아직 몇 건뿐이라는 점을 밝힙니다. get_actual_records 도구로 유사도와 관계없이 실적 전부를 볼 수 있습니다.
 - 법령은 체크리스트에 있는 내용만 언급하고, 최종 판단은 관할 허가권자 확인이 필요하다고 씁니다.
 - 마지막 답은 아래 네 제목을 그대로 쓰고, 전체 350단어 안팎으로 씁니다. 각 항목은 짧은 글머리표로 씁니다.
 ## 이 건물과 비슷한 사례
@@ -195,6 +231,7 @@ export const AGENT_TOOLS = [
   { name: "get_building_summary", description: "IFC에서 읽은 대상 건물 정보(구조, 층수, 연면적, 높이, 대지 여건, 장비, 석면, 미확인 입력)를 돌려준다." },
   { name: "find_similar_cases", description: "해체계획서 사례 DB에서 대상 건물과 비슷한 사례를 유사도 순으로 돌려준다. 각 사례의 장비 방식, 작업일, 메모 포함.",
     parameters: { type: "OBJECT", properties: { k: { type: "INTEGER", description: "돌려줄 사례 수 (1~5)" } } } },
+  { name: "get_actual_records", description: "완료된 해체공사 실적(기성·정산 서류)이 있는 사례를 유사도와 관계없이 모두 돌려준다. 직접공사비, 간접비 요율, 설계 대비 실제 폐기물량, 범위 차이 메모 포함." },
   { name: "evaluate_methods", description: "사이트 계산 엔진으로 부재별 해체 공법 조합(구조체 압쇄·브레이커·절단·전도·발파 + 비구조 분리 여부)을 모두 계산해 상위 조합을 돌려준다. 조건을 바꿔 다시 계산할 수 있다.",
     parameters: { type: "OBJECT", properties: {
       blast_allowed: { type: "BOOLEAN", description: "발파 해체를 허용할지 (주변 이격·진동 여건이 확인된 경우만)" },
@@ -228,6 +265,7 @@ export function runTool(name, args, ctx) {
     const k = Math.max(1, Math.min(5, Number(args?.k) || 3));
     return similarCases(ctx.target, ctx.cases, k).map(({ reasons, note, ...c }) => ({ ...c, similarity_pct: Math.round(c.similarity * 100), note: note.slice(0, 280), matched: reasons.filter(r => r.close).map(r => r.label) }));
   }
+  if (name === "get_actual_records") return actualRecords(ctx.cases);
   if (name === "evaluate_methods") {
     const q2 = { ...ctx.q };
     if (typeof args?.blast_allowed === "boolean") q2.blastAllowed = args.blast_allowed;
@@ -243,6 +281,7 @@ export function runTool(name, args, ctx) {
 export const TOOL_LABEL = {
   get_building_summary: "건물 정보 확인",
   find_similar_cases: "유사 사례 조회",
+  get_actual_records: "완료 공사 실적 조회",
   evaluate_methods: "공법 조합 재계산",
   get_checklist: "체크리스트 확인",
   choose_plan: "추천 조합 선택",
@@ -265,6 +304,7 @@ function firstMessage(ctx) {
     building: ctx.summary,
     candidates: (ctx.candidates ?? []).map(candidateView),
     similar_cases: runTool("find_similar_cases", { k: 3 }, ctx),
+    actual_records_count: (ctx.cases ?? []).filter(c => c.actual).length,
     current_ranking: ctx.digest,
     checklist: runTool("get_checklist", {}, ctx),
   })}\n필요하면 도구로 조건을 바꿔 확인한 뒤 최종 답을 써 주세요.`;
@@ -339,4 +379,16 @@ export function mdToHtml(text) {
   }
   if (list) out.push("</ul>");
   return out.join("");
+}
+
+// AI 분석 진행률(%) 추정: 사이트 계산 단계 0~20%, AI 단계 20~97%, 끝나면 100%.
+// AI 단계는 도구 호출 5번(4개 도구 + 추천 조합 선택)과 마지막 답 1번을 기본 6칸으로 보고,
+// 지금 칸 안에서는 기다린 시간만큼 천천히 차오르되 다음 칸을 넘지 않는다.
+export const AI_PROGRESS_UNITS = 6;
+export function aiProgress({ phase, localDone = 0, localTotal = 1, callsDone = 0, waitingMs = 0, done = false }) {
+  if (done) return 100;
+  if (phase !== "agent") return Math.round(2 + 18 * Math.min(1, localDone / Math.max(1, localTotal)));
+  const expected = Math.max(AI_PROGRESS_UNITS, callsDone + 2);
+  const creep = Math.min(0.92, 1 - Math.exp(-waitingMs / 7000));
+  return Math.min(97, Math.round(20 + 77 * (callsDone + creep) / expected));
 }

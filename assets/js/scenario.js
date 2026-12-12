@@ -375,6 +375,15 @@ export function planExtra(q, p, plan, selections) {
 
 export const laborWage = (p, wage) => p[`wage_${wage}`] ?? p.wage_laborer;
 
+// 운반 탄소(C2)의 거리: 직접 입력한 운반거리 > 현장 위치(행정동)의 처리시설 거리 > 전국 기본값.
+// 현장 위치는 탄소에만 쓴다. 운반비(haulCostBasis)는 입력 거리나 천마산 30km 계약 단가 그대로다.
+const validKm = km => Number.isFinite(km) && km >= 0;
+export function haulCarbonBasis(q, p) {
+  if (validKm(q.haulDistanceKm)) return { distanceKm: q.haulDistanceKm, kgPerTonKm: p.co2_haul_kg_per_tkm ?? 0, basis: "input" };
+  if (validKm(q.siteHaulKm)) return { distanceKm: q.siteHaulKm, kgPerTonKm: p.co2_haul_kg_per_tkm ?? 0, basis: "site" };
+  return { distanceKm: p.haul_km_default ?? 30, kgPerTonKm: p.co2_haul_kg_per_tkm ?? 0, basis: "default" };
+}
+
 export function haulCostBasis(q, p) {
   const referenceKm = 30;
   const distanceKm = Number.isFinite(q.haulDistanceKm) && q.haulDistanceKm >= 0 ? q.haulDistanceKm : referenceKm;
@@ -675,11 +684,14 @@ export function costScenario(q, p, mode) {
   const recovery = { ...recovered, tons: recoveredTons, generated: generatedTons,
     rate: generatedTons > 0 ? Math.min(1, recoveredTons / generatedTons) : 0,
     otherRate: otherGenerated > 0 ? Math.min(1, (recovered.metal + recovered.separated) / otherGenerated) : 0 };
-  // 탄소 (tCO2e, 시연용 추정): 장비 연료 + 구조체 공법 차이 + 혼합잔재 처리 − 재활용으로 피한 1차 생산
+  // 탄소 (tCO2e, 시연용 추정): 장비 연료 + 구조체 공법 차이 + 혼합잔재 처리 + 운반 − 재활용으로 피한 1차 생산
   const k = (key, fallback = 0) => p[key] ?? fallback;
   const ops = excavatorHours * k("co2_excavator_lph") * k("co2_diesel_kg_per_l") / 1000;
   const method = methodCarbon;
   const residue = (mix?.tons ?? 0) * k("co2_mixed_residue");
+  // C2 운반: 처리비를 내고 반출하는 톤수 × 거리 × 배출계수 (매각 자재는 인수자가 가져가므로 제외)
+  const haulBasis = haulCarbonBasis(q, p);
+  const haul = materialsOnly ? 0 : haulTons * haulBasis.distanceKm * haulBasis.kgPerTonKm / 1000;
   const credit = {
     steel: sold.metal * k("co2_scrap_steel"),
     aluminum: sold.aluminum * k("co2_scrap_al"),
@@ -687,7 +699,8 @@ export function costScenario(q, p, mode) {
     concrete: pureConcrete * k("co2_pure_concrete"),
   };
   const creditTotal = credit.steel + credit.aluminum + credit.copper + credit.concrete;
-  const carbon = { ops, method, residue, credit, creditTotal, emitted: ops + method + residue, net: ops + method + residue - creditTotal, residueTons: mix?.tons ?? 0 };
+  const carbon = { ops, method, residue, haul, haulKm: haulBasis.distanceKm, haulBasis: haulBasis.basis, credit, creditTotal,
+    emitted: ops + method + residue + haul, net: ops + method + residue + haul - creditTotal, residueTons: mix?.tons ?? 0, haulTons };
   return { mode, plan, structure, carbon, recovery, scrap, labor, equipment, disposal, transport, transportQuote, haulTons, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, concreteGrades: grades, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
 }
 
