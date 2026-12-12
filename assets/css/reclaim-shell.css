@@ -86,3 +86,16 @@
   .print-conclusion table { width: 100%; border-collapse: collapse; text-align: left; }
   .print-conclusion th, .print-conclusion td { padding: 6px; border-bottom: 1px solid #bbb; }
 }
+
+/* 설명 보기 토글 */
+.site-explain { cursor: pointer; border: 1px solid #292a2d; background: #fafaf8; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 750; color: #1d1e20; }
+.site-explain[aria-pressed="true"] { background: #1d1e20; color: #fff; }
+
+/* 간결 보기(기본): 가정·계산 근거 설명은 숨기고 숫자·표·버튼만 남긴다. '설명 보기'로 다시 표시 */
+body.concise .caption.muted:not([role="status"]):not(.keep),
+body.concise .card p.lead,
+body.concise section[aria-labelledby="schedule-research-title"],
+body.concise #concrete-cut,
+body.concise .result-basis,
+body.concise .note,
+body.concise .field .caption { display: none !important; }

@@ -53,6 +53,19 @@ const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
 
 // 저장소가 막힌 환경(공유 페이지 등)에서도 동작하도록 감싼다
 const store = (() => { try { const s = window.localStorage; s.getItem("rc.state"); return s; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })();
+
+// 간결 보기: 계산 근거·가정 설명 문구를 숨긴다(기본). 머리글 '설명 보기'로 켜고 끈다.
+const applyExplain = on => {
+  document.body.classList.toggle("concise", !on);
+  const btn = document.getElementById("explain-toggle");
+  if (btn) { btn.setAttribute("aria-pressed", String(on)); btn.textContent = on ? "설명 숨기기" : "설명 보기"; }
+};
+applyExplain(store.getItem("rc.explain") === "1");
+document.getElementById("explain-toggle")?.addEventListener("click", () => {
+  const on = !document.body.classList.contains("concise");
+  store.setItem("rc.explain", on ? "0" : "1");
+  applyExplain(!on);
+});
 const saved = (() => { try { return JSON.parse(store.getItem("rc.state")) || {}; } catch { return {}; } })();
 const oldDefaults = { crew_size: 20, window_frame_pd_per_m2: 0.0229, indirect_per_day: 500000, crew_standing: 3, crew_per_excavator: 1 };
 const loadedParams = Object.fromEntries(Object.entries(saved.p || {}).filter(([k, v]) => (
