@@ -30,6 +30,7 @@ import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=svg-text-20261210";
 import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
+import { planDocument, equipmentRows, fallbackSequence } from "./demolition-plan.js?v=plan-doc-20261212";
 import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS, aiProgress } from "./ai-agent.js?v=plans12-20261210";
 
 const $ = (s) => document.querySelector(s);
@@ -3107,6 +3108,7 @@ function exportTab(d) {
           <p class="caption muted">인쇄 창에서 ‘PDF로 저장’을 선택하면 보고서를 PDF로 저장할 수 있습니다.</p>
           <button class="btn btn-outline" data-scenario="recommended" data-act="print">보고서 인쇄 · PDF</button>
           <button class="btn btn-report" data-act="print-detail">PDF (A1) <small>표지 · 부재별 결과 · 공법 3D · 층별 평면도</small></button>
+          <button class="btn btn-report btn-plan-doc" data-act="plan-doc">해체계획서 초안 (표준서식) <small>국토안전관리원 서식 14개 항목 · 새 창에서 고쳐 쓰고 PDF 저장</small></button>
         </div>
         <div class="export-downloads no-print">
           <h3>결과 파일</h3>
@@ -3535,6 +3537,82 @@ async function printReport(d) {
   window.print();
 }
 
+// 해체계획서 초안 (국토안전관리원 표준서식 항목 순서). 팝업 차단을 피하려고 창을 먼저 연 뒤 채운다.
+const FINISH_STREAMS = ["wood", "resin", "glass", "tile", "board", "panel"];
+async function openDemolitionPlan(d) {
+  const win = window.open("", "_blank");
+  if (!win) return alert("팝업이 차단되어 해체계획서 창을 열 수 없습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.");
+  win.document.write('<p style="font-family:sans-serif;padding:24px">해체계획서 초안을 만드는 중입니다…</p>');
+  try {
+    const manual = reportManual(d);
+    const plan = mapPlanOf(d);
+    const result = exportResult(d), crush = d.cmp.crush;
+    const t = targetOf(d.q);
+    const segMethods = Object.values(plan.structureBySegment ?? {});
+    const elMethods = plan.structureByElement ? d.classified.map(el => elementMethod(el, plan)).filter(m => m && STRUCT_METHODS.some(x => x.key === m)) : [];
+    const active = STRUCT_GROUPS.filter(g => !d.plans.activeGroups || d.plans.activeGroups.includes(g.key));
+    const structure = Object.fromEntries(active.map(g => [g.key, plan.structure?.[g.key] ?? "crush"]));
+    const allMethods = new Set([...Object.values(structure), ...segMethods, ...elMethods]);
+    const groups = [
+      ...active.map(g => {
+        const mixed = d.structureSegments?.some(r => r.group === g.key && plan.structureBySegment?.[r.key] && plan.structureBySegment[r.key] !== structure[g.key]);
+        const key = structure[g.key];
+        return { label: g.label, method: mixed ? "층별 공법 (별첨 평면도)" : structMethodLabel(key), detail: STRUCT_METHODS.find(m => m.key === key)?.detail ?? "" };
+      }),
+      ...PLAN_GROUPS.map(g => ({ label: g.label, method: plan[g.key] ? "선행 분리 · 회수" : "구조체와 함께 압쇄", detail: plan[g.key] ? "구조체 해체 전 인력·소형 장비로 분리해 성상별 반출" : "분리하지 않고 혼합 반출" })),
+    ];
+    const tons = streamTons(d.q, state.p).t;
+    const pure = (result.concreteGrades?.[0]?.share ?? 0) * 100;
+    const route = k => k === "concrete" ? `중간처리업체 위탁 (순수 폐콘크리트 ${Math.round(pure)}% → 순환골재)`
+      : ["metal", "copper", "aluminum"].includes(k) ? "고철·비철 매각"
+      : FINISH_STREAMS.includes(k) ? (plan.finish ? "선행 분리 후 성상별 위탁·재활용" : "혼합 건설폐기물로 위탁")
+      : "건설폐기물 처리업체 위탁";
+    const waste = STREAMS.filter(k => tons[k] > 0.05).map(k => ({ label: STREAM_LABEL[k] ?? k, tons: tons[k], route: route(k) }));
+    const wasteTons = waste.reduce((s, r) => s + r.tons, 0);
+    const days = Number.isFinite(result.days) && result.days > 0 ? result.days : 30;
+    let sequence, sequenceDates = false;
+    const seq = state.source === "ifc" ? exportSequence(d) : null;
+    if (seq?.tasks.length) {
+      sequence = [{ name: "가시설 설치 · 배관 차단", startDay: 0, days: 1 }, ...seq.tasks.map(x => ({ name: x.label, startDay: x.startDay + 1, days: x.days, start: x.start, end: x.end })), { name: "부지 정리 · 가시설 해체", startDay: seq.totalDays + 1, days: 1 }];
+      sequenceDates = true;
+    } else sequence = fallbackSequence({ floors: t.floors ?? state.floors, plan, totalDays: days });
+    const total = sequence.reduce((m, x) => Math.max(m, x.startDay + x.days), 0);
+    const structureDays = sequence.filter(x => /구조/.test(x.name)).reduce((s, x) => s + x.days, 0) || days * 0.6;
+    const items = checklist({ q: d.q, plans: d.plans, similar: [], review: d.review ?? [] });
+    const sheets = state.source === "ifc" ? await planMethodSheets(d).catch(() => null) : null;
+    const deltaWon = result.total - crush.total;
+    const label = manual ? planLabel(plan) : planLabel(d.plans.best.plan);
+    const rec = r => (r.recovery?.rate ?? 0) * 100;
+    const fileTitle = state.source === "ifc" ? String(state.fileName || "").replace(/\.[^.]+$/, "") : "";
+    const html = planDocument({
+      title: fileTitle || `${state.usage} 건축물`, date: isoDate(new Date()),
+      location: [state.siteSido, state.siteSgg].filter(Boolean).join(" "),
+      source: state.source === "ifc" ? "BIM(IFC) 모델" : "연면적 원단위",
+      building: { area: t.area_m2 ?? state.area, height: t.height_m, floors: t.floors ?? state.floors, basement: d.q.basementFloors ?? 0,
+        structureLabel: { rc: "철근콘크리트조", steel: "철골조", masonry: "조적조", other: "기타·혼합" }[t.structure] ?? "철근콘크리트조",
+        usage: state.usage, concreteM3: d.q.concrete_m3 },
+      site: t.site, scaffold: state.scaffold !== "no", mounted: t.equipment === "mounted", asbestos: d.q.asbestosStatus,
+      plan: { structure, finish: !!plan.finish, services: !!plan.services, metal: !!plan.metal, groups,
+        methodText: [...allMethods].map(structMethodLabel).join("·") + "공법" + (plan.finish || plan.services || plan.metal ? " (비구조 선행 분리)" : ""),
+        basis: manual ? "사용자가 직접 고른 조합" : `${d.plans.options?.length ?? ""}개 조합 중 '${OBJECTIVES[d.plans.objective] ?? "추천"}' 기준 1위 (${label})`,
+        delta: `비용 ${deltaWon >= 0 ? "+" : "−"}${num(Math.abs(deltaWon) / 1e4)}만 원 · 회수율 ${num(rec(crush), 1)}% → ${num(rec(result), 1)}% · 공기 ${num(crush.days, 1)} → ${num(result.days, 1)}일` },
+      methodLabel: structMethodLabel,
+      equipment: equipmentRows({ methods: allMethods, mounted: t.equipment === "mounted", wasteTons, structureDays }),
+      waste, recoveryPct: rec(result), purePct: pure, finishTons: FINISH_STREAMS.reduce((s, k) => s + (tons[k] || 0), 0),
+      days: total, costManwon: result.total / 1e4, sequence, sequenceDates,
+      must: items.filter(i => i.level === "must" && i.status !== "ok").map(i => i.title),
+      checks: items.filter(i => i.status !== "ok" && i.level !== "data").slice(0, 8),
+      opinion: `${manual ? "사용자가 고른" : `BIM 모델로 ${d.plans.options?.length ?? "여러"}개 해체 공법 조합을 비교해 선정한`} '${label}' 조합을 적용한다. 일괄 압쇄 대비 비용 ${deltaWon >= 0 ? "+" : "−"}${num(Math.abs(deltaWon) / 1e4)}만 원, 고품질 회수율 ${num(rec(crush), 1)}% → ${num(rec(result), 1)}%, 탄소 순배출 ${num(crush.carbon?.net, 1)} → ${num(result.carbon?.net, 1)} tCO₂로 산정되었다. 단가 일부는 가정값이므로 업체 견적으로 확정한다.`,
+      model3d: sheets?.modelPng ?? null, legend: (sheets?.methods ?? []).map(m => m.label).join(" · "),
+      floorPlans: (sheets?.floors ?? []).filter(f => f.svg).slice(0, 6).map(f => ({ name: f.name, svg: f.svg })),
+    });
+    win.document.open(); win.document.write(html); win.document.close();
+  } catch (err) {
+    console.error(err);
+    win.document.body.innerHTML = `<p style="font-family:sans-serif;padding:24px">해체계획서를 만들지 못했습니다: ${esc(err.message)}</p>`;
+  }
+}
+
 // RC-04(공법 색 3D·범례)와 RC-05~(층별 공법 평면도) 자료. Revit용 결과와 같은 조합(mapPlanOf) 기준.
 async function planMethodSheets(d) {
   if (state.source !== "ifc" || !state.model?.meshes?.length) return null;
@@ -3895,6 +3973,7 @@ document.addEventListener("click", async (e) => {
   }
   if (act === "json") return download("reclaim_summary.json", JSON.stringify(summary(d), null, 2), "application/json");
   if (act === "print-detail" && d?.cmp) return printReport(d);
+  if (act === "plan-doc" && d?.cmp) return openDemolitionPlan(d);
   if (act === "print" && d?.cmp) return printConclusion(d, false);
 });
 
