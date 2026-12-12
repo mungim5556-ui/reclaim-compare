@@ -645,6 +645,36 @@
   font-size: 11px;
   line-height: 1.35;
 }
+/* 환경 효과 카드: 혼합폐기물·회수율·탄소 세 지표 (2026-12-12 개편). 좋아지는 방향만 파랑, 탄소 증가는 경고색 없이 본문색. */
+#content .impact-scenarios { grid-template-columns: repeat(var(--impact-cols, 4), minmax(0, 1fr)); }
+#content .impact-card { gap: 14px; cursor: pointer; }
+#content .impact-card .impact-scenario-label { margin-bottom: 0; }
+#content .impact-card-also { color: var(--workspace-blue); font-size: 12px; font-weight: 650; letter-spacing: 0; }
+#content .impact-card-plan { margin-top: -8px; font-size: 14px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+#content .impact-metric { display: grid; gap: 5px; }
+#content .impact-metric-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: var(--text-muted); }
+#content .impact-metric-head strong { color: var(--text); font-size: clamp(16px, 1.6vw, 21px); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em; white-space: nowrap; }
+#content .impact-metric-head strong small { font-size: .65em; font-weight: 600; }
+#content .impact-metric-head strong.is-good, #content .impact-headline strong.is-good { color: var(--workspace-blue); }
+#content .impact-metric-head strong.is-flat { color: var(--text); }
+#content .impact-metric-head strong.is-worse { color: #8a3a12; }
+#content .impact-meter { display: block; height: 7px; background: #e2e1dc; }
+#content .impact-meter i { display: block; height: 7px; background: #a3a49e; }
+#content .impact-meter i.is-good { background: var(--workspace-blue); }
+#content .impact-metric-note { color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+#content .impact-metric-carbon { padding-top: 11px; border-top: 1px solid var(--workspace-rule); }
+#content .impact-card-cost { font-size: 13px; color: var(--text-muted); }
+#content .impact-card-cost strong { color: var(--text); }
+#content .impact-lever { display: block; margin-top: auto; padding: 10px 12px; background: #fff; border: 1px solid #e2e1dc; font-size: 12.5px; line-height: 1.5; }
+#content .impact-ai-note { margin: -4px 0 0; font-size: 13px; color: var(--text-muted); }
+#content .impact-headline { display: grid; gap: 16px; padding: clamp(18px, 2.2vw, 28px) clamp(18px, 2.4vw, 32px); background: var(--workspace-ink); color: #f6f5f1; }
+#content .impact-headline h2 { margin: 0; color: #f6f5f1; font-size: 17px; }
+#content .impact-headline-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 28px; }
+#content .impact-headline-grid > div { display: grid; gap: 4px; align-content: start; }
+#content .impact-headline-grid span { color: #cfcdc5; font-size: 13px; }
+#content .impact-headline strong { color: #f6f5f1; font-size: clamp(24px, 3vw, 38px); font-weight: 800; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+#content .impact-headline strong.is-good { color: #9db8ff; }
+@media (max-width: 760px) { #content .impact-headline-grid { grid-template-columns: minmax(0, 1fr); } }
 #content .impact-equivalences {
   min-width: 0;
   background: var(--workspace-paper);
