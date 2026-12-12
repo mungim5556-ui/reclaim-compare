@@ -46,6 +46,22 @@ const sampleCases = validationCases(validationDoc);
 const defaults = paramValues(rates);
 
 const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai", "AI 추천 공법"], ["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기"]];
+// 화면 흐름: 3단계(건물 넣기 → 공법 정하기 → 결과). 단계 안의 세부 화면은 위쪽 작은 탭으로 고른다.
+const STEPS = [
+  { tab: "model", label: "건물 넣기", tabs: ["model"] },
+  { tab: "methods", label: "공법 정하기", tabs: ["methods", "ai"] },
+  { tab: "compare", label: "결과", tabs: ["compare", "impact", "export"] },
+];
+const SUBNAV = {
+  methods: [["methods", "부재별 직접 선택"], ["ai", "AI 추천 공법"]],
+  ai: [["methods", "부재별 직접 선택"], ["ai", "AI 추천 공법"]],
+  compare: [["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기 · 해체계획서"]],
+  impact: [["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기 · 해체계획서"]],
+  export: [["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기 · 해체계획서"]],
+};
+const subnavHtml = tab => SUBNAV[tab] ? `<nav class="v2-subnav" aria-label="세부 화면">${SUBNAV[tab].map(([k, label]) =>
+  `<button data-tab="${k}"${k === tab ? ' aria-current="page"' : ""}${k === "ai" ? ' class="is-ai"' : ""}>${k === "ai" ? AI_SPARK : ""}${label}</button>`).join("")}</nav>` : "";
+
 const ANALYSIS_TABS = [["insight", "데이터 인사이트"], ["evidence", "근거·민감도"], ["rates", "단가"], ["validation", "검증·보정"]];
 // AI 탭과 버튼 앞에 붙이는 반짝임 표시(로고 대신 쓰는 단순한 별 모양)
 const AI_SPARK = '<svg class="ai-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
@@ -54,6 +70,19 @@ const METHOD_COLOR = { 분별: "#1baf7a", 압쇄: "#9c9084" };
 
 // 저장소가 막힌 환경(공유 페이지 등)에서도 동작하도록 감싼다
 const store = (() => { try { const s = window.localStorage; s.getItem("rc.state"); return s; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })();
+
+// 간결 보기: 계산 근거·가정 설명 문구를 숨긴다(기본). 머리글 '설명 보기'로 켜고 끈다.
+const applyExplain = on => {
+  document.body.classList.toggle("concise", !on);
+  const btn = document.getElementById("explain-toggle");
+  if (btn) { btn.setAttribute("aria-pressed", String(on)); btn.textContent = on ? "설명 숨기기" : "설명 보기"; }
+};
+applyExplain(store.getItem("rc.explain") === "1");
+document.getElementById("explain-toggle")?.addEventListener("click", () => {
+  const on = !document.body.classList.contains("concise");
+  store.setItem("rc.explain", on ? "0" : "1");
+  applyExplain(!on);
+});
 const saved = (() => { try { return JSON.parse(store.getItem("rc.state")) || {}; } catch { return {}; } })();
 const oldDefaults = { crew_size: 20, window_frame_pd_per_m2: 0.0229, indirect_per_day: 500000, crew_standing: 3, crew_per_excavator: 1 };
 const loadedParams = Object.fromEntries(Object.entries(saved.p || {}).filter(([k, v]) => (
@@ -619,7 +648,57 @@ function modelWorkbench(d) {
         <button class="btn btn-ai" data-tab="ai" ${!d ? "disabled" : ""}>${AI_SPARK}AI 추천 공법 받기 <span aria-hidden="true">↗</span></button></div>`}</div>`;
 }
 
+// 첫 화면: 파일을 넣거나 연면적 세 칸으로 시작한다.
+function startScreen() {
+  return `<div class="v2-start">
+    <section class="v2-start-copy">
+      <p class="v2-kicker">BIM 기반 해체 공법 추천</p>
+      <h1>건물을 넣으면<br>가장 좋은<br>해체 방법을 찾아요</h1>
+      <p class="v2-sub">비용 · 공기 · 탄소 · 재활용을 한눈에</p>
+      <img src="assets/img/reclaim-detail.webp" alt="해체 대상 건물 모델">
+    </section>
+    <section class="v2-start-card" aria-label="건물 넣기">
+      <div class="drop v2-drop" id="drop">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <p class="v2-drop-title">IFC · 도면 PDF를 끌어다 놓으세요</p>
+        <div class="v2-drop-buttons">
+          <label class="btn btn-primary">IFC 파일 선택<input type="file" id="file" accept=".ifc" hidden></label>
+          <label class="btn btn-outline">도면 PDF <small>AI 판독</small><input type="file" id="drawingfile" accept=".pdf,application/pdf" hidden></label>
+        </div>
+        ${state.busy ? `<p role="status" class="badge badge-info">${esc(state.busy)}</p>` : ""}
+        ${state.error ? `<p role="alert" class="badge badge-danger">${esc(state.error)}</p>` : ""}
+      </div>
+      <div id="drawing-box">${drawingPanel()}</div>
+      <p class="v2-or"><span>파일이 없으면</span></p>
+      <div class="v2-quick">
+        <label>연면적 (㎡)<input class="input" type="number" min="1" step="any" data-set="area" value="${state.area}"></label>
+        <label>층수<input class="input" type="number" min="1" step="1" data-set="floors" value="${state.floors}"></label>
+        <label>용도<select class="select" data-set="usage">${Object.keys(rates.wasteUnits).map((u) => `<option ${u === state.usage ? "selected" : ""}>${u}</option>`).join("")}</select></label>
+      </div>
+      <button class="btn btn-dark-outline v2-wide" data-act="area">면적으로 계산하기</button>
+      <button class="v2-link" data-act="sample">예시 건물로 둘러보기 →</button>
+    </section>
+  </div>
+  <section class="v2-features" aria-label="할 수 있는 일">
+    <div><i class="v2-ic v2-ic-orange" aria-hidden="true">▦</i><p><b>부재별 공법 조합</b><span>압쇄 · 절단 · 발파 등 수백 가지 비교</span></p></div>
+    <div><i class="v2-ic v2-ic-violet" aria-hidden="true">${AI_SPARK}</i><p><b>AI 추천 공법</b><span>비슷한 해체 사례로 추천</span></p></div>
+    <div><i class="v2-ic v2-ic-green" aria-hidden="true">▤</i><p><b>해체계획서 자동 작성</b><span>표준서식 + Revit 도면</span></p></div>
+  </section>`;
+}
+
+// 결과 아래 내보내기 버튼 줄
+function resultActions(d) {
+  const ifc = state.source === "ifc";
+  return `<section class="v2-actions" aria-label="내보내기">
+    <button class="btn btn-primary" data-act="plan-doc-print">해체계획서 PDF</button>
+    <button class="btn btn-outline" data-act="print-detail">도면 PDF (A1)</button>
+    ${ifc ? '<button class="btn btn-outline" data-act="revit">Revit으로 보내기</button>' : ""}
+    <button class="btn btn-outline" data-tab="export">내보내기 더 보기</button>
+  </section>`;
+}
+
 function modelTab(d) {
+  if (!d && !state.model) return startScreen();
   const input = `
     ${modelWorkbench(d)}
     <div id="drawing-box">${drawingPanel()}</div>
@@ -3836,11 +3915,11 @@ function printConclusion(d, manual) {
 
 /* ---------------- 그리기와 이벤트 ---------------- */
 const HEAD = {
-  model: ["건물·부재", "IFC 모델을 불러와 분석할 부재를 확인합니다."],
+  model: ["건물 넣기", "IFC·도면 PDF를 넣거나 연면적으로 시작하세요."],
   rates: ["단가", "노임, 품, 처리비, 매각가, 회수율입니다. 모든 값에 출처와 기준 연도를 표시합니다."],
-  methods: ["부재별 공법", "부재를 골라 적용할 공법과 예상 결과를 확인합니다."],
+  methods: ["부재마다 공법을 고르세요", "고를 때마다 비용·공기·재활용이 다시 계산됩니다."],
   compare: ["결과 비교", "일괄 압쇄와 내 선택을 기준으로 추천 조합을 비교합니다."],
-  ai: ["AI 추천 공법", "해체계획서 사례 DB에서 비슷한 현장을 찾고, 공법 조합 계산과 주의사항을 모아 AI가 최종 추천안을 정리합니다."],
+  ai: ["AI 추천 공법", "비슷한 해체 사례를 찾아 AI가 공법을 추천합니다."],
   insight: ["데이터 인사이트", "조합 전체와 단가 불확실성을 돌려 탄소 감축 비용, 결정의 강건성, 먼저 모아야 할 데이터를 찾습니다."],
   impact: ["환경 효과", "조합별 탄소 감축량과 자재 회수율을 확인합니다."],
   evidence: ["이 결론은 얼마나 믿을 만한가", "추천 조합과 일괄 압쇄의 비용 구성, 결론을 뒤집는 단가, 단가 변동 시뮬레이션과 상세 내역입니다."],
@@ -3854,7 +3933,11 @@ function render() {
     state.manualFloor = "";
   }
   const current = k => k === state.tab ? 'aria-current="step"' : "";
-  $("#tabs").innerHTML = TABS.map(([k, label], i) => `<button data-tab="${k}" ${current(k)}${k === "ai" ? ' class="tab-ai"' : ""}><span aria-hidden="true">0${i + 1}</span>${k === "ai" ? AI_SPARK : ""}${label}</button>`).join("");
+  const stepIndex = STEPS.findIndex(step => step.tabs.includes(state.tab));
+  $("#tabs").innerHTML = STEPS.map((step, i) => {
+    const here = i === stepIndex, done = !here && (i < stepIndex || (i === 0 && d));
+    return `<button data-tab="${step.tab}" class="v2-step${here ? " is-current" : ""}${done ? " is-done" : ""}" ${here ? 'aria-current="step"' : ""} ${i > 0 && !d ? "disabled" : ""}><b aria-hidden="true">${done ? "✓" : i + 1}</b>${step.label}</button>`;
+  }).join("");
   $("#analysis-tabs").innerHTML = ANALYSIS_TABS.map(([k, label]) => `<button data-tab="${k}" ${current(k)}>${label}</button>`).join("");
   $("#analysis-menu").classList.toggle("is-current", ANALYSIS_TABS.some(([k]) => k === state.tab));
   const project = $("#project-label");
@@ -3868,14 +3951,16 @@ function render() {
       assignments: d.manualPlan?.structureByElement, editable: Boolean(d.manualPlan) }) : null;
   const body = scenarioTab ?? { validation: validationTab, model: modelTab, rates: ratesTab, methods: methodsTab, compare: optimizeTab, ai: aiTab, impact: impactTab, insight: insightTab, evidence: evidenceTab, export: exportTab }[state.tab](d);
   const [title, intro] = HEAD[state.tab];
-  const displayTitle = { model: "MODEL INDEX", methods: "METHOD SELECT" }[state.tab];
+  const displayTitle = null;
   const hasBodyHeading = scenarioTab || (["compare", "impact", "export"].includes(state.tab) && /<h1[\s>]/.test(body));
   const heading = displayTitle
     ? `<div class="workspace-heading"><div><p class="workspace-label">${title}</p><h1 class="workspace-display">${displayTitle}</h1></div><p>${intro}</p></div>`
     : `<div class="workspace-heading"><div><h1>${title}</h1><p>${intro}</p></div></div>`;
   const content = $("#content");
   content.dataset.screen = state.tab;
-  content.innerHTML = (hasBodyHeading ? "" : heading) + body;
+  const startScreen = state.tab === "model" && !d;
+  content.innerHTML = subnavHtml(state.tab) + (hasBodyHeading || startScreen ? "" : heading) + body
+    + (state.tab === "compare" && d?.cmp && !d.comparisonLimit && !d.openSteelFrame ? resultActions(d) : "");
   if (settlementOpen && $("#finish-settlement")) $("#finish-settlement").open = true;
   if (wasOpen && $("#site-details")) $("#site-details").open = true;
   if (d) mountViewer(d);
