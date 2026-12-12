@@ -49,3 +49,28 @@ test("요약: 혼합폐기물 최대 감소, 회수율 최대 증가, 탄소 변
   assert.ok(h.carbon.min < 0 && h.carbon.max > 0);
   assert.equal(impactHeadline(plans.crush, []), null);
 });
+
+import { carbonFrame, verdictLine } from "../assets/js/impact-summary.js";
+
+test("탄소를 다섯 단위로 바꿔 말한다", () => {
+  const o = find("내장 마감재·철근·강재·비철 분리 + 콘크리트 벽체 절단");
+  const m = impactMetrics(plans.crush, o.result);
+  const opts = { area: 2400, treePerYear: 0.0066, carPerYear: 2.4, fmt: (v, d) => v.toFixed(d) };
+  assert.equal(carbonFrame(m, "pct", opts).value, `+${(m.carbon.change / m.carbon.baseEmitted * 100).toFixed(0)}% 증가`);
+  assert.equal(carbonFrame(m, "t", opts).value, `+${m.carbon.change.toFixed(1)} t 증가`);
+  assert.equal(carbonFrame(m, "m2", opts).value, `+${(m.carbon.change * 1000 / 2400).toFixed(1)} kg/㎡`);
+  assert.equal(carbonFrame(m, "tree", opts).value, `소나무 ${(m.carbon.change / 0.0066).toFixed(0)}그루`);
+  assert.equal(carbonFrame(m, "car", { ...opts, carPerYear: 0 }).value, `+${m.carbon.change.toFixed(1)} t 증가`);
+  assert.equal(carbonFrame(impactMetrics(plans.crush, plans.crush), "pct", opts).direction, 0);
+});
+
+test("한 줄 결론", () => {
+  const share = o => (o.result.total - plans.crush.total) / plans.crush.total;
+  const cut = find("내장 마감재·철근·강재·비철 분리 + 콘크리트 벽체 절단");
+  assert.equal(verdictLine(impactMetrics(plans.crush, cut.result), { costShare: share(cut) }), "폐기물은 크게 줄고, 탄소는 소폭 늘어요");
+  const metal = find("철근·강재·비철 분리");
+  assert.equal(verdictLine(impactMetrics(plans.crush, metal.result), { costShare: share(metal) }), "비용은 그대로, 탄소는 줄어요");
+  const max = plans.candidates.reduce((a, b) => b.rate > a.rate ? b : a);
+  assert.equal(verdictLine(impactMetrics(plans.crush, max.result), { costShare: share(max), bestRecovery: true }), "회수율은 최고, 대신 탄소와 비용이 커요");
+  assert.equal(verdictLine(impactMetrics(plans.crush, plans.crush)), "일괄 압쇄와 거의 같아요");
+});
