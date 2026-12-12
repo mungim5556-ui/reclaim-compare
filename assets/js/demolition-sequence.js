@@ -123,12 +123,47 @@ export function demolitionSequence({ classified, methodOf, storeys = [], totalDa
 
 const csvCell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
 
-// Navisworks TimeLiner ‘CSV에서 가져오기’용. 작업 이름이 부재의 RC_Stage 값과 같아서
+// TimeLiner 작업 유형 이름. 영문판은 Demolish, 한국어판은 ‘철거’로 보이는 경우가 있어
+// 구성(Configure) 탭의 유형 이름과 같게 고를 수 있게 한다.
+export const TIMELINER_TYPES = ["Demolish", "철거"];
+const typeName = taskType => (TIMELINER_TYPES.includes(taskType) ? taskType : TIMELINER_TYPES[0]);
+
+// Navisworks TimeLiner ‘CSV에서 가져오기’용 (단계별). 작업 이름이 부재의 RC_Stage 값과 같아서
 // TimeLiner 규칙(열 이름 → 같은 속성값을 가진 항목)으로 부재를 자동 연결할 수 있다.
-export function timelinerCsv(sequence) {
+export function timelinerCsv(sequence, { taskType = "Demolish" } = {}) {
   const head = ["Task Name", "Display ID", "Planned Start", "Planned End", "Task Type", "Workdays", "Tons", "Elements"];
-  const rows = sequence.tasks.map(task => [task.name, task.id, task.start, task.end, "Demolish",
+  const rows = sequence.tasks.map(task => [task.name, task.id, task.start, task.end, typeName(taskType),
     task.days, task.tons.toFixed(1), task.ids.length]);
+  return [head, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+const WORK_START_HOUR = 8, WORK_HOURS = 9; // 하루 08:00~17:00 안에 부재를 나눠 넣는다
+const stamp = (date, minutes) => `${isoDate(date)} ${pad(WORK_START_HOUR + Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+
+// Navisworks TimeLiner용 (부재별). 부재 하나 = 작업 하나로, 단계 기간 안에서 RC_Order 순서대로
+// 시각을 나눠 준다. Display ID가 IFC GlobalId라서 IFC를 Navisworks에서 바로 열어도
+// 규칙(표시 ID → 속성 GlobalId)으로 부재를 연결할 수 있다. 날짜 형식은 yyyy-MM-dd HH:mm.
+// elementInfo: expressID → { globalId, category }
+export function timelinerElementCsv(sequence, elementInfo, { taskType = "Demolish" } = {}) {
+  const head = ["Task Name", "Display ID", "Planned Start", "Planned End", "Task Type", "RC_Stage", "RC_Order", "Category"];
+  const rows = [];
+  const dayMinutes = WORK_HOURS * 60;
+  for (const task of sequence.tasks) {
+    const first = parseDate(task.start);
+    const ids = task.ids.filter(id => elementInfo.get(id)?.globalId);
+    if (!first || !ids.length) continue;
+    const slot = (task.days * dayMinutes) / ids.length; // 부재 하나에 주는 분
+    ids.forEach((id, order) => {
+      const info = elementInfo.get(id);
+      const at = Math.floor(order * slot);
+      const day = Math.floor(at / dayMinutes), from = at % dayMinutes;
+      const to = Math.min(dayMinutes, from + Math.max(1, Math.floor(slot) - 1));
+      const date = workdayDate(first, day);
+      const rank = (sequence.byId.get(id)?.order ?? order) + 1; // 부재별 결과 CSV의 RC_Order와 같은 번호
+      rows.push([`${task.id}-${pad(rank)} ${info.category ?? ""}`.trim(), info.globalId,
+        stamp(date, from), stamp(date, to), typeName(taskType), task.name, rank, info.category ?? ""]);
+    });
+  }
   return [head, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
