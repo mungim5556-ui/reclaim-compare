@@ -50,14 +50,14 @@ const TABS = [["model", "건물·부재"], ["methods", "부재별 공법"], ["ai
 const STEPS = [
   { tab: "model", label: "건물 넣기", tabs: ["model"] },
   { tab: "methods", label: "공법 정하기", tabs: ["methods", "ai"] },
-  { tab: "compare", label: "결과", tabs: ["compare", "impact", "export"] },
+  { tab: "compare", label: "결과", tabs: ["compare", "impact"] },
+  { tab: "export", label: "내보내기", tabs: ["export"] },
 ];
 const SUBNAV = {
   methods: [["methods", "부재별 직접 선택"], ["ai", "AI 추천 공법"]],
   ai: [["methods", "부재별 직접 선택"], ["ai", "AI 추천 공법"]],
-  compare: [["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기 · 해체계획서"]],
-  impact: [["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기 · 해체계획서"]],
-  export: [["compare", "결과 비교"], ["impact", "환경 효과"], ["export", "내보내기 · 해체계획서"]],
+  compare: [["compare", "결과 비교"], ["impact", "환경 효과"]],
+  impact: [["compare", "결과 비교"], ["impact", "환경 효과"]],
 };
 const subnavHtml = tab => SUBNAV[tab] ? `<nav class="v2-subnav" aria-label="세부 화면">${SUBNAV[tab].map(([k, label]) =>
   `<button data-tab="${k}"${k === tab ? ' aria-current="page"' : ""}${k === "ai" ? ' class="is-ai"' : ""}>${k === "ai" ? AI_SPARK : ""}${label}</button>`).join("")}</nav>` : "";
@@ -693,7 +693,7 @@ function resultActions(d) {
     <button class="btn btn-primary" data-act="plan-doc-print">해체계획서 PDF</button>
     <button class="btn btn-outline" data-act="print-detail">도면 PDF (A1)</button>
     ${ifc ? '<button class="btn btn-outline" data-act="revit">Revit으로 보내기</button>' : ""}
-    <button class="btn btn-outline" data-tab="export">내보내기 더 보기</button>
+    <button class="btn btn-dark-outline" data-tab="export">4 내보내기로 →</button>
   </section>`;
 }
 
@@ -1632,6 +1632,36 @@ function resultCards(d, selection) {
   </section>`;
 }
 
+// 결과 비교 그래프: 대안마다 비용·공기·재활용률·탄소를 막대로 나란히 놓는다.
+const SCENARIO_COLOR = { crush: "#9a9ea6", manual: "#e8641e", ai: "#6a4ff0", cost: "#254dcd", recovery: "#2f9e6e", environmental: "#1fa0b4" };
+function resultChart(d, selection) {
+  const crush = d.plans.crush.result ?? d.plans.crush;
+  const rows = [{ key: "crush", label: "일괄 압쇄", result: crush },
+    ...comparisonScenarios(d).filter(r => r.result)].map(r => ({ ...r, color: SCENARIO_COLOR[r.key] ?? "#6b6f76" }));
+  if (rows.length < 2) return "";
+  const metrics = [
+    { title: "순비용", unit: "백만원", value: r => r.total / 1e6, text: v => num(v, 0), better: "낮을수록 좋음" },
+    { title: "공기", unit: "일", value: r => r.days, text: v => num(v, 1), better: "짧을수록 좋음", hide: d.ifcInputBasis?.materialsOnly },
+    { title: "재활용률", unit: "%", value: r => r.recovery.rate * 100, text: v => num(v, 1), better: "높을수록 좋음", max: 100 },
+    { title: "탄소 감축량", unit: "tCO₂", value: r => (crush.carbon.net - r.carbon.net), text: v => (v < 0 ? "−" : "") + num(Math.abs(v), 1), better: "일괄 압쇄 대비 · 클수록 좋음", signed: true },
+  ].filter(m => !m.hide);
+  const panel = m => {
+    const values = rows.map(r => m.value(r.result));
+    const max = m.max ?? Math.max(...values.map(Math.abs), 1e-9);
+    return `<div class="v2-metric"><h3>${m.title} <small>${m.unit} · ${m.better}</small></h3>
+      ${rows.map((r, i) => {
+        const v = values[i], w = Math.min(100, Math.abs(v) / max * 100);
+        const bar = m.signed
+          ? `<span class="v2-bar is-signed"><i style="${v >= 0 ? "left:50%" : `right:50%`};width:${w / 2}%;background:${r.color}"></i></span>`
+          : `<span class="v2-bar"><i style="width:${w}%;background:${r.color}"></i></span>`;
+        return `<div class="v2-bar-row${r.key === selection ? " is-selected" : ""}"><span class="v2-bar-label">${esc(r.label)}</span>${bar}<b>${m.text(v)}</b></div>`;
+      }).join("")}</div>`;
+  };
+  return `<section class="card v2-chart" aria-label="대안별 비교 그래프"><h2>한눈에 비교</h2>
+    <div class="v2-legend">${rows.map(r => `<span><i style="background:${r.color}"></i>${esc(r.label)}</span>`).join("")}</div>
+    <div class="v2-metrics">${metrics.map(panel).join("")}</div></section>`;
+}
+
 function resultBasis(d, selection, verdict, description) {
   const assessment = environmentalAssessment(d);
   const quoteNotes = comparisonScenarios(d).flatMap(({ label, result }) => {
@@ -1707,14 +1737,14 @@ function optimizeTab(d) {
   const heading = `<div class="workspace-heading compare-toolbar"><div><h1>결과 비교</h1></div>
     <button class="btn btn-impact" data-tab="impact" data-impact-focus="${esc(selection)}"><i aria-hidden="true"></i>환경 효과 보기 <span aria-hidden="true">↗</span></button></div>`;
   if (selection === "ai" && !aiPickOption(d)) {
-    return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
+    return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}${resultChart(d, selection)}
       <section class="hero" id="selected-result" aria-label="AI 추천 결과">
         <div class="hero-main"><div class="hero-k">AI 추천</div><p><strong>${aiRun.pick ? "입력이 바뀌어 다시 받아야 합니다" : "아직 AI 추천을 받지 않았습니다"}</strong></p></div>
         <p><button class="btn btn-ai" data-tab="ai">${AI_SPARK}AI 추천 공법 받기 ↗</button></p>
       </section>${resultBasis(d, selection, null, "")}`;
   }
   if (selection === "environmental" && !d.environmental.option) {
-    return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
+    return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}${resultChart(d, selection)}
       <section class="hero" id="selected-result" aria-label="환경·회수 절충안 결과">
         <div class="hero-main"><div class="hero-k">환경·회수 절충안</div><p><strong>조건 충족안 없음</strong></p></div>
         <p>${esc(environmentalStatus(d.environmental))}</p>
@@ -1781,7 +1811,7 @@ function optimizeTab(d) {
     : `구조 부재 비중은 기본 가정입니다: ${STRUCT_GROUPS.map(g => `${g.label} ${num(g.share * 100)}%`).join(" · ")}. IFC를 불러오면 모델 물량으로 나눕니다.`;
   const manualPoint = { delta: manual.total - crush.total, rate: manual.recovery.rate, days: manual.days };
   const costLabel = d.ifcInputBasis?.materialsOnly ? "자재 순비용" : "예상 순비용";
-  return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}
+  return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}${resultChart(d, selection)}
     <section class="hero" id="selected-result" aria-label="${isManual ? `${RESULT_OPTIONS.manual}의 결과` : esc(objective) + " 추천 결과"}">
       <div class="hero-main">
         <div class="hero-k">${esc(RESULT_OPTIONS[selection])}</div>
