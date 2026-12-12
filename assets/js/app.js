@@ -30,7 +30,7 @@ import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=svg-text-20261210";
 import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
-import { planDocument, equipmentRows, fallbackSequence } from "./demolition-plan.js?v=plan-doc-20261212";
+import { planDocument, equipmentRows, fallbackSequence } from "./demolition-plan.js?v=plan-doc-a1-20261212";
 import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS, aiProgress } from "./ai-agent.js?v=plans12-20261210";
 
 const $ = (s) => document.querySelector(s);
@@ -3501,8 +3501,8 @@ function unattributedCosts(d) {
   }));
 }
 
-// 보고서 인쇄: Revit RC-01~03과 같은 구성의 시트를 만들어 인쇄 창을 연다.
-async function printReport(d) {
+// A1 상세 보고서 시트(RC-01~): Revit과 같은 구성. 숨긴 #print-report에 그려 표 크기를 맞춘다.
+async function renderReportSheets(d, { absolute = false } = {}) {
   const byGlobalId = new Map(d.classified.map((e) => [e.globalId, e]));
   const named = (rows, showPlan = false) => rows.filter((r) => r.category !== "adjustment").map((r) => ({
     ...r,
@@ -3519,18 +3519,25 @@ async function printReport(d) {
     planMethodSheets(d).catch(() => null),
   ]);
   const report = $("#print-report") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "print-report" }));
+  const logo = "assets/img/title-logo.jpg";
   report.innerHTML = reportHtml({
     summary: summary(d), elements, crushElements, unattributed: state.source === "ifc" ? unattributedCosts(d) : null, chartPng, modelPng, planMethods,
     costs: Object.fromEntries(["selective", "crush"].map((key) => {
       const { disposal, revenue } = exportResult(d, key);
       return [key, { disposal, revenue }];
     })),
-    logo: "assets/img/title-logo.jpg", url: location.origin + location.pathname, stamp: kstStamp(),
+    logo: absolute ? new URL(logo, location.href).href : logo, url: location.origin + location.pathname, stamp: kstStamp(),
   });
   await Promise.all([...report.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
   report.classList.add("rp-measure");
   fitSchedules(report);
   report.classList.remove("rp-measure");
+  return report;
+}
+
+// 보고서 인쇄: Revit RC-01~03과 같은 구성의 시트를 만들어 인쇄 창을 연다.
+async function printReport(d) {
+  const report = await renderReportSheets(d);
   document.body.classList.add("rp-printing");
   const done = () => { document.body.classList.remove("rp-printing"); report.innerHTML = ""; };
   window.addEventListener("afterprint", done, { once: true });
@@ -3579,7 +3586,18 @@ async function openDemolitionPlan(d) {
     const total = sequence.reduce((m, x) => Math.max(m, x.startDay + x.days), 0);
     const structureDays = sequence.filter(x => /구조/.test(x.name)).reduce((s, x) => s + x.days, 0) || days * 0.6;
     const items = checklist({ q: d.q, plans: d.plans, similar: [], review: d.review ?? [] });
-    const sheets = state.source === "ifc" ? await planMethodSheets(d).catch(() => null) : null;
+    let drawings = null;
+    try {
+      const report = await renderReportSheets(d, { absolute: true });
+      drawings = {
+        html: report.innerHTML,
+        css: new URL($('link[href*="report.css"]')?.getAttribute("href") ?? "assets/css/report.css", location.href).href,
+        list: [...report.querySelectorAll(".rp-sheet")].map(el => ({
+          number: el.querySelector(".rp-number")?.textContent.trim() ?? "", heading: el.querySelector(".rp-heading")?.textContent.trim() ?? "",
+          portrait: el.classList.contains("rp-portrait") })),
+      };
+      report.innerHTML = "";
+    } catch (err) { console.error(err); }
     const deltaWon = result.total - crush.total;
     const label = manual ? planLabel(plan) : planLabel(d.plans.best.plan);
     const rec = r => (r.recovery?.rate ?? 0) * 100;
@@ -3603,8 +3621,7 @@ async function openDemolitionPlan(d) {
       must: items.filter(i => i.level === "must" && i.status !== "ok").map(i => i.title),
       checks: items.filter(i => i.status !== "ok" && i.level !== "data").slice(0, 8),
       opinion: `${manual ? "사용자가 고른" : `BIM 모델로 ${d.plans.options?.length ?? "여러"}개 해체 공법 조합을 비교해 선정한`} '${label}' 조합을 적용한다. 일괄 압쇄 대비 비용 ${deltaWon >= 0 ? "+" : "−"}${num(Math.abs(deltaWon) / 1e4)}만 원, 고품질 회수율 ${num(rec(crush), 1)}% → ${num(rec(result), 1)}%, 탄소 순배출 ${num(crush.carbon?.net, 1)} → ${num(result.carbon?.net, 1)} tCO₂로 산정되었다. 단가 일부는 가정값이므로 업체 견적으로 확정한다.`,
-      model3d: sheets?.modelPng ?? null, legend: (sheets?.methods ?? []).map(m => m.label).join(" · "),
-      floorPlans: (sheets?.floors ?? []).filter(f => f.svg).slice(0, 6).map(f => ({ name: f.name, svg: f.svg })),
+      drawings,
     });
     win.document.open(); win.document.write(html); win.document.close();
   } catch (err) {

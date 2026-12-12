@@ -82,6 +82,21 @@ export function planDocument(x) {
   const asb = x.asbestos;
   const today = x.date;
 
+  const dw = x.drawings;
+  const sheetName = n => ({ "RC-01": "경제성 비교 (공법 조합 vs 일괄 압쇄)", "RC-04": "부재별 해체 공법 3D · 범례" })[n] ?? "";
+  const drawingList = dw?.list?.length ? `<section class="page">
+    <h2 class="plain">별첨 도면 목록</h2>
+    <table class="form"><thead><tr><th>도면번호</th><th>도면명</th><th>규격</th><th>관련 항목</th></tr></thead><tbody>
+    ${dw.list.map(s => `<tr><td class="c">${esc(s.number)}</td><td>${esc(s.heading)}${sheetName(s.number) ? ` <small>${esc(sheetName(s.number))}</small>` : ""}</td><td class="c">A1 ${s.portrait ? "세로" : "가로"}</td><td>${
+      s.number === "RC-01" ? "1. 공사 개요 · 종합 의견" : s.number === "RC-02" || s.number === "RC-03" ? "7. 해체공법 · 13. 폐기물 처리계획" : s.number === "RC-04" ? "7. 해체공법 · 10. 해체작업 순서" : "7. 해체공법 · 10. 해체작업 순서 (층별)"}</td></tr>`).join("")}
+    </tbody></table>
+    <p class="note">※ 사이트 내보내기의 ‘PDF (A1)’와 같은 도면입니다. 인쇄 시 A1 규격으로 출력되며, 화면에는 축소해서 보여줍니다. Revit에서도 같은 번호의 시트로 만들어집니다.</p>
+    ${fill("건축물대장 · 배치도(대지 경계·인접 건물) · 조직도는 별도 첨부")}
+  </section>` : "";
+  const attach = dw?.html ? `${drawingList}<div class="rc-attach">${dw.html}</div>` : "";
+  const ref = dw?.list?.length ? dw.list.filter(s => /^RC-(0[4-9]|[1-9]\d)$/.test(s.number)).map(s => s.number) : [];
+  const refText = ref.length ? `별첨 도면 ${ref[0]}${ref.length > 1 ? `~${ref[ref.length - 1]}` : ""} 참조` : "별첨 도면 참조";
+
   const checklistRows = [
     ["(1) 일반사항", "(가) 건축물 개요", true], ["", "(나) 공사 개요", true], ["", "(다) 시공업체 정보", false],
     ["(2) 건축물 주변조사", "", true], ["(3) 지하매설물 조사 및 조치계획", "", true], ["(4) 지하건축물 조사 및 조치계획", "", b.basement > 0],
@@ -195,6 +210,7 @@ export function planDocument(x) {
     </tbody></table>
     ${sub("부재별 적용 공법 (BIM 분석 결과)")}
     <table class="form"><thead><tr><th>부재 그룹</th><th>적용 공법</th><th>방법</th></tr></thead><tbody>${methodRows}</tbody></table>
+    <p class="note">※ 부재별 공법 3D·층별 평면도는 ${refText}, 부재별 처리 결과는 RC-02·RC-03 참조</p>
     <p class="note">※ 조합 선정 기준: ${esc(x.plan.basis)} · 일괄 압쇄 대비 ${esc(x.plan.delta)}</p>`);
 
   const equip = section(8, "장비사용 계획", `${sub("장비사용 개요 및 동선계획")}
@@ -217,7 +233,7 @@ export function planDocument(x) {
     <table class="form"><thead><tr><th>순서</th><th>작업</th><th>작업일</th>${x.sequenceDates ? "<th>시작</th><th>종료</th>" : ""}</tr></thead><tbody>
     ${x.sequence.map((t, i) => `<tr><td class="c">${i + 1}</td><td>${esc(t.name)}</td><td class="c">${num(t.days)}</td>${x.sequenceDates ? `<td class="c">${esc(t.start)}</td><td class="c">${esc(t.end)}</td>` : ""}</tr>`).join("")}
     </tbody></table>
-    <p class="note">※ 구조체는 상층부터 하층으로, 각 층은 슬래브 → 보 → 벽체 → 기둥 순으로 수평부재를 먼저 해체한다. 순서도는 별첨 공법 도면 참조</p>`);
+    <p class="note">※ 구조체는 상층부터 하층으로, 각 층은 슬래브 → 보 → 벽체 → 기둥 순으로 수평부재를 먼저 해체한다. 공법별 부재 위치는 ${refText}</p>`);
 
   const safety = section(11, "구조안전계획", `${sub("구조안전성 검토")}
     <table class="form kv"><tbody><tr><th>구조안전성 검토</th><td>${ck(x.mounted, "검토")} ${ck(!x.mounted, "미검토")}<br>사유: ${auto(x.mounted
@@ -265,11 +281,6 @@ export function planDocument(x) {
       ["해체 공법 선정 의견", x.opinion]].map(([t, v]) => `${sub(t)}<table class="form kv"><tbody><tr><th>관리방안</th><td>${auto(esc(v))}</td></tr></tbody></table>`).join("")}
     ${x.checks.length ? `${sub("착공 전 확인 사항 (AI 체크리스트)")}<ul class="checks">${x.checks.map(c => `<li><b>${esc(c.title)}</b> — ${esc(c.detail)} <small>(${esc(c.basis)})</small></li>`).join("")}</ul>` : ""}`;
 
-  const attach = (x.model3d || x.floorPlans.length) ? `<section class="page">
-    <h2 class="plain">별첨. 해체공법 분석 도면 (ReClaim)</h2>
-    ${x.model3d ? `<figure><img src="${x.model3d}" alt="부재별 적용 공법 3D"><figcaption>부재별 적용 공법 3D · ${esc(x.legend)}</figcaption></figure>` : ""}
-    </section>${x.floorPlans.map(f => `<section class="page"><h2 class="plain">별첨. 층별 공법 평면도 — ${esc(f.name)}</h2><figure class="plan">${f.svg}</figure></section>`).join("")}` : "";
-
   const body = `${cover}${check}
     <section class="page">${general}</section>
     <section class="page">${surround}${under}</section>
@@ -280,7 +291,7 @@ export function planDocument(x) {
     <section class="page">${env}${site}</section>
     <section class="page">${opinion}</section>${attach}`;
 
-  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>${esc(x.title)} 해체계획서 (초안)</title><style>${CSS}</style></head>
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>${esc(x.title)} 해체계획서 (초안)</title>${dw?.css ? `<link rel="stylesheet" href="${esc(dw.css)}">` : ""}<style>${CSS}</style></head>
   <body><div class="topbar no-print"><b>해체계획서 초안</b><span>${STANDARD_FORM} 항목 순서 · <i class="fill">노란 칸</i>은 현장 확인 후 직접 입력, <i class="auto">파란 글자</i>는 ReClaim 분석값입니다. 글자를 눌러 고치고, 체크 칸은 눌러서 바꿉니다.</span>
     <button onclick="window.print()">인쇄 · PDF 저장</button><button id="save">HTML로 저장</button></div>
   <main contenteditable="true" spellcheck="false">${body}</main>
@@ -291,7 +302,7 @@ export function planDocument(x) {
 }
 
 const CSS = `
-@page { size: A4; margin: 0; }
+@page a4doc { size: A4; margin: 0; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #e9e9e7; font-family: "맑은 고딕", "Malgun Gothic", "Noto Sans KR", sans-serif; color: #111; font-size: 10pt; }
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #1d2026; color: #fff; font-size: 13px; }
@@ -299,7 +310,7 @@ body { margin: 0; background: #e9e9e7; font-family: "맑은 고딕", "Malgun Got
 .topbar button { border: 0; border-radius: 6px; padding: 8px 14px; background: #e8641e; color: #fff; font-weight: 700; cursor: pointer; }
 .topbar button#save { background: #4a505a; }
 main { outline: none; }
-.page { width: 210mm; min-height: 297mm; margin: 12px auto; padding: 16mm 15mm; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.15); page-break-after: always; break-after: page; }
+.page { page: a4doc; width: 210mm; min-height: 297mm; margin: 12px auto; padding: 16mm 15mm; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.15); page-break-after: always; break-after: page; }
 .cover { display: flex; flex-direction: column; justify-content: center; text-align: center; }
 .cover .addr { font-size: 16pt; margin: 0 0 6mm; }
 .cover h1 { font-size: 30pt; line-height: 1.35; margin: 0 0 30mm; }
@@ -338,6 +349,8 @@ figure img { max-width: 100%; max-height: 230mm; border: 1px solid #ccc; }
 figure.plan svg { width: 100%; height: auto; max-height: 240mm; }
 figcaption { font-size: 9pt; color: #444; margin-top: 2mm; }
 small { font-size: 8pt; color: #555; }
+.rc-attach { display: block; }
+@media screen { .rc-attach .rp-sheet { zoom: 0.25; margin: 12px auto; box-shadow: 0 1px 6px rgba(0,0,0,.15); } }
 @media print {
   body { background: #fff; }
   .no-print { display: none !important; }
