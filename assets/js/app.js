@@ -3108,7 +3108,11 @@ function exportTab(d) {
           <p class="caption muted">인쇄 창에서 ‘PDF로 저장’을 선택하면 보고서를 PDF로 저장할 수 있습니다.</p>
           <button class="btn btn-outline" data-scenario="recommended" data-act="print">보고서 인쇄 · PDF</button>
           <button class="btn btn-report" data-act="print-detail">PDF (A1) <small>표지 · 부재별 결과 · 공법 3D · 층별 평면도</small></button>
-          <button class="btn btn-report btn-plan-doc" data-act="plan-doc">해체계획서 초안 (표준서식) <small>국토안전관리원 서식 14개 항목 · 새 창에서 고쳐 쓰고 PDF 저장</small></button>
+          <div class="plan-doc-box">
+            <button class="btn btn-report btn-plan-doc" data-act="plan-doc-print">해체계획서 출력 · PDF <small>표준서식 14개 항목 + A1 도면 별첨</small></button>
+            <button class="btn btn-outline btn-sm" data-act="plan-doc">해체계획서 고쳐 쓰기 (새 창)</button>
+            <p class="caption muted">노란 칸(지번·시공사·매설물 등)은 ‘고쳐 쓰기’에서 직접 채운 뒤 출력하세요.</p>
+          </div>
         </div>
         <div class="export-downloads no-print">
           <h3>결과 파일</h3>
@@ -3546,7 +3550,7 @@ async function printReport(d) {
 
 // 해체계획서 초안 (국토안전관리원 표준서식 항목 순서). 팝업 차단을 피하려고 창을 먼저 연 뒤 채운다.
 const FINISH_STREAMS = ["wood", "resin", "glass", "tile", "board", "panel"];
-async function openDemolitionPlan(d) {
+async function openDemolitionPlan(d, { print = false } = {}) {
   const win = window.open("", "_blank");
   if (!win) return alert("팝업이 차단되어 해체계획서 창을 열 수 없습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.");
   win.document.write('<p style="font-family:sans-serif;padding:24px">해체계획서 초안을 만드는 중입니다…</p>');
@@ -3623,7 +3627,7 @@ async function openDemolitionPlan(d) {
       opinion: `${manual ? "사용자가 고른" : `BIM 모델로 ${d.plans.options?.length ?? "여러"}개 해체 공법 조합을 비교해 선정한`} '${label}' 조합을 적용한다. 일괄 압쇄 대비 비용 ${deltaWon >= 0 ? "+" : "−"}${num(Math.abs(deltaWon) / 1e4)}만 원, 고품질 회수율 ${num(rec(crush), 1)}% → ${num(rec(result), 1)}%, 탄소 순배출 ${num(crush.carbon?.net, 1)} → ${num(result.carbon?.net, 1)} tCO₂로 산정되었다. 단가 일부는 가정값이므로 업체 견적으로 확정한다.`,
       drawings,
     });
-    win.document.open(); win.document.write(html); win.document.close();
+    win.document.open(); win.document.write(print ? html.replace("</body>", `<script>window.addEventListener("load", () => setTimeout(() => window.print(), 600));<\/script></body>`) : html); win.document.close();
   } catch (err) {
     console.error(err);
     win.document.body.innerHTML = `<p style="font-family:sans-serif;padding:24px">해체계획서를 만들지 못했습니다: ${esc(err.message)}</p>`;
@@ -3991,6 +3995,7 @@ document.addEventListener("click", async (e) => {
   if (act === "json") return download("reclaim_summary.json", JSON.stringify(summary(d), null, 2), "application/json");
   if (act === "print-detail" && d?.cmp) return printReport(d);
   if (act === "plan-doc" && d?.cmp) return openDemolitionPlan(d);
+  if (act === "plan-doc-print" && d?.cmp) return openDemolitionPlan(d, { print: true });
   if (act === "print" && d?.cmp) return printConclusion(d, false);
 });
 
