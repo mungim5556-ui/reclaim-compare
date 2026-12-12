@@ -3439,22 +3439,22 @@ function sequenceSection(d) {
       <label>작업 유형 이름 <select id="seq-type">${TIMELINER_TYPES.map(v => `<option value="${esc(v)}"${v === mapState.seqType ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
       <button class="btn btn-outline" data-act="seq-csv">TimeLiner CSV (단계별) ↓</button>
       <button class="btn btn-outline" data-act="seq-csv-el">TimeLiner CSV (부재별) ↓</button></div>
-    <p class="caption muted">작업 유형 이름은 Navisworks 구성(Configure) 탭의 유형 이름과 같아야 합니다. 영문판은 보통 Demolish, 한국어판은 ‘철거’로 보일 수 있습니다.</p>
+    <p class="caption muted">작업 유형 이름은 Navisworks 구성(Configure) 탭의 유형 이름과 같아야 합니다. 영문판은 보통 Demolish, 한국어판은 <b>철거</b>입니다(2027 한국어판에서 확인). 이름이 다르면 불러온 작업의 유형이 빈칸이 됩니다.</p>
     <div id="seq-table">${sequenceTable(d)}</div>
     <h3>Navisworks에서 해체 영상 만들기</h3>
-    <p><b>필드 선택기 매핑</b> (TimeLiner › 데이터 원본 › 추가 › CSV 가져오기, ‘1행에 머리글 포함’ 체크)</p>
+    <p><b>필드 선택기 매핑</b> (TimeLiner › 데이터 소스 › 추가 › CSV 가져오기, ‘1행에 머리글 포함’ 체크)</p>
     <div class="table-wrap"><table class="tbl"><thead><tr><th>TimeLiner 항목</th><th>CSV 열</th></tr></thead><tbody>
       <tr><td>작업 이름 (필수)</td><td class="mono">Task Name</td></tr>
-      <tr><td>표시 ID</td><td class="mono">Display ID</td></tr>
+      <tr><td>표시 ID · 동기화 ID (둘 다 지정)</td><td class="mono">Display ID</td></tr>
       <tr><td>작업 유형</td><td class="mono">Task Type</td></tr>
       <tr><td>계획된 시작 날짜 · 계획된 끝 날짜</td><td class="mono">Planned Start · Planned End</td></tr>
       <tr><td>날짜 형식 (‘특정 날짜/시간 형식 사용’)</td><td class="mono">단계별 yyyy-MM-dd · 부재별 yyyy-MM-dd HH:mm</td></tr>
     </tbody></table></div>
-    <p>불러온 뒤 데이터 원본을 오른쪽 클릭해 <b>작업 계층 재구성</b>을 누르면 작업이 생깁니다. 그다음 부재를 연결합니다.</p>
+    <p>동기화 ID를 비워 두면 ‘CSV 설정이 잘못되었습니다’ 경고가 뜹니다. 불러온 뒤 데이터 소스를 오른쪽 클릭해 <b>작업 계층 다시 구성</b>을 누르면 작업이 생깁니다. 그다음 부재를 연결합니다.</p>
     <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
       <li><b>단계별 CSV (Revit을 거치는 경우)</b>: 위 <b>Revit용 결과 다운로드</b> 파일을 최신 가져오기 스크립트·공유 매개변수로 Revit에 넣으면 부재마다 해체 단계(<span class="mono">RC_Stage</span>)와 단계 안 순서(<span class="mono">RC_Order</span>)가 기록됩니다. Revit에서 NWC로 내보내 Navisworks에서 연 뒤, 작업 탭의 <b>규칙을 사용하여 자동 첨부</b>에서 ‘열 이름의 작업을 같은 속성값을 가진 항목에 연결’ 규칙을 속성 범주 <b>요소(Element)</b> · 속성 <span class="mono">RC_Stage</span>로 적용합니다.</li>
-      <li><b>부재별 CSV (IFC를 바로 여는 경우)</b>: 이 사이트에 올린 IFC를 Navisworks에서 그대로 엽니다. <span class="mono">Display ID</span>가 부재의 IFC GlobalId라서, 자동 첨부 규칙의 열을 <b>표시 ID</b>로, 속성을 GlobalId(Revit NWC라면 IfcGUID)로 지정하면 부재마다 연결됩니다. 속성이 들어 있는 범주 이름은 부재 하나를 골라 속성 창에서 확인하세요.</li>
-      <li>구성(Configure) 탭에서 작업 유형의 끝 모양을 <b>숨김</b>으로 두면 철거된 부재가 사라집니다. 위 ‘작업 유형 이름’이 이 탭의 이름과 같아야 합니다.</li>
+      <li><b>부재별 CSV (IFC를 바로 여는 경우)</b>: 이 사이트에 올린 IFC를 Navisworks에서 그대로 엽니다. <span class="mono">Display ID</span>가 부재의 IFC GlobalId라서, 자동 첨부 창에서 <b>새로 만들기</b> › ‘범주/특성별 작업에 항목 연결’을 고르고 열은 <b>표시 ID</b>, 범주는 <span class="mono">Element</span>, 속성은 <span class="mono">GlobalId</span>(Revit NWC라면 IfcGUID)로 지정합니다. GlobalId는 대소문자를 구분하므로 대/소문자는 <b>일치</b>로 바꾸세요(기본값은 무시). 적용한 뒤 작업 탭의 ‘연결됨’ 열이 ‘명시적 선택’이면 연결된 것입니다. 범주 이름이 다르면 부재 하나를 골라 속성 창에서 확인하세요.</li>
+      <li>구성(Configure) 탭에서 작업 유형의 끝 모양을 <b>숨기기</b>로 두면 철거된 부재가 사라집니다(한국어판 ‘철거’는 기본값이 숨기기). 위 ‘작업 유형 이름’이 이 탭의 이름과 같아야 합니다.</li>
       <li>시뮬레이션 탭에서 재생해 확인한 뒤 애니메이션 내보내기(원본: TimeLiner 시뮬레이션)로 AVI 영상을 저장합니다.</li>
     </ol>
     <p class="caption muted">TimeLiner는 Navisworks Manage·Simulate에만 있고 무료 Freedom에는 없습니다. Navisworks와 Revit은 Windows 전용이며, 메뉴 이름은 버전과 언어 설정에 따라 조금 다를 수 있습니다. Revit 없이 바로 보려면 위 공법 지도의 <b>해체 순서 재생</b>·<b>영상으로 저장</b>을 쓰세요.</p>
