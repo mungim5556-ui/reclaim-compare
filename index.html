@@ -7,8 +7,11 @@
   <title>ReClaim Compare — 부재별 해체 처리 방식 조합 비교</title>
   <link rel="stylesheet" href="assets/css/styles.css?v=eco-20261203">
   <link rel="stylesheet" href="assets/css/app.css?v=insight-20261203">
-  <link rel="stylesheet" href="assets/css/reclaim-shell.css?v=revit-kit-head-20261210">
-  <link rel="stylesheet" href="assets/css/reclaim-workspace.css?v=team-sync-20261212">
+  <link rel="stylesheet" href="assets/css/reclaim-shell.css?v=v2-20261212">
+  <link rel="stylesheet" href="assets/css/reclaim-workspace.css?v=v2-20261212">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+  <link rel="stylesheet" href="assets/css/reclaim-v2.css?v=v2-20261212">
   <link rel="stylesheet" href="assets/css/report.css?v=rc04-conclusion-20261210">
   <script type="importmap">
     {
@@ -29,6 +32,7 @@
         <summary>pyRevit<span class="kit-long"> 설치 파일</span></summary>
         <div class="site-kit-pop" id="revit-kit-pop"></div>
       </details>
+      <button type="button" class="site-explain" id="explain-toggle" aria-pressed="false" title="계산 근거·가정 설명을 보이거나 숨깁니다">설명 보기</button>
       <details class="site-library" id="analysis-menu">
         <summary>분석 자료</summary>
         <nav id="analysis-tabs" aria-label="분석 자료"></nav>
@@ -39,6 +43,6 @@
 </header>
 <main class="page site-stage" id="content"></main>
 <div class="tip" id="tip" hidden></div>
-<script type="module" src="assets/js/app.js?v=team-sync-20261212"></script>
+<script type="module" src="assets/js/app.js?v=v2-20261212"></script>
 </body>
 </html>

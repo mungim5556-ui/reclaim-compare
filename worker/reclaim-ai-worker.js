@@ -5,11 +5,11 @@
 //   ANTHROPIC_API_KEY (Secret) — Claude Console 키. 있으면 Claude 사용 가능
 //   GEMINI_MODEL      (Text, 선택) — 기본 gemini-4-hydrogen  (예전 이름 MODEL도 인식)
 //   CLAUDE_MODEL      (Text, 선택) — 기본 claude-sonnet-5-5
-//   ALLOWED_ORIGIN    (Text, 선택) — 기본 https://prettyapple03.github.io (쉼표로 여러 개)
+//   ALLOWED_ORIGIN    (Text, 선택) — 기본 https://prettyapple03.github.io,https://mungim5556-ui.github.io (쉼표로 여러 개)
 
 const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
-const DEFAULT_ORIGINS = "https://prettyapple03.github.io";
+const DEFAULT_ORIGINS = "https://prettyapple03.github.io,https://mungim5556-ui.github.io";
 const MAX_BODY = 20_000_000;     // 요청 크기 상한(바이트) — 도면 이미지 포함
 const MAX_OUTPUT_TOKENS = 32768; // 답 길이 상한 — 도면 판독 JSON이 길다
 
