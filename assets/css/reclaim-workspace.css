@@ -645,6 +645,42 @@
   font-size: 11px;
   line-height: 1.35;
 }
+/* 환경 효과 카드 (2026-12-12 개편안 2): 한 줄 결론, 탄소 단위 전환, 네 지표 칩, '바꾸면' 한 줄. 유리한 방향만 파랑. */
+#content .impact-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 14px; }
+#content .impact-frame { display: grid; gap: 6px; }
+#content .impact-frame > span { font-size: 12px; color: var(--text-muted); }
+#content .impact-frame [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
+#content .impact-frame-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--workspace-rule); background: var(--workspace-paper); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+#content .impact-frame-btn[aria-pressed="true"] { background: var(--workspace-ink); border-color: var(--workspace-ink); color: #f6f5f1; }
+#content .impact-frame-btn:focus-visible { outline: 2px solid var(--workspace-blue); outline-offset: 2px; }
+#content .impact-conclusion { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; padding: 16px 22px; background: var(--workspace-ink); color: #f6f5f1; }
+#content .impact-conclusion-tag { color: #9db8ff; font-size: 13px; font-weight: 750; }
+#content .impact-conclusion p { flex: 1 1 560px; margin: 0; font-size: clamp(15px, 1.4vw, 17px); line-height: 1.6; }
+#content .impact-conclusion b { color: #f6f5f1; }
+#content .impact-conclusion b.is-good { color: #9db8ff; }
+#content .impact-scenarios { grid-template-columns: repeat(var(--impact-cols, 4), minmax(0, 1fr)); }
+#content .impact-card { gap: 12px; cursor: pointer; }
+#content .impact-card .impact-scenario-label { margin-bottom: 0; }
+#content .impact-card-also { color: var(--workspace-blue); font-size: 12px; font-weight: 650; letter-spacing: 0; }
+#content .impact-card-plan { margin-top: -6px; font-size: 13.5px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+#content .impact-verdict { margin: 0; font-size: clamp(16px, 1.45vw, 19px); font-weight: 800; line-height: 1.4; letter-spacing: -.03em; }
+#content .impact-carbon-box { display: grid; gap: 2px; padding: 11px 13px; background: #fff; }
+#content .impact-carbon-box > span { font-size: 12px; color: var(--text-muted); }
+#content .impact-carbon-box strong { font-size: clamp(20px, 2vw, 28px); font-weight: 800; letter-spacing: -.035em; font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; }
+#content .impact-carbon-box strong.is-good { color: var(--workspace-blue); }
+#content .impact-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#content .impact-chip { display: grid; gap: 1px; padding: 7px 9px; background: #edebe6; }
+#content .impact-chip > span { font-size: 11px; color: var(--text-muted); }
+#content .impact-chip b { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--text); }
+#content .impact-chip.is-good { background: var(--workspace-blue-soft); }
+#content .impact-chip.is-good b { color: var(--workspace-blue); }
+#content .impact-lever { display: block; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--workspace-rule); font-size: 12.5px; line-height: 1.5; }
+#content .impact-card-ai { display: flex; flex-direction: column; gap: 12px; padding: clamp(12px, 1.5vw, 21px); border: 1.5px dashed #8e8c84; background: #f7f6f2; }
+#content .impact-card-ai ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.7; color: var(--text-muted); }
+#content .impact-card-ai .btn { margin-top: auto; justify-content: center; min-height: 44px; }
+#content .impact-legend { margin: -4px 0 0; }
+@media (max-width: 1100px) { #content .impact-scenarios { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { #content .impact-view .impact-scenarios { grid-template-columns: minmax(0, 1fr); } }
 #content .impact-equivalences {
   min-width: 0;
   background: var(--workspace-paper);

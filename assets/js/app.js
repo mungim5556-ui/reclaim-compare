@@ -23,6 +23,7 @@ import { environmentalValue } from "./environmental-value.js?v=constrained-recov
 import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
 import { residueSavedRange } from "./residue-range.js?v=residue-ademe-20261209";
+import { impactMetrics, carbonCause, impactLever, carbonFrame, verdictLine, CARBON_FRAMES } from "./impact-summary.js?v=impact-redesign-20261212";
 import { loadHaulData, sidoNames, sggNames, dongRows, sggLabel, findDong, sggDistance, locateIfcSite } from "./haul-site.js?v=haul-c2-20261209";
 import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input-20261207";
 import { ifcScenarioView } from "./ifc-scenario-view.js?v=svg-text-20261210";
@@ -77,7 +78,7 @@ const defaultCarbonPrice = CARBON_REFS[0].value;
 const SCENARIO_METHODS = ["crush", "cut", "mech"];
 const state = {
   tab: "model", objective: "cost", source: null, fileName: "", model: null, elements: [], overrides: {},
-  manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "cost", scenarioFloor: "", scenarioMethod: "", reportUsesManual: false,
+  manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "cost", impactCarbonFrame: "pct", scenarioFloor: "", scenarioMethod: "", reportUsesManual: false,
   environmentalBudgetPct: ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT,
   insightCarbonPrice: defaultCarbonPrice,
   area: saved.area || 2400, floors: saved.floors || 5, usage: saved.usage || "공동주택", supplement: false,
@@ -2125,11 +2126,13 @@ function insightTab(d) {
     </details>`;
 }
 
-function impactCarbonBalance(crush, scenarios) {
+function impactCarbonBalance(crush, scenarios, area = 0) {
   const baseline = crush.carbon;
   const metric = (label, value) => `<div><dt>${label}</dt><dd>${signedMeasure(value, 2, " tCO₂")}</dd></div>`;
+  const perArea = area > 0 ? `(연면적 1㎡당 ${num(baseline.emitted * 1000 / area, 0)} kg)` : "";
   return `<section class="card workspace-panel impact-carbon-balance" aria-labelledby="impact-carbon-balance-title">
     <h2 id="impact-carbon-balance-title">순탄소 변화의 원인</h2>
+    <p>해체·처리 단계 배출은 일괄 압쇄 기준 ${num(baseline.emitted, 1)} tCO₂${perArea}입니다. 분리해체로 확실히 달라지는 것은 매립·소각 폐기물과 회수율이고, 탄소는 공법 선택(특히 구조체 절단)에 따라 감축도 증가도 됩니다.</p>
     <p class="caption muted">일괄 압쇄 대비 · 해체·처리 배출 변화에서 재활용으로 피한 배출 변화를 뺍니다.</p>
     ${scenarios.map(({ key, label, result }) => {
       const { carbon } = result;
@@ -2401,6 +2404,127 @@ function aiTab(d) {
     <div id="ai-run" aria-live="polite">${aiRunHtml()}</div>`;
 }
 
+// 환경 효과 카드: 같은 조합을 가리키는 추천 카드는 하나로 합치고, 받지 않은 AI 추천은 안내 카드로 둔다.
+function impactCardScenarios(d, alternatives) {
+  const seen = new Map();
+  const cards = [];
+  for (const entry of alternatives) {
+    if (!entry.result) { cards.push(entry); continue; }
+    const same = entry.key === "manual" ? null : seen.get(entry.result);
+    if (same) { same.also.push(entry.label); continue; }
+    const card = { ...entry, also: [] };
+    if (entry.key !== "manual") seen.set(entry.result, card);
+    cards.push(card);
+  }
+  return cards;
+}
+
+const impactFrameOptions = () => ({ area: state.area > 0 ? state.area : 0, treePerYear: state.p.co2_tree_per_year, carPerYear: state.p.co2_car_per_year, fmt: (v, digits) => num(v, digits) });
+const impactCostShare = (crush, result) => crush.total > 0 ? (result.total - crush.total) / crush.total : 0;
+const arrowPct = (value, digits = 0, unit = "%") => Math.abs(value) < 0.5 * 10 ** -digits ? `― 0${unit}` : `${value < 0 ? "▼" : "▲"} ${num(Math.abs(value), digits)}${unit}`;
+
+function impactChip(name, text, good) {
+  return `<span class="impact-chip${good ? " is-good" : ""}"><span>${name}</span><b>${text}</b></span>`;
+}
+
+function impactLeverText(d, key, plan, result, crush) {
+  const lever = impactLever(plan, result, d.plans.all);
+  const p = state.p;
+  if (lever) {
+    const m = impactMetrics(crush, lever.option.result);
+    const cost = `순비용 ${signedMeasure(impactCostShare(crush, lever.option.result) * 100, 0, "%")}`;
+    if (lever.kind === "structure") return { lead: "구조체를 압쇄로 두면", text: `탄소 ${signedMeasure(m.carbon.change, 1, " t")}, ${cost}`, change: m.carbon.change };
+    return { lead: "내장 마감재까지 분리하면", text: `혼합폐기물 ${signedMeasure(m.residue.share * 100, 0, "%")}, 탄소 ${signedMeasure(m.carbon.change, 1, " t")}, ${cost}`, change: m.carbon.change, waste: m.residue.share };
+  }
+  // 금속 재활용 이득이 감축의 대부분이면 압쇄 현장 고철 회수율 가정이 결과를 좌우한다.
+  const steelGain = result.carbon.credit.steel - crush.carbon.credit.steel;
+  if (key === "manual" || !(steelGain > 0.005) || !(p.rec_scrap_crush < p.rec_scrap_sel)) return null;
+  const same = { ...p, rec_scrap_crush: p.rec_scrap_sel };
+  const change = costScenario({ ...d.q, plan }, same, "selective").carbon.net - costScenario({ ...d.q, plan: undefined }, same, "crush").carbon.net;
+  return { lead: `압쇄 현장도 고철을 ${num(p.rec_scrap_sel * 100, 0)}% 회수하면`, text: `탄소 ${signedMeasure(change, 1, " t")}`, change };
+}
+
+function impactCards(d, alternatives, active, frame) {
+  const { crush } = d.plans;
+  const cards = impactCardScenarios(d, alternatives);
+  const bestRate = Math.max(...cards.filter(c => c.result).map(c => c.result.recovery.rate));
+  const html = cards.map(({ key, label, result, also = [] }) => {
+    if (!result && key === "ai") return `<div class="impact-card impact-card-ai">
+      <span class="impact-scenario-label">${esc(label)}</span>
+      <span class="impact-card-plan muted">아직 받지 않았습니다</span>
+      <p class="impact-verdict">비슷한 해체 사례로 균형 잡힌 조합을 골라 드려요</p>
+      <ul><li>해체계획서 사례 중 비슷한 건물 비교</li><li>석면·인접 건물 등 체크리스트 반영</li><li>폐기물·회수율·탄소·비용을 함께 판단</li></ul>
+      <button type="button" class="btn btn-ai" data-tab="ai">${AI_SPARK}AI 추천 공법 받기 ↗</button>
+    </div>`;
+    if (!result) return `<label class="impact-scenario result-card-unavailable">
+      <input type="radio" name="impact" id="impact-${key}" value="${key}" disabled>
+      <span class="impact-scenario-label">${esc(label)}</span><span class="caption muted">조건 충족안 없음</span>
+    </label>`;
+    const plan = key === "manual" ? d.manualPlan : resultOption(d, key)?.plan;
+    const planName = key === "manual" ? (d.manualPlan.structureByElement ? "IFC 부재별 공법 배치"
+      : d.manualPlan.structureBySegment ? "직접 지정한 층별 공법" : planLabel(d.manualPlan)) : resultOption(d, key).label;
+    const m = impactMetrics(crush, result);
+    const costShare = impactCostShare(crush, result);
+    const verdict = verdictLine(m, { costShare, bestRecovery: cards.length > 1 && result.recovery.rate >= bestRate - 1e-9 && m.recovery.diffPp >= 2 });
+    const c = carbonFrame(m, frame, impactFrameOptions());
+    const lever = plan ? impactLeverText(d, key, plan, result, crush) : null;
+    const carbonPct = (m.carbon.shareOfBase ?? 0) * 100;
+    const range = residueRangeText(crush, result, state.p, 2);
+    return `<label class="impact-scenario impact-card">
+      <input type="radio" name="impact" id="impact-${key}" value="${key}" ${key === active ? "checked" : ""}>
+      <span class="impact-scenario-label">${esc(label)}${also.length ? `<span class="impact-card-also"> · ${esc(also.join("·"))}와 같은 조합</span>` : ""}</span>
+      <span class="impact-card-plan">${esc(planName)}</span>
+      <span class="impact-verdict">${esc(verdict)}</span>
+      <span class="impact-carbon-box">
+        <span>탄소 순배출</span>
+        <strong class="${c.direction < 0 ? "is-good" : ""}">${esc(c.value)}</strong>
+        <span>${esc(c.sub)}</span>
+      </span>
+      <span class="impact-chips">
+        ${impactChip("혼합폐기물", arrowPct(m.residue.share * 100), m.residue.share <= -0.005)}
+        ${impactChip("고품질 회수율", arrowPct(m.recovery.diffPp, 1, "%p"), m.recovery.diffPp >= 0.05)}
+        ${impactChip("탄소", arrowPct(carbonPct), m.carbon.change <= -0.005 && carbonPct <= -0.5)}
+        ${impactChip("순비용", arrowPct(costShare * 100), costShare <= -0.005)}
+      </span>
+      ${range ? `<span class="impact-scenario-range">혼합잔재 계수 범위 적용 시 ${range}</span>` : ""}
+      ${lever ? `<span class="impact-lever"><b>바꾸면</b> · ${esc(lever.lead)} ${esc(lever.text)}</span>` : ""}
+    </label>`;
+  }).join("");
+  return `<div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택" style="--impact-cols:${Math.max(1, cards.length)}">${html}</div>`;
+}
+
+// 발표용 결론 한 문장: 내가 고른 공법(일괄 압쇄가 아니면), 아니면 지금 선택한 카드 기준.
+function impactConclusion(d, alternatives, active, frame) {
+  const { crush } = d.plans;
+  const manual = alternatives.find(({ key }) => key === "manual");
+  const manualIsCrush = manual?.result && Math.abs(manual.result.total - crush.total) < 1 && Math.abs(manual.result.carbon.net - crush.carbon.net) < 0.005;
+  const pick = manual?.result && !manualIsCrush ? manual : alternatives.find(({ key, result }) => key === active && result);
+  if (!pick?.result) return "";
+  const plan = pick.key === "manual" ? d.manualPlan : resultOption(d, pick.key)?.plan;
+  const m = impactMetrics(crush, pick.result);
+  const wasteDown = m.residue.share <= -0.005, recUp = m.recovery.diffPp >= 0.05;
+  const waste = `혼합폐기물을 <b class="is-good">${num(-m.residue.share * 100, 0)}% 줄${recUp ? "이고" : "입니다"}</b>`;
+  const rec = `고품질 회수율을 <b class="is-good">${num(m.recovery.diffPp, 1)}%p 높입니다</b>`;
+  const first = wasteDown && recUp ? `${waste} ${rec}` : wasteDown ? waste : recUp ? rec : "혼합폐기물과 회수율이 일괄 압쇄와 거의 같습니다";
+  const cause = carbonCause(m);
+  const why = cause.kind === "tradeoff" || cause.kind === "method" ? "구조체 공법 장비 때문에 " : cause.kind === "credit" && m.carbon.change < 0 ? "금속·자재 재활용 덕분에 " : cause.kind === "residue" && m.carbon.change < 0 ? "잔재 감소로 " : "";
+  const c = carbonFrame(m, frame, impactFrameOptions());
+  const carbon = c.direction === 0 ? "탄소는 거의 그대로입니다" : `탄소는 ${why}<b${c.direction < 0 ? ' class="is-good"' : ""}>${esc(c.phrase ?? c.value)}</b>입니다`;
+  const lever = plan ? impactLeverText(d, pick.key, plan, pick.result, crush) : null;
+  const flips = lever && Math.sign(lever.change) !== Math.sign(m.carbon.change) && Math.abs(lever.change) >= 0.005;
+  const tail = !lever ? "" : flips ? ` ${esc(lever.lead)} 탄소가 <b class="is-good">${lever.change < 0 ? "감축" : "증가"}</b>으로 돌아섭니다(${esc(lever.text)}).`
+    : ` ${esc(lever.lead)} ${esc(lever.text)}입니다.`;
+  const subject = pick.key === "manual" ? "내가 고른 공법은" : `${esc(pick.label)} 조합(${esc(resultOption(d, pick.key)?.label ?? "")})은`;
+  return `<section class="impact-conclusion" aria-label="결론"><span class="impact-conclusion-tag">결론</span>
+    <p>${subject} ${first}. ${carbon}.${tail}</p></section>`;
+}
+
+function impactFrameButtons(frame) {
+  return `<div class="impact-frame"><span>탄소를 어떻게 볼까요</span>
+    <div role="group" aria-label="탄소 표현 단위">${Object.entries(CARBON_FRAMES).map(([id, label]) =>
+      `<button type="button" class="impact-frame-btn" data-act="impact-frame" data-v="${id}" aria-pressed="${id === frame}">${label}</button>`).join("")}</div></div>`;
+}
+
 function impactTab(d) {
   if (!d) return empty();
   if (d.comparisonLimit) return planLimitNotice(d);
@@ -2411,23 +2535,13 @@ function impactTab(d) {
   const lowCarbon = d.recommendations.carbon;
   const alternatives = comparisonScenarios(d);
   const scenarios = alternatives.filter(({ result }) => result);
-  const active = scenarios.some(({ key }) => key === state.impactFocus) ? state.impactFocus : plans.objective;
+  const shownCards = impactCardScenarios(d, alternatives).filter(({ result }) => result);
+  const active = shownCards.some(({ key }) => key === state.impactFocus) ? state.impactFocus
+    : shownCards.some(({ key }) => key === plans.objective) ? plans.objective : shownCards[0]?.key;
   const visibility = scenarios.map(({ key }) =>
     `.impact-view:has(#impact-${key}:checked) [data-scenario]:not([data-scenario="${key}"]){display:none}`).join("");
-  const tiles = alternatives.map(({ key, label, result }) => {
-    if (!result) return `<label class="impact-scenario result-card-unavailable">
-      <input type="radio" name="impact" id="impact-${key}" value="${key}" disabled>
-      <span class="impact-scenario-label">${esc(label)}</span><span class="caption muted">${key === "ai" ? "AI 추천 전" : "조건 충족안 없음"}</span>
-    </label>`;
-    const saved = cc.net - result.carbon.net;
-    return `<label class="impact-scenario">
-      <input type="radio" name="impact" id="impact-${key}" value="${key}" ${key === active ? "checked" : ""}>
-      <span class="impact-scenario-label">${esc(label)}</span>
-      <strong class="impact-scenario-value${saved <= -0.005 ? " is-increase" : ""}">${Math.abs(saved) < 0.005 ? "순배출 변화 0.01t 미만" : `${num(Math.abs(saved), 2)} tCO₂ ${saved < 0 ? "증가" : "감축"}`}</strong>
-      <span class="impact-scenario-recovery">고품질 회수율 ${pct(result.recovery.rate)}</span>
-      ${residueRangeText(crush, result, p, 2) ? `<span class="impact-scenario-range caption muted">혼합잔재 계수 범위 적용 시 ${residueRangeText(crush, result, p, 2)}</span>` : ""}
-    </label>`;
-  }).join("");
+  const frame = Object.hasOwn(CARBON_FRAMES, state.impactCarbonFrame) ? state.impactCarbonFrame : "pct";
+  const tiles = impactCards(d, alternatives, active, frame);
   const chartRows = scenarios.map(({ key, label, result }) => [
     label, cc.net - result.carbon.net, key === "manual" ? "impact-manual" : "impact-best", result.total - crush.total,
   ]);
@@ -2480,10 +2594,12 @@ function impactTab(d) {
     </div>`;
   }).join("");
   return `<style>${visibility}</style><div class="impact-view">
-    <div class="workspace-heading"><div><h1>환경 효과</h1><p class="lead">${esc(plans.baseline.label)}와 비교해 탄소 배출과 자재 회수율이 얼마나 달라지는지 확인합니다.</p></div></div>
+    <div class="workspace-heading impact-heading"><div><h1>환경 효과</h1><p class="lead">${esc(plans.baseline.label)}와 비교해 버려지는 폐기물, 다시 쓰는 자원, 탄소, 비용이 어떻게 달라지는지 봅니다.</p></div>${impactFrameButtons(frame)}</div>
     ${ifcBasisNotice(d)}
-    <div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택">${tiles}</div>
-    ${impactCarbonBalance(crush, scenarios)}
+    ${impactConclusion(d, alternatives, active, frame)}
+    ${tiles}
+    <p class="caption muted impact-legend">▲▼는 일괄 압쇄 대비 변화이고, 파랑은 환경·비용에 유리한 방향입니다. 탄소 %는 일괄 압쇄 해체·처리 배출 ${num(crush.carbon.emitted, 1)} tCO₂ 대비, 순비용 %는 일괄 압쇄 순비용 대비입니다.</p>
+    ${impactCarbonBalance(crush, scenarios, d.q.area_m2)}
     ${impactEquivalences(crush, scenarios, streamTons(d.q, p).t.concrete, d.q.area_m2, p.co2_tree_per_year, p)}
     <div class="impact-comparison grid-2">
       <section class="card workspace-panel"><h2>조합별 탄소 감축량</h2><p class="caption muted">일괄 압쇄 대비 · 음수는 탄소 배출이 늘어난 경우입니다.</p>${barGroup(chartRows)}</section>
@@ -3872,6 +3988,13 @@ document.addEventListener("click", async (e) => {
   if (act === "calibration-toggle") {
     state.useCalibration = !state.useCalibration;
     sim = null; return render();
+  }
+  if (act === "impact-frame") {
+    if (!Object.hasOwn(CARBON_FRAMES, t.dataset.v)) return;
+    state.impactCarbonFrame = t.dataset.v;
+    render();
+    $(`[data-act="impact-frame"][data-v="${t.dataset.v}"]`)?.focus({ preventScroll: true });
+    return;
   }
   if (act === "result-focus") {
     const key = t.dataset.v;
