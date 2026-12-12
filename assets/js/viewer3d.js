@@ -113,6 +113,10 @@ export function createViewer(container, model, colorOf, onPick, options = {}) {
     demolitionFrame(methodFor, progress) { motion?.frame(methodFor, progress); },
     focusDemolition(id = null, method) { focusGeometry(id, target => target === id, method === "opening" ? 0.1 : 0.065); },
     focusFloor(level, ids) { focusGeometry(`floor:${level}`, id => ids.has(id), 0.015); },
+    // Navisworks·영상용 보조 (팀 기능 호환)
+    canvas: renderer.domElement,
+    renderNow() { controls.update(); renderer.render(scene, camera); },
+    setAutoRotate(on, speed = 1.2) { controls.autoRotate = on; controls.autoRotateSpeed = speed; },
     // 보고서용 그림: 한 번 그린 직후 캔버스를 PNG로 읽는다.
     snapshot() {
       renderer.render(scene, camera);
