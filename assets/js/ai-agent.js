@@ -342,7 +342,7 @@ export async function runAgent({ endpoint, ctx, provider = "gemini", onEvent = (
     const messages = [{ role: "user", content: firstMessage(ctx) }];
     const tools = claudeTools(ctx);
     for (let turn = 0; turn < maxTurns; turn++) {
-      const data = await post({ system: SYSTEM_PROMPT, messages, tools, max_tokens: 4096, temperature: 0.3 });
+      const data = await post({ system: SYSTEM_PROMPT, messages, tools, max_tokens: 4096 }); // 최신 Claude 모델은 temperature를 거절한다(400)
       const blocks = Array.isArray(data?.content) ? data.content : [];
       const calls = blocks.filter(b => b.type === "tool_use");
       if (!calls.length) return finish(blocks.filter(b => b.type === "text").map(b => b.text).join("").trim(), turn);
