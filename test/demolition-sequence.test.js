@@ -48,15 +48,15 @@ test("TimeLiner CSV는 작업 이름·기간·해체 유형을 담는다", () =>
   const seq = demolitionSequence({ classified, methodOf: e => e.method, storeys, totalDays: 12, start });
   const lines = timelinerCsv(seq).trim().split("\r\n");
   assert.equal(lines[0], "Task Name,Display ID,Planned Start,Planned End,Task Type,Workdays,Tons,Elements");
-  assert.match(lines[1], /^S01 창호 선철거,S01,2026-12-14,2026-12-\d\d,Demolish,\d+,2\.0,2$/);
+  assert.match(lines[1], /^S01 창호 선철거,S01,2026-12-14,2026-12-\d\d,철거,\d+,2\.0,2$/);
   assert.equal(lines.length, seq.tasks.length + 1);
 });
 
-test("TimeLiner 작업 유형 이름을 고를 수 있다 (한국어판 ‘철거’)", () => {
+test("TimeLiner 작업 유형 이름을 고를 수 있다 (기본 ‘철거’, 영문판 Demolish)", () => {
   const seq = demolitionSequence({ classified, methodOf: e => e.method, storeys, totalDays: 12, start });
-  assert.match(timelinerCsv(seq, { taskType: "철거" }).split("\r\n")[1], /,철거,/);
-  // 알 수 없는 이름은 Demolish로 둔다
-  assert.match(timelinerCsv(seq, { taskType: "x" }).split("\r\n")[1], /,Demolish,/);
+  assert.match(timelinerCsv(seq, { taskType: "Demolish" }).split("\r\n")[1], /,Demolish,/);
+  // 알 수 없는 이름은 기본값 철거로 둔다
+  assert.match(timelinerCsv(seq, { taskType: "x" }).split("\r\n")[1], /,철거,/);
 });
 
 test("부재별 TimeLiner CSV: 부재마다 작업 하나, GlobalId를 표시 ID로, 단계 기간 안에서 순서대로", () => {
