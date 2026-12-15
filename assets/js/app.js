@@ -13,7 +13,7 @@ import { createIfcPreview } from "./ifc-preview.js?v=ifc-lines-20261203";
 import { MAP_KEYS, MAP_COLOR, MAP_LABEL, elementMethod, methodById, methodTotals, mapLevels, planBounds, floorPlanSvg } from "./method-map.js?v=svg-text-20261210";
 import { DEMOLITION_COLORS, PLAYBACK_RATES, floorDemolitionTimeline, guidedDemolitionTimeline, mountDemolitionPlayback } from "./demolition-playback.js?v=speed-20261210";
 import { reportHtml, kstStamp, fitSchedules, scheduleBasisLabel, steelScheduleBasis, floorSheets } from "./report.js?v=rc04-conclusion-20261210";
-import { demolitionSequence, timelinerCsv, timelinerElementCsv, TIMELINER_TYPES, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261212b";
+import { demolitionSequence, timelinerCsv, timelinerElementCsv, TIMELINER_TYPES, isoDate, parseDate } from "./demolition-sequence.js?v=demolition-seq-20261215";
 import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage } from "./service-salvage.js?v=service-recovery-20261123";
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
@@ -3439,7 +3439,7 @@ function sequenceSection(d) {
       <label>작업 유형 이름 <select id="seq-type">${TIMELINER_TYPES.map(v => `<option value="${esc(v)}"${v === mapState.seqType ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
       <button class="btn btn-outline" data-act="seq-csv">TimeLiner CSV (단계별) ↓</button>
       <button class="btn btn-outline" data-act="seq-csv-el">TimeLiner CSV (부재별) ↓</button></div>
-    <p class="caption muted">작업 유형 이름은 Navisworks 구성(Configure) 탭의 유형 이름과 같아야 합니다. 영문판은 보통 Demolish, 한국어판은 <b>철거</b>입니다(2027 한국어판에서 확인). 이름이 다르면 불러온 작업의 유형이 빈칸이 됩니다.</p>
+    <p class="caption muted">작업 유형 이름은 Navisworks 구성(Configure) 탭의 유형 이름과 같아야 합니다. 기본값은 한국어판의 <b>철거</b>입니다(2027 한국어판에서 확인). 영문판 Navisworks라면 Demolish를 고르세요. 이름이 다르면 불러온 작업의 유형이 빈칸이 됩니다.</p>
     <div id="seq-table">${sequenceTable(d)}</div>
     <h3>Navisworks에서 해체 영상 만들기</h3>
     <p><b>필드 선택기 매핑</b> (TimeLiner › 데이터 소스 › 추가 › CSV 가져오기, ‘1행에 머리글 포함’ 체크)</p>

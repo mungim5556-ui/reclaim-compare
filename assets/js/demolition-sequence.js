@@ -123,14 +123,14 @@ export function demolitionSequence({ classified, methodOf, storeys = [], totalDa
 
 const csvCell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
 
-// TimeLiner 작업 유형 이름. 영문판은 Demolish, 한국어판은 ‘철거’로 보이는 경우가 있어
-// 구성(Configure) 탭의 유형 이름과 같게 고를 수 있게 한다.
-export const TIMELINER_TYPES = ["Demolish", "철거"];
+// TimeLiner 작업 유형 이름. 구성(Configure) 탭의 유형 이름과 같아야 한다.
+// 한국어판은 ‘철거’(기본값), 영문판은 Demolish.
+export const TIMELINER_TYPES = ["철거", "Demolish"];
 const typeName = taskType => (TIMELINER_TYPES.includes(taskType) ? taskType : TIMELINER_TYPES[0]);
 
 // Navisworks TimeLiner ‘CSV에서 가져오기’용 (단계별). 작업 이름이 부재의 RC_Stage 값과 같아서
 // TimeLiner 규칙(열 이름 → 같은 속성값을 가진 항목)으로 부재를 자동 연결할 수 있다.
-export function timelinerCsv(sequence, { taskType = "Demolish" } = {}) {
+export function timelinerCsv(sequence, { taskType = TIMELINER_TYPES[0] } = {}) {
   const head = ["Task Name", "Display ID", "Planned Start", "Planned End", "Task Type", "Workdays", "Tons", "Elements"];
   const rows = sequence.tasks.map(task => [task.name, task.id, task.start, task.end, typeName(taskType),
     task.days, task.tons.toFixed(1), task.ids.length]);
@@ -144,7 +144,7 @@ const stamp = (date, minutes) => `${isoDate(date)} ${pad(WORK_START_HOUR + Math.
 // 시각을 나눠 준다. Display ID가 IFC GlobalId라서 IFC를 Navisworks에서 바로 열어도
 // 규칙(표시 ID → 속성 GlobalId)으로 부재를 연결할 수 있다. 날짜 형식은 yyyy-MM-dd HH:mm.
 // elementInfo: expressID → { globalId, category }
-export function timelinerElementCsv(sequence, elementInfo, { taskType = "Demolish" } = {}) {
+export function timelinerElementCsv(sequence, elementInfo, { taskType = TIMELINER_TYPES[0] } = {}) {
   const head = ["Task Name", "Display ID", "Planned Start", "Planned End", "Task Type", "RC_Stage", "RC_Order", "Category"];
   const rows = [];
   const dayMinutes = WORK_HOURS * 60;
