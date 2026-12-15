@@ -60,6 +60,10 @@ export function actualRecords(cases) {
     structure: STRUCTURE_LABEL[c.structure] ?? c.structure, actual: actualDigest(c.actual), note: String(c.note ?? "").slice(0, 400) }));
 }
 
+// 이보다 낮으면 ‘비슷한 사례’가 아니라 가장 가까운 참고 사례로만 다룬다.
+// shortcut: 사례 12건에서 비슷한 경우(71~87%)와 아닌 경우(29~53%)를 가른 값, 사례가 늘면 다시 정한다.
+export const SIMILAR_MIN = 0.6;
+
 export function similarCases(target, cases, k = 3) {
   const rows = [];
   for (const c of cases) {
@@ -76,7 +80,7 @@ export function similarCases(target, cases, k = 3) {
     }
     if (weight < 3) continue; // 비교 항목이 너무 적으면 유사도를 믿기 어렵다
     rows.push({
-      id: c.id, name: c.name, similarity: 1 - sum / weight, compared: weight,
+      id: c.id, name: c.name, similarity: 1 - sum / weight, weak: 1 - sum / weight < SIMILAR_MIN, compared: weight,
       structure: c.structure, floors: c.floors ?? null, area_m2: c.area_m2 ?? null, site: c.site ?? "unknown",
       equipment: c.equipment ?? "unknown", approach: CASE_EQUIPMENT[c.equipment] ?? CASE_EQUIPMENT.unknown,
       total_days: c.total_days ?? null, structure_days: c.structure_days ?? null,
@@ -157,7 +161,7 @@ export function checklist({ q, plans, similar = [], review = [], audit = null })
   if (q.asbestosStatus === "present") add("must", "todo", "석면 해체·제거 선행", "석면 해체·제거업자가 먼저 제거하고, 제거 완료 후 본 해체에 들어가야 합니다.", "산업안전보건법");
   else if (q.asbestosStatus === "absent") add("must", "ok", "석면 조사 완료", "석면 없음으로 입력되어 있습니다.", "입력값");
   else {
-    const seen = similar.filter(c => c.asbestos === "검출" || c.asbestos === "불검출");
+    const seen = similar.filter(c => !c.weak && (c.asbestos === "검출" || c.asbestos === "불검출"));
     const hit = seen.filter(c => c.asbestos === "검출");
     const evidence = seen.length ? ` 비슷한 사례 ${seen.length}건 중 ${hit.length}건에서 석면이 검출됐습니다${hit.length ? `(${hit.map(c => c.name).join(", ")})` : ""}.` : "";
     add("must", hit.length ? "warn" : "todo", "석면 조사 결과 확인", `석면 조사 결과가 입력되지 않았습니다. 준공연도가 오래된 건물은 석면 자재 가능성이 높습니다.${evidence}`, "산업안전보건법 · 해체계획서 사례 DB");
@@ -175,10 +179,12 @@ export function checklist({ q, plans, similar = [], review = [], audit = null })
     add("caution", "warn", "선철거 순서", "내장재·설비·금속을 먼저 분리한 뒤 구조체를 상층부터 해체해야 분리 반출 효과가 납니다. 분리 반출용 적치 공간을 확보하세요.", "추천 조합");
   }
 
-  const cheonmasan = similar.find(c => c.id === "cheonmasan");
+  const cheonmasan = similar.find(c => c.id === "cheonmasan" && !c.weak);
   add("data", "warn", "폐기물 발생량 여유", `계획 물량보다 실제 계근량이 크게 늘 수 있습니다(천마산 사례: 설계 550t → 실적 792t, +44%).${cheonmasan ? " 이 건물과 비슷한 사례입니다." : ""} 처리 용역 물량과 반출 횟수에 여유를 두세요.`, "천마산 야영교육장 2025.4 실적");
   const top = similar[0];
-  if (top && top.equipment !== "unknown" && top.equipment !== t.equipment) {
+  if (top?.weak) {
+    add("data", "warn", "비슷한 사례 부족", `사례 DB에 유사도 ${Math.round(SIMILAR_MIN * 100)}% 이상인 사례가 없습니다(가장 가까운 ${top.name} ${Math.round(top.similarity * 100)}%). 사례는 참고만 하고, 추천은 물량·단가 계산과 현장 조건으로 판단하세요.`, "해체계획서 사례 DB");
+  } else if (top && top.equipment !== "unknown" && top.equipment !== t.equipment) {
     add("data", "warn", "유사 사례와 다른 장비 계획", `가장 비슷한 사례(${top.name})는 '${top.approach}' 방식이었습니다. 현재 가정은 '${EQUIPMENT[t.equipment] ?? t.equipment}'입니다.`, top.source);
   }
   const assumedMethods = [...usedMethods].filter(m => !["crush", "mech"].includes(m));
@@ -194,7 +200,8 @@ export function fallbackReport({ summary, similar, digest, items, pick }) {
   const lines = [];
   lines.push("## 이 건물과 비슷한 사례");
   if (similar.length) {
-    for (const c of similar) lines.push(`- **${c.name}** (유사도 ${Math.round(c.similarity * 100)}%) — ${c.approach}${c.total_days ? `, 계획 ${c.total_days}작업일` : ""}`);
+    if (similar[0].weak) lines.push(`- 유사도 ${Math.round(SIMILAR_MIN * 100)}% 이상인 사례가 없습니다. 아래는 가장 가까운 참고 사례입니다.`);
+    for (const c of similar) lines.push(`- **${c.name}** (유사도 ${Math.round(c.similarity * 100)}%${c.weak ? ", 참고" : ""}) — ${c.approach}${c.total_days ? `, 계획 ${c.total_days}작업일` : ""}`);
   } else lines.push("- 비교할 수 있는 사례가 없습니다.");
   lines.push("", "## 추천 공법");
   const b = pick ? { ...digest.best, ...planRow(pick.option, pick.crush) } : digest.best;
@@ -206,7 +213,7 @@ export function fallbackReport({ summary, similar, digest, items, pick }) {
   for (const it of items.filter(i => i.status !== "ok").slice(0, 5)) lines.push(`- **${it.title}**: ${it.detail}`);
   lines.push("", "## 최종 추천안");
   const top = similar[0];
-  lines.push(`${summary.floors ?? "?"}층 ${summary.structure} 건물로 ${top ? `${top.name} 사례와 가장 비슷합니다. ` : ""}**${b.label}** 조합을 추천합니다. 위 확인 항목을 해결한 뒤 견적으로 단가를 확정하세요.`);
+  lines.push(`${summary.floors ?? "?"}층 ${summary.structure} 건물로 ${top && !top.weak ? `${top.name} 사례와 가장 비슷합니다. ` : ""}**${b.label}** 조합을 추천합니다. 위 확인 항목을 해결한 뒤 견적으로 단가를 확정하세요.`);
   return lines.join("\n");
 }
 
@@ -215,6 +222,7 @@ export const SYSTEM_PROMPT = `당신은 건축물 해체공사 공법 검토를 
 규칙:
 - 금액·회수율·탄소·공기 같은 숫자는 반드시 도구 결과나 주어진 자료에서만 가져옵니다. 숫자를 지어내지 않습니다.
 - 사례를 말할 때는 사례 이름을 밝히고, 사례 수가 적어(현재 십여 건) 유사도는 참고용임을 한 번 언급합니다.
+- weak가 true인 사례(유사도 60% 미만)는 ‘비슷한 사례’라고 부르지 않고 ‘가장 가까운 참고 사례’로만 언급하며, 추천 공법·장비의 근거로 쓰지 않습니다. 모든 사례가 weak이면 ‘이 건물과 비슷한 사례’ 항목에 비슷한 사례가 없다고 먼저 밝힙니다.
 - 추천 조합은 반드시 candidates(현재 조건에서 계산된 후보) 중에서 골라 choose_plan 도구로 한 번 지정합니다. 비용만 보지 말고 회수율·탄소·공기, 체크리스트의 현장 조건, 유사 사례의 공법을 함께 따져 고릅니다.
 - 조건에 따라 결론이 바뀌는지 궁금하면 evaluate_methods 도구로 조건(발파 허용, 대지 여건, 목적)을 바꿔 다시 계산해 확인합니다. 최대 3번까지만 부릅니다.
 - 사례의 methods(계획 공법), equipment_plan(장비), asbestos(석면), site_basis(대지 여건 근거), waste_plan_t(계획 폐기물량)는 해체계획서 원문 값입니다. 추천 공법과 꼭 확인할 점을 쓸 때 비슷한 사례가 실제로 고른 공법·장비를 근거로 들고, 사례 이름과 쪽(pages)을 함께 밝힙니다.

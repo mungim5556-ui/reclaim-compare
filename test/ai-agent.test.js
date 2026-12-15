@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { paramValues, quantitiesFromArea, planOptions, PRESS_FINISH_BASELINE } from "../assets/js/scenario.js?v=ifc-assigned-input-20261207";
 import { ifcServiceInventory } from "../assets/js/service-salvage.js";
-import { targetOf, similarCases, planDigest, buildingSummary, checklist, fallbackReport, runAgent, runTool, mdToHtml } from "../assets/js/ai-agent.js";
+import { targetOf, similarCases, SIMILAR_MIN, planDigest, buildingSummary, checklist, fallbackReport, runAgent, runTool, mdToHtml } from "../assets/js/ai-agent.js";
 
 const rates = JSON.parse(readFileSync(new URL("../assets/data/rates.json", import.meta.url)));
 const cases = JSON.parse(readFileSync(new URL("../assets/data/plan-validation.json", import.meta.url))).cases;
@@ -22,6 +22,21 @@ test("유사 사례: 비슷한 규모의 RC 사례가 위, 유사도 0~1, 이유
   assert.equal(rows[0].id, "nonhyeon-124-1"); // 965㎡ · 4층 · RC · 협소
   for (const r of rows) { assert.ok(r.similarity >= 0 && r.similarity <= 1); assert.ok(r.reasons.length >= 2); }
   for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].similarity >= rows[i].similarity);
+});
+
+test("유사 사례: 유사도 60% 미만은 참고로 표시하고, 비슷한 사례가 없으면 체크리스트와 요약에 밝힌다", () => {
+  assert.equal(similarCases(targetOf(q), cases, 3)[0].weak, false); // 4층 950㎡ RC는 비슷한 사례가 있다
+  const tall = { ...q, floors: 20, height: 60, area_m2: 30000 };
+  const rows = similarCases(targetOf(tall), cases, 3);
+  assert.equal(rows.length, 3); // 참고용으로 가장 가까운 사례는 계속 보여준다
+  for (const r of rows) assert.equal(r.weak, r.similarity < SIMILAR_MIN);
+  assert.ok(rows.every(r => r.weak));
+  const items = checklist({ q: tall, plans, similar: rows });
+  assert.ok(items.some(i => i.title === "비슷한 사례 부족"));
+  assert.ok(!items.some(i => i.title === "유사 사례와 다른 장비 계획"));
+  const report = fallbackReport({ summary: buildingSummary(tall), similar: rows, digest: planDigest(plans), items });
+  assert.match(report, /이상인 사례가 없습니다/);
+  assert.doesNotMatch(report, /사례와 가장 비슷합니다/);
 });
 
 test("체크리스트: 허가 대상·석면 미확인·협소 대지·폐기물 여유가 나온다", () => {

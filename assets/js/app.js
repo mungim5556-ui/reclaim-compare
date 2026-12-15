@@ -32,7 +32,7 @@ import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.j
 import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=svg-text-20261210";
 import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
 import { planDocument, equipmentRows, fallbackSequence } from "./demolition-plan.js?v=plan-doc-a1-20261212";
-import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS, aiProgress } from "./ai-agent.js?v=plans12-20261210";
+import { targetOf, similarCases, SIMILAR_MIN, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS, aiProgress } from "./ai-agent.js?v=similar-min-20261215";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -2315,13 +2315,13 @@ function aiStepBody(step, ctx) {
   }
   if (step.id === "cases") {
     if (!ctx.similar.length) return `<p class="muted">비교할 수 있는 사례가 없습니다. 검증·보정 화면에서 사례를 추가하세요.</p>`;
-    return `<ol class="ai-cases">${ctx.similar.map(c => `<li>
-      <div class="ai-case-head"><b>${esc(c.name)}</b><span class="ai-sim"><i style="width:${Math.round(c.similarity * 100)}%"></i></span><span class="mono">${Math.round(c.similarity * 100)}%</span></div>
+    return `${ctx.similar[0].weak ? `<p class="ai-weak-note"><b>비슷한 사례가 없습니다.</b> 유사도 ${Math.round(SIMILAR_MIN * 100)}% 이상인 사례가 없어, 아래는 가장 가까운 참고 사례입니다. 추천은 물량·단가 계산으로 판단합니다.</p>` : ""}<ol class="ai-cases">${ctx.similar.map(c => `<li${c.weak ? ' class="is-weak"' : ""}>
+      <div class="ai-case-head"><b>${esc(c.name)}${c.weak ? ' <span class="ai-weak-tag">참고</span>' : ""}</b><span class="ai-sim"><i style="width:${Math.round(c.similarity * 100)}%"></i></span><span class="mono">${Math.round(c.similarity * 100)}%</span></div>
       <p>${esc(c.approach)}${c.total_days ? ` · 계획 ${num(c.total_days)}작업일` : ""}${c.structure_days ? ` (구조체 ${num(c.structure_days)}일)` : ""}</p>
       ${c.methods?.length || c.asbestos ? `<p class="ai-plan-facts">${c.methods?.length ? `<span>계획 공법 <b>${esc(c.methods.join("·"))}</b></span>` : ""}${c.asbestos ? `<span>석면 <b>${esc(c.asbestos)}</b></span>` : ""}${c.adjacent_min_m ? `<span>인접 이격 <b>${num(c.adjacent_min_m, 1)}m~</b></span>` : ""}${c.waste_plan_t ? `<span>계획 폐기물 <b>${esc(Object.entries(c.waste_plan_t).map(([k, v]) => `${k} ${num(v)}t`).join(", "))}</b></span>` : ""}</p>` : ""}
       ${c.actual ? `<p class="ai-actual"><span>실적</span>${c.actual.direct_manwon ? `직접공사비 ${num(c.actual.direct_manwon)}만원` : ""}${c.actual.waste_increase_pct != null ? ` · 폐기물 설계 대비 ${c.actual.waste_increase_pct >= 0 ? "+" : ""}${c.actual.waste_increase_pct}%` : ""}${c.actual.scope ? ` · ${esc(c.actual.scope)}` : ""}</p>` : ""}
       <p class="caption">${c.reasons.map(r => `<span class="ai-reason${r.close ? " is-close" : ""}">${esc(r.label)} ${esc(r.text)}</span>`).join("")}</p></li>`).join("")}</ol>
-      <p class="caption muted">사례 ${num(ctx.cases.length)}건 중 연면적·층수·구조·높이·대지 여건의 가중 거리로 찾았습니다. 사례가 적어 유사도는 참고용입니다. 완료 공사 실적은 ${num(ctx.cases.filter(c => c.actual).length)}건입니다.</p>`;
+      <p class="caption muted">사례 ${num(ctx.cases.length)}건 중 연면적·층수·구조·높이·대지 여건의 가중 거리로 찾았습니다. 사례가 적어 유사도는 참고용이며, ${Math.round(SIMILAR_MIN * 100)}% 미만은 ‘참고’로 표시합니다. 완료 공사 실적은 ${num(ctx.cases.filter(c => c.actual).length)}건입니다.</p>`;
   }
   if (step.id === "methods") {
     const g = ctx.digest;
@@ -4106,12 +4106,14 @@ document.addEventListener("click", async (e) => {
   if (act === "plan-sample") return loadPlan(await json("plans/example.json"), "계획서 예시");
   if (act === "area" || act === "seodaesin") {
     ++loadVersion;
+    const kept = { area: state.area, floors: state.floors, usage: state.usage };
     Object.assign(state, Object.fromEntries(caseFields.map(key => [key, undefined])), defaultSiteInputs, {
       source: "area", plan: null, planExample: null, model: null, uploadedPlanScope: null, reference: null, areaBasis: "field", areaConfirmed: true, elements: [], overrides: {}, fileKey: null, manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "cost", objective: "cost",
       planNotes: [], linkedPlanError: "", needsMountedProduction: false, area: 2400, floors: 5, usage: "공동주택", labor: "quantity",
       supplement: false, seed: 1, caseId: "", useCalibration: false, calibrationType: "plan",
       error: "", formError: "", busy: "", p: personalRates,
     });
+    if (act === "area") Object.assign(state, kept); // 첫 화면에 입력한 연면적·층수·용도를 그대로 쓴다
     if (act === "seodaesin") {
       Object.assign(state, { area: 340.5, floors: 2, scope: "above", equipment: "mixed", usage: "비주거 RC", caseId: "seodaesin-474-47", tab: "model" });
     }
