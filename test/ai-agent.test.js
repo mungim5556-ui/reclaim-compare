@@ -125,6 +125,7 @@ test("에이전트(Claude): tool_use를 실행해 tool_result로 돌려준다", 
   assert.equal(out.choice.id, "P1");
   assert.equal(sent[0].provider, "claude");
   assert.ok(sent[0].system && Array.isArray(sent[0].messages));
+  assert.equal("temperature" in sent[0], false); // Claude Sonnet 5.5 등은 temperature를 보내면 400
   const result = sent[1].messages[2].content[0];
   assert.equal(result.type, "tool_result");
   assert.equal(result.tool_use_id, "tu1");
